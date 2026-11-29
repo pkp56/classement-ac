@@ -89,6 +89,29 @@
       return text(a?.name).localeCompare(text(b?.name),'fr');
     });
   }
+  function groupArchivesByYear(list){
+    const sorted=sortArchivesByDate(list);
+    const groups=[],byKey=new Map();
+    for(const ev of sorted){
+      const day=eventOccurredDay(ev),year=/^\d{4}/.test(day)?day.slice(0,4):'';
+      const key=year||'unknown';
+      let g=byKey.get(key);
+      if(!g){g={year,items:[]};byKey.set(key,g);groups.push(g);}
+      g.items.push(ev);
+    }
+    return groups;
+  }
+  function archivesSectionHtml(list){
+    const groups=groupArchivesByYear(list);
+    if(!groups.length)return '';
+    const blocks=groups.map(g=>{
+      const sep=g.year
+        ?`<div class="archive-year-sep" role="separator" aria-label="Année ${esc(g.year)}"><span>${esc(g.year)}</span></div>`
+        :(groups.length>1?`<div class="archive-year-sep" role="separator"><span>Sans date</span></div>`:'');
+      return `${sep}<div class="cards">${g.items.map(eventCard).join('')}</div>`;
+    }).join('');
+    return `<section class="archive-list"><div class="section-title"><h2>Archives</h2></div>${blocks}</section>`;
+  }
   function eventCard(ev){
     if(!validSlug(ev?.slug)||!text(ev.name))return '';
     const day=ev.kind==='archive'?eventOccurredDay(ev):'';
@@ -121,7 +144,7 @@
     const cards=cars.map(c=>`<section class="panel"><h2>${esc(c.car||'Voiture')}</h2><p class="muted">${esc([c.track,c.trackConfig,c.driverName].filter(Boolean).join(' · '))}</p><dl class="spec-list">${[['Tours',c.laps],['Meilleur tour',window.gdspMobileEventViews.formatTime(c.bestLapMs)],['Tour médian',window.gdspMobileEventViews.formatTime(c.medianLapMs)],['Carburant par tour',c.fuelPerLap==null?'—':c.fuelPerLap+' L'],['Usure par tour',c.tyreWearPerLap==null?'—':c.tyreWearPerLap+' %'],['Vitesse maximale',c.speedMaxKmh==null?'—':c.speedMaxKmh+' km/h']].map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v??'—')}</dd></div>`).join('')}</dl></section>`).join('');
     return `<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Télémétrie</h1><p>${esc(summary?.rows??0)} tours mesurés · synthèse globale</p>${cards||'<section class="panel"><p>Aucun tour enregistré.</p></section>'}<p class="muted">Filtres, export et modification des séances restent sur le site complet.</p><a class="more-link" href="/telemetry" target="_blank" rel="noopener noreferrer">Ouvrir la télémétrie complète ↗</a>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate};
+  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null;
   const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');return r.json();};
@@ -251,9 +274,8 @@
             return full&&typeof full==='object'?{...e,data:full.data||e.data}:e;
           }));
         }
-        const archives=sortArchivesByDate(rawArchives);
         const cards=events.map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>';
-        const archived=archives.length?`<section class="archive-list"><div class="section-title"><h2>Archives</h2></div><div class="cards">${archives.map(eventCard).join('')}</div></section>`:'';
+        const archived=archivesSectionHtml(rawArchives);
         html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentleman Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#events">Voir les événements</a><a class="btn secondary" href="#live">Suivre le direct</a></div></section><div class="section-title"><h2>À la une</h2><a href="#events">Tout voir →</a></div><div class="cards">${events.slice(0,3).map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>'}</div>`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
       }else if(tab==='live'){
         const source=liveSource(),cfg=await request('/api/live/config').catch(()=>null);
