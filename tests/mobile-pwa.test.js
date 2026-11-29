@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {validSlug,calendar,eventCard,eventDetail,liveView,filterEventsList}=require('../mobile/mobile');
+const {validSlug,calendar,eventCard,eventDetail,liveView,filterEventsList,sortArchivesByDate}=require('../mobile/mobile');
 const root=path.resolve(__dirname,'..');
 
 test('application mobile : manifeste local, portée limitée et icônes installables',()=>{
@@ -16,9 +16,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   }
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v14/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v15/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=10/);assert.match(html,/mobile\.css\?v=9/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=11/);assert.match(html,/mobile\.css\?v=9/);assert.match(html,/app-update-banner/);
   assert.match(html,/results-engine\.js\?v=5/);assert.match(html,/event-views\.js\?v=5/);assert.match(html,/profile-engine\.js\?v=7/);assert.match(html,/profile-views\.js\?v=10/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
 });
 
@@ -68,4 +68,16 @@ test('calendrier mobile : plusieurs circuits par date et aucune date vide invent
   assert.deepEqual(rows.map(x=>[x.day,x.label,x.done]),[['2026-12-10','Monza',false],['2026-12-10','Spa',true],['2026-12-17','vallelunga',false]]);
   const variants=calendar({customCalendar:{'2026-12-10':{tracks:[{trackId:'monza',layoutId:'junior'},{trackId:'monza',layoutId:'full'}]}}});
   assert.deepEqual(variants.map(x=>x.label),['monza · full','monza · junior']);
+});
+
+test('archives mobiles : triées par date réelle de l’événement (pas par updated_at)',()=>{
+  const archives=[
+    {slug:'ancien-modifie-hier',name:'Open Mai',kind:'archive',updated_at:'2026-11-24T20:00:00Z',event_date:'2026-05-14'},
+    {slug:'recent-octobre',name:'Open Octobre',kind:'archive',updated_at:'2026-10-12T10:00:00Z',data:{sessions:[{date:'2026-10-10T20:00:00Z',track:'spa'}]}},
+    {slug:'ete-juillet',name:'Cup Juillet',kind:'archive',updated_at:'2026-11-25T08:00:00Z',data:{customCalendar:{'2026-07-02':'monza'}}},
+    {slug:'sans-date',name:'Archive sans date',kind:'archive',updated_at:'2026-11-25T12:00:00Z'}
+  ];
+  const sorted=sortArchivesByDate(archives);
+  assert.deepEqual(sorted.map(a=>a.slug),['recent-octobre','ete-juillet','ancien-modifie-hier','sans-date']);
+  assert.match(eventCard(sorted[0]),/Archive · 10 oct\. 2026/);
 });

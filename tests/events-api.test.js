@@ -48,7 +48,16 @@ function fakePool(seed = []) {
       if (/^CREATE|^ALTER|^SELECT to_regclass/.test(sql.trim())) return { rows: [{ tbl: null }], rowCount: 0 };
       if (/^SELECT championship/.test(sql.trim())) return { rows: [] };
       if (/^SELECT slug, name, kind, points_config, updated_at/.test(sql.trim())) {
-        return { rows: rows.map(r => ({ slug: r.slug, name: r.name, kind: r.kind, points_config: r.points_config, updated_at: r.updated_at })) };
+        return {
+          rows: rows.map(r => {
+            const sess = Array.isArray(r.data && r.data.sessions) ? r.data.sessions : [];
+            const sDays = sess.map(s => String((s && s.date) || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+            const cal = (r.data && typeof r.data.customCalendar === 'object' && r.data.customCalendar) || {};
+            const cDays = Object.keys(cal).map(k => String(k).slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+            const event_date = sDays.length ? sDays[sDays.length - 1] : (cDays.length ? cDays[cDays.length - 1] : null);
+            return { slug: r.slug, name: r.name, kind: r.kind, points_config: r.points_config, updated_at: r.updated_at, event_date };
+          })
+        };
       }
       if (/^SELECT slug, name, kind, points_config, data/.test(sql.trim())) {
         const found = rows.find(r => r.slug === params[0]);
@@ -271,7 +280,7 @@ test('GET /api/events renvoie {events:[…]} avec les champs attendus par site.j
   assert.equal(res.statusCode, 200);
   assert.ok(Array.isArray(res.body.events));
   const ev = res.body.events[0];
-  assert.deepEqual(Object.keys(ev).sort(), ['kind', 'name', 'points_config', 'slug', 'updated_at']);
+  assert.deepEqual(Object.keys(ev).sort(), ['event_date', 'kind', 'name', 'points_config', 'slug', 'updated_at']);
 });
 
 test('GET /api/events/:slug renvoie data, points_config et updated_at', async () => {

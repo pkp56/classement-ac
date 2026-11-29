@@ -252,7 +252,10 @@ function renderEventSwitcher(){
     tr.textContent=ev?nameOf(ev).toUpperCase():(events[0]?nameOf(events[0]).toUpperCase():'GDSP');
   }
   // Sélecteur toujours visible pour pouvoir changer d'événement depuis n'importe quelle page
-  const groups=EVENT_KINDS.map(k=>({label:k.plural,arr:events.filter(e=>e.kind===k.id)}));
+  const groups=EVENT_KINDS.map(k=>{
+    const arr=events.filter(e=>e.kind===k.id);
+    return {label:k.plural,arr:k.id==='archive'?sortArchivesByEventDate(arr):arr};
+  });
   const grp=(label,arr)=>arr.length?`<optgroup label="${label}">${arr.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</optgroup>`:'';
   // N'afficher le sélecteur que s'il y a plusieurs événements (ou au moins un + archives)
   const totalEvents=groups.reduce((s,g)=>s+g.arr.length,0);
@@ -293,6 +296,25 @@ function isEventMarkedDeleted(ev){
   if(deletedEventSlugs&&deletedEventSlugs[ev.slug])return true;
   return false;
 }
+function extractEventOccurredDay(ev){
+  if(!ev||typeof ev!=='object')return '';
+  const direct=String(ev.event_date||ev.eventDate||'').slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(direct))return direct;
+  const sessDays=(Array.isArray(ev.data?.sessions)?ev.data.sessions:[])
+    .map(s=>String(s?.date||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  if(sessDays.length)return sessDays[sessDays.length-1];
+  const calDays=Object.keys(ev.data?.customCalendar&&typeof ev.data.customCalendar==='object'?ev.data.customCalendar:{})
+    .map(k=>String(k).slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  if(calDays.length)return calDays[calDays.length-1];
+  return '';
+}
+function sortArchivesByEventDate(list){
+  return (Array.isArray(list)?list:[]).slice().sort((a,b)=>{
+    const da=extractEventOccurredDay(a),db=extractEventOccurredDay(b);
+    if(da!==db){if(!da)return 1;if(!db)return -1;return db.localeCompare(da);}
+    return String(a?.name||'').localeCompare(String(b?.name||''),'fr');
+  });
+}
 function filterEventsList(rawList){
   const list=Array.isArray(rawList)?rawList:[];
   const hasActiveLola=list.some(e=>e&&e.slug===ACTIVE_LOLA_SLUG&&!isEventMarkedDeleted(e));
@@ -315,6 +337,24 @@ function markEventSlugDeleted(slug,deleted){
   try{localStorage.setItem('gdsp_deleted_events',JSON.stringify(deletedEventSlugs));}catch(e){}
 }
 
+async function hydrateMissingArchiveDates(){
+  if(!backendMulti)return;
+  const missing=events.filter(e=>e&&e.kind==='archive'&&!extractEventOccurredDay(e)&&!e.__dateProbed);
+  if(!missing.length)return;
+  await Promise.all(missing.map(async ev=>{
+    ev.__dateProbed=true;
+    try{
+      const r=await apiGet('/api/events/'+encodeURIComponent(ev.slug));
+      if(!r.ok)return;
+      const j=await r.json();
+      if(j&&j.data&&typeof j.data==='object'){
+        ev.data=ev.data||{...j.data};
+        const d=extractEventOccurredDay({data:j.data});
+        if(d)ev.event_date=d;
+      }
+    }catch(_){}
+  }));
+}
 async function detectBackend(){
   // Legacy mode must be explicitly requested; outages must never change the site.
   if(window.GDSP_LEGACY_MODE===true){backendMulti=false;backendError='';return}
@@ -328,6 +368,7 @@ async function detectBackend(){
       if(!Array.isArray(j.events))throw new Error('Réponse événements invalide');
       events=filterEventsList(j.events);
       backendError='';
+      hydrateMissingArchiveDates().then(()=>{renderEventSwitcher();if(page==='hub')render();}).catch(()=>{});
       return;
     }catch(error){backendError='Le serveur des événements est temporairement indisponible. Les données ne sont pas modifiées.'}
   }
@@ -568,7 +609,7 @@ function liveInfoBanner(){
 function hub(){
   const __hubInner=(()=>{
   const byKind=(k)=>events.filter(e=>e.kind===k);
-  const champs=byKind('championship'), endurances=byKind('endurance'), cups=byKind('cup'), opens=byKind('open'), fiestas=byKind('fiesta'), trackdays=byKind('trackday'), archives=byKind('archive');
+  const champs=byKind('championship'), endurances=byKind('endurance'), cups=byKind('cup'), opens=byKind('open'), fiestas=byKind('fiesta'), trackdays=byKind('trackday'), archives=sortArchivesByEventDate(byKind('archive'));
   function card(e){
     const tag = eventKindTagHtml(e.kind);
     const coef = (e.points_config&&e.points_config.globalCoef!=null)?`<span class="coef">coeff ${formatGlobalCoef(e.points_config.globalCoef)}</span>`:'';

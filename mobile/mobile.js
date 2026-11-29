@@ -75,9 +75,25 @@
     }
     return [...entries.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.label.localeCompare(b.label));
   }
+  function eventOccurredDay(ev){
+    if(!ev||typeof ev!=='object')return '';
+    const direct=String(ev.event_date||ev.eventDate||'').slice(0,10);
+    if(/^\d{4}-\d\d-\d\d$/.test(direct))return direct;
+    const days=calendar(ev.data).map(r=>r.day).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)).sort();
+    return days.length?days[days.length-1]:'';
+  }
+  function sortArchivesByDate(list){
+    return (Array.isArray(list)?list:[]).slice().sort((a,b)=>{
+      const da=eventOccurredDay(a),db=eventOccurredDay(b);
+      if(da!==db){if(!da)return 1;if(!db)return -1;return db.localeCompare(da);}
+      return text(a?.name).localeCompare(text(b?.name),'fr');
+    });
+  }
   function eventCard(ev){
     if(!validSlug(ev?.slug)||!text(ev.name))return '';
-    return `<a class="event-card" href="#event=${encodeURIComponent(ev.slug)}"><div><strong>${esc(ev.name)}</strong><small>${esc(kindLabel(ev.kind))}</small></div><span class="arrow" aria-hidden="true">↗</span></a>`;
+    const day=ev.kind==='archive'?eventOccurredDay(ev):'';
+    const sub=day?`${kindLabel(ev.kind)} · ${dateLabel(day)}`:kindLabel(ev.kind);
+    return `<a class="event-card" href="#event=${encodeURIComponent(ev.slug)}"><div><strong>${esc(ev.name)}</strong><small>${esc(sub)}</small></div><span class="arrow" aria-hidden="true">↗</span></a>`;
   }
   function eventDetail(ev){
     const data=ev.data&&typeof ev.data==='object'?ev.data:{},info=data.eventInfo&&typeof data.eventInfo==='object'?data.eventInfo:{};
@@ -105,7 +121,7 @@
     const cards=cars.map(c=>`<section class="panel"><h2>${esc(c.car||'Voiture')}</h2><p class="muted">${esc([c.track,c.trackConfig,c.driverName].filter(Boolean).join(' · '))}</p><dl class="spec-list">${[['Tours',c.laps],['Meilleur tour',window.gdspMobileEventViews.formatTime(c.bestLapMs)],['Tour médian',window.gdspMobileEventViews.formatTime(c.medianLapMs)],['Carburant par tour',c.fuelPerLap==null?'—':c.fuelPerLap+' L'],['Usure par tour',c.tyreWearPerLap==null?'—':c.tyreWearPerLap+' %'],['Vitesse maximale',c.speedMaxKmh==null?'—':c.speedMaxKmh+' km/h']].map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v??'—')}</dd></div>`).join('')}</dl></section>`).join('');
     return `<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Télémétrie</h1><p>${esc(summary?.rows??0)} tours mesurés · synthèse globale</p>${cards||'<section class="panel"><p>Aucun tour enregistré.</p></section>'}<p class="muted">Filtres, export et modification des séances restent sur le site complet.</p><a class="more-link" href="/telemetry" target="_blank" rel="noopener noreferrer">Ouvrir la télémétrie complète ↗</a>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveView,isDeletedEvent,filterEventsList,dateLabel};
+  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null;
   const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');return r.json();};
@@ -226,7 +242,16 @@
       }else if(tab==='home'||tab==='events'){
         const data=await request('/api/events');if(!Array.isArray(data.events))throw new Error('Liste des événements indisponible.');
         const all=filterEventsList(data.events,readDeletedEvents());
-        const events=all.filter(e=>e.kind!=='archive'),archives=all.filter(e=>e.kind==='archive');
+        const events=all.filter(e=>e.kind!=='archive');
+        let rawArchives=all.filter(e=>e.kind==='archive');
+        if(tab==='events'&&rawArchives.some(e=>!eventOccurredDay(e))){
+          rawArchives=await Promise.all(rawArchives.map(async e=>{
+            if(eventOccurredDay(e))return e;
+            const full=await request('/api/events/'+encodeURIComponent(e.slug)).catch(()=>null);
+            return full&&typeof full==='object'?{...e,data:full.data||e.data}:e;
+          }));
+        }
+        const archives=sortArchivesByDate(rawArchives);
         const cards=events.map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>';
         const archived=archives.length?`<section class="archive-list"><div class="section-title"><h2>Archives</h2></div><div class="cards">${archives.map(eventCard).join('')}</div></section>`:'';
         html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentleman Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#events">Voir les événements</a><a class="btn secondary" href="#live">Suivre le direct</a></div></section><div class="section-title"><h2>À la une</h2><a href="#events">Tout voir →</a></div><div class="cards">${events.slice(0,3).map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>'}</div>`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
