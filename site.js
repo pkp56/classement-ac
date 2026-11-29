@@ -254,13 +254,26 @@ function renderEventSwitcher(){
   // Sélecteur toujours visible pour pouvoir changer d'événement depuis n'importe quelle page
   const groups=EVENT_KINDS.map(k=>{
     const arr=events.filter(e=>e.kind===k.id);
-    return {label:k.plural,arr:k.id==='archive'?sortArchivesByEventDate(arr):arr};
+    return {id:k.id,label:k.plural,arr:k.id==='archive'?sortArchivesByEventDate(arr):arr};
   });
-  const grp=(label,arr)=>arr.length?`<optgroup label="${label}">${arr.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</optgroup>`:'';
+  const grp=(g)=>{
+    if(!g.arr.length)return '';
+    if(g.id==='archive'){
+      const yearGroups=groupArchivesByYear(g.arr);
+      const opts=[];
+      for(const yg of yearGroups){
+        if(yg.year)opts.push(`<option value="" disabled class="archive-year-sep">── ${esc(yg.year)} ──</option>`);
+        else if(yearGroups.length>1)opts.push(`<option value="" disabled class="archive-year-sep">── Sans date ──</option>`);
+        for(const e of yg.items)opts.push(`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`);
+      }
+      return `<optgroup label="${g.label}">${opts.join('')}</optgroup>`;
+    }
+    return `<optgroup label="${g.label}">${g.arr.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</optgroup>`;
+  };
   // N'afficher le sélecteur que s'il y a plusieurs événements (ou au moins un + archives)
   const totalEvents=groups.reduce((s,g)=>s+g.arr.length,0);
   if(totalEvents<2){sw.innerHTML='';return}
-  sw.innerHTML=`<select onchange="switchEvent(this.value)"><option value="">— Changer d’événement —</option>${groups.map(g=>grp(g.label,g.arr)).join('')}</select>`;
+  sw.innerHTML=`<select onchange="switchEvent(this.value)"><option value="">— Changer d’événement —</option>${groups.map(grp).join('')}</select>`;
 }
 
 async function switchEvent(slug){
@@ -314,6 +327,22 @@ function sortArchivesByEventDate(list){
     if(da!==db){if(!da)return 1;if(!db)return -1;return db.localeCompare(da);}
     return String(a?.name||'').localeCompare(String(b?.name||''),'fr');
   });
+}
+function extractEventYear(ev){
+  const day=extractEventOccurredDay(ev);
+  return /^\d{4}/.test(day)?day.slice(0,4):'';
+}
+function groupArchivesByYear(list){
+  const sorted=sortArchivesByEventDate(list);
+  const groups=[];const byKey=new Map();
+  for(const ev of sorted){
+    const year=extractEventYear(ev);
+    const key=year||'unknown';
+    let g=byKey.get(key);
+    if(!g){g={year,items:[]};byKey.set(key,g);groups.push(g);}
+    g.items.push(ev);
+  }
+  return groups;
 }
 function filterEventsList(rawList){
   const list=Array.isArray(rawList)?rawList:[];
@@ -808,7 +837,7 @@ function hub(){
     ${section('Opens & week-ends',opens)}
     ${section('Fiestas',fiestas)}
     ${section('Trackdays',trackdays)}
-    ${archives.length?`<details style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px"><div class="cardlist">${archives.map(card).join('')}</div></div></details>`:''}
+    ${archives.length?`<details style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px">${groupArchivesByYear(archives).map((yg,_,allY)=>`${yg.year?`<div class="archive-year-divider" role="separator" aria-label="Année ${esc(yg.year)}"><span>${esc(yg.year)}</span></div>`:(allY.length>1?`<div class="archive-year-divider" role="separator"><span>Sans date</span></div>`:'')}<div class="cardlist">${yg.items.map(card).join('')}</div>`).join('')}</div></details>`:''}
     ${(!events.length)?'<p class="note">Aucun événement configuré pour l\'instant.</p>':''}
   </div>`;  })();
   return `${liveInfoBanner()}`+__hubInner;

@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {validSlug,calendar,eventCard,eventDetail,liveView,filterEventsList,sortArchivesByDate}=require('../mobile/mobile');
+const {validSlug,calendar,eventCard,eventDetail,liveView,filterEventsList,sortArchivesByDate,archivesSectionHtml}=require('../mobile/mobile');
 const root=path.resolve(__dirname,'..');
 
 test('application mobile : manifeste local, portée limitée et icônes installables',()=>{
@@ -16,9 +16,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   }
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v15/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v16/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=11/);assert.match(html,/mobile\.css\?v=9/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=12/);assert.match(html,/mobile\.css\?v=10/);assert.match(html,/app-update-banner/);
   assert.match(html,/results-engine\.js\?v=5/);assert.match(html,/event-views\.js\?v=5/);assert.match(html,/profile-engine\.js\?v=7/);assert.match(html,/profile-views\.js\?v=10/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
 });
 
@@ -70,14 +70,21 @@ test('calendrier mobile : plusieurs circuits par date et aucune date vide invent
   assert.deepEqual(variants.map(x=>x.label),['monza · full','monza · junior']);
 });
 
-test('archives mobiles : triées par date réelle de l’événement (pas par updated_at)',()=>{
+test('archives mobiles : triées par date réelle de l’événement et séparées une seule fois par année',()=>{
   const archives=[
-    {slug:'ancien-modifie-hier',name:'Open Mai',kind:'archive',updated_at:'2026-11-24T20:00:00Z',event_date:'2026-05-14'},
-    {slug:'recent-octobre',name:'Open Octobre',kind:'archive',updated_at:'2026-10-12T10:00:00Z',data:{sessions:[{date:'2026-10-10T20:00:00Z',track:'spa'}]}},
-    {slug:'ete-juillet',name:'Cup Juillet',kind:'archive',updated_at:'2026-11-25T08:00:00Z',data:{customCalendar:{'2026-07-02':'monza'}}},
+    {slug:'ancien-2025-a',name:'Open Mai 2025',kind:'archive',updated_at:'2026-11-24T20:00:00Z',event_date:'2025-05-14'},
+    {slug:'recent-octobre',name:'Open Octobre 2026',kind:'archive',updated_at:'2026-10-12T10:00:00Z',data:{sessions:[{date:'2026-10-10T20:00:00Z',track:'spa'}]}},
+    {slug:'ete-juillet',name:'Cup Juillet 2026',kind:'archive',updated_at:'2026-11-25T08:00:00Z',data:{customCalendar:{'2026-07-02':'monza'}}},
+    {slug:'ancien-2025-b',name:'Endurance Nov 2025',kind:'archive',updated_at:'2025-11-30T10:00:00Z',event_date:'2025-11-22'},
     {slug:'sans-date',name:'Archive sans date',kind:'archive',updated_at:'2026-11-25T12:00:00Z'}
   ];
   const sorted=sortArchivesByDate(archives);
-  assert.deepEqual(sorted.map(a=>a.slug),['recent-octobre','ete-juillet','ancien-modifie-hier','sans-date']);
+  assert.deepEqual(sorted.map(a=>a.slug),['recent-octobre','ete-juillet','ancien-2025-b','ancien-2025-a','sans-date']);
   assert.match(eventCard(sorted[0]),/Archive · 10 oct\. 2026/);
+  const section=archivesSectionHtml(archives);
+  assert.equal((section.match(/aria-label="Année 2026"/g)||[]).length,1,'2026 affiché une seule fois');
+  assert.equal((section.match(/aria-label="Année 2025"/g)||[]).length,1,'2025 affiché une seule fois');
+  assert.ok(section.indexOf('Année 2026')<section.indexOf('recent-octobre'));
+  assert.ok(section.indexOf('ete-juillet')<section.indexOf('Année 2025'));
+  assert.ok(section.indexOf('Année 2025')<section.indexOf('ancien-2025-b'));
 });

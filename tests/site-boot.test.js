@@ -2322,22 +2322,30 @@ test('Accueil événement : repli propre sans image de livrée disponible, aucun
   assert.doesNotMatch(vm.runInContext('eventContext.data.ahEntrants=[];eventHome()',sandbox),/id="ev-entrants-title"/);
 });
 
-test('Sélecteur d’événements PC : archives classées par date réelle de l’événement et non par date de modification',async()=>{
+test('Sélecteur d’événements PC : archives classées par date réelle et séparateur d’année affiché une seule fois par année',async()=>{
   const {sandbox,getElementById}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
   vm.runInContext(`
     backendMulti=true;
     events=[
       {slug:'champ-actif',name:'Championnat Actif',kind:'championship',updated_at:'2026-11-20T10:00:00Z'},
-      {slug:'arch-mars',name:'Archive Mars (modifiée récemment)',kind:'archive',updated_at:'2026-11-25T11:00:00Z',event_date:'2026-03-18'},
-      {slug:'arch-oct',name:'Archive Octobre',kind:'archive',updated_at:'2026-10-15T10:00:00Z',event_date:'2026-10-14'},
-      {slug:'arch-juin',name:'Archive Juin',kind:'archive',updated_at:'2026-11-24T10:00:00Z',data:{sessions:[{date:'2026-06-21T20:00:00Z'}]}}
+      {slug:'arch-2025-mai',name:'Archive Mai 2025',kind:'archive',updated_at:'2026-11-25T12:00:00Z',event_date:'2025-05-10'},
+      {slug:'arch-2026-mars',name:'Archive Mars 2026 (modifiée récemment)',kind:'archive',updated_at:'2026-11-25T11:00:00Z',event_date:'2026-03-18'},
+      {slug:'arch-2026-oct',name:'Archive Octobre 2026',kind:'archive',updated_at:'2026-10-15T10:00:00Z',event_date:'2026-10-14'},
+      {slug:'arch-2025-nov',name:'Archive Nov 2025',kind:'archive',updated_at:'2025-11-20T10:00:00Z',event_date:'2025-11-19'},
+      {slug:'arch-2026-juin',name:'Archive Juin 2026',kind:'archive',updated_at:'2026-11-24T10:00:00Z',data:{sessions:[{date:'2026-06-21T20:00:00Z'}]}},
+      {slug:'arch-2027-fev',name:'Archive Fév 2027',kind:'archive',updated_at:'2027-02-15T10:00:00Z',event_date:'2027-02-14'}
     ];
     renderEventSwitcher();
   `,sandbox);
   const swHtml=getElementById('event-switcher').innerHTML;
   const archiveGroup=swHtml.match(/<optgroup label="Archives">([\s\S]*?)<\/optgroup>/)[1];
-  const slugs=[...archiveGroup.matchAll(/value="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(slugs,['arch-oct','arch-juin','arch-mars']);
+  const entries=[...archiveGroup.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map(m=>({val:m[1],attrs:m[2],text:m[3]}));
+  assert.deepEqual(entries.map(e=>e.val||e.text),[
+    '── 2027 ──','arch-2027-fev',
+    '── 2026 ──','arch-2026-oct','arch-2026-juin','arch-2026-mars',
+    '── 2025 ──','arch-2025-nov','arch-2025-mai'
+  ]);
+  assert.ok(entries.filter(e=>!e.val).every(e=>/\bdisabled\b/.test(e.attrs)),'les lignes d’année ne sont pas sélectionnables');
 });
 
 test('Briefing : drapeaux Unicode lisibles sur Windows, sans remplacer IT dans le texte ni exposer du HTML',async()=>{
