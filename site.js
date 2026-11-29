@@ -1707,11 +1707,12 @@ function eventHome(){
     podiumPanel=`<div class="panel"><div class="eyebrow">Inscriptions &amp; Départ</div><h2 style="margin-top:4px">Événement à venir</h2><p class="note">Aucune session n'a encore été disputée sur cet événement. Dès que la première manche sera importée, le podium provisoire, les résultats et les fiches pilotes apparaîtront automatiquement ici.</p><div style="margin-top:16px"><a class="btn" href="${esc(infoObj.discordUrl||'https://discord.gg/kDZXwRgRS')}" target="_blank" rel="noopener">Rejoindre sur Discord ↗</a></div></div>`;
   }
 
-  const carNames=new Map((Array.isArray(ev.data?.carSheets)?ev.data.carSheets:[]).filter(c=>c&&c.id&&c.name).map(c=>[c.id,c.name]));
-  const readableId=value=>String(value||'').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\p{L}/u,c=>c.toLocaleUpperCase('fr'));
-  const entrantsPanel=ahEntrants.length?`<section class="panel ev-entrants" aria-labelledby="ev-entrants-title"><div class="ev-entrants-heading"><div><div class="eyebrow">AssettoHosting · Inscriptions</div><h2 id="ev-entrants-title">Pilotes engagés</h2></div><span class="ev-entrants-count">${ahEntrants.length} engagé${ahEntrants.length>1?'s':''}</span></div><p class="note ev-entrants-note">Liste relevée lors de la dernière actualisation, distincte des résultats et du classement.</p><p class="ev-entrants-scroll-hint">Faites défiler le tableau pour voir toutes les colonnes →</p><div class="ev-entrants-scroll" tabindex="0" role="region" aria-label="Tableau des pilotes engagés"><table aria-label="Pilotes engagés"><thead><tr><th scope="col">Pilote</th><th scope="col">Équipe</th><th scope="col">Voiture / livrée</th></tr></thead><tbody>${ahEntrants.map(d=>{
-    const car=carNames.get(d.car)||readableId(d.car),skin=readableId(d.skin);
-    return `<tr><th scope="row">${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td>${car?esc(car):'<span class="ev-entrants-empty">Non renseignée</span>'}${skin?`<small class="ev-entrants-skin">Livrée · ${esc(skin)}</small>`:''}</td></tr>`;
+  const entrantsPanel=ahEntrants.length?`<section class="panel ev-entrants" aria-labelledby="ev-entrants-title"><div class="ev-entrants-heading"><div><div class="eyebrow">AssettoHosting · Inscriptions</div><h2 id="ev-entrants-title">Pilotes engagés</h2></div><span class="ev-entrants-count">${ahEntrants.length} engagé${ahEntrants.length>1?'s':''}</span></div><p class="note ev-entrants-note">Liste relevée lors de la dernière actualisation, distincte des résultats et du classement.</p><p class="ev-entrants-scroll-hint">Faites défiler le tableau pour voir toutes les colonnes →</p><div class="ev-entrants-scroll" tabindex="0" role="region" aria-label="Tableau des pilotes engagés"><table aria-label="Pilotes engagés"><thead><tr><th scope="col">Pilote</th><th scope="col">Équipe</th><th scope="col">Livrée</th></tr></thead><tbody>${ahEntrants.map(d=>{
+    const skinSrc=entrantSkinImage(d,ev);
+    const liveryCell=skinSrc
+      ?`<img class="ev-entrant-skin" src="${esc(skinSrc)}" alt="Livrée de ${esc(d.name)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="ev-entrants-empty" hidden>Aperçu indisponible</span>`
+      :`<span class="ev-entrants-empty">Aperçu indisponible</span>`;
+    return `<tr><th scope="row">${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
   }).join('')}</tbody></table></div></section>`:'';
   const servicesPanel=serviceEntrants.length?`<section class="panel"><h2>Véhicules de service</h2><p class="note">Ces inscriptions sont conservées mais ne sont pas comptées parmi les engagés : ${serviceEntrants.map(e=>esc(e.name)+' ('+esc(GDSPEntrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'';
   return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${infoGridHtml}${galleryHtml}<div class="ev-two-col">${calendarPanel}${podiumPanel}</div>${entrantsPanel}${servicesPanel}</div>`;
@@ -1721,6 +1722,13 @@ function ahSkinImage(entrant,ctx=eventContext){
   const valid=s=>typeof s==='string'&&s.length>0&&s.length<=128&&s===s.trim()&&!/[\\/\0<>:"|?*]/.test(s)&&!/^\.+$/.test(s)&&!/[. ]$/.test(s);
   if(!server||!valid(entrant?.car)||!valid(entrant?.skin))return '';
   return '/api/ah-skin-preview?'+new URLSearchParams({server,model:entrant.car,skin:entrant.skin});
+}
+function entrantSkinImage(entrant,ctx=eventContext){
+  const model=entrant?.car,skin=entrant?.skin;
+  const sheets=Array.isArray(ctx?.data?.carSheets)?ctx.data.carSheets:[];
+  const local=sheets.find(c=>c&&(c.id===model||c.name===model))?.liveries?.find(l=>l&&l.id===skin&&isSafeCarMedia(l.image));
+  if(local)return localMediaSrc(local.image);
+  return ahSkinImage({car:model,skin},ctx);
 }
 function entrantForDriver(d){
   const norm=s=>String(s||'').trim().toLocaleLowerCase('fr');
