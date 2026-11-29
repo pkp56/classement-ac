@@ -223,7 +223,19 @@ class EventStore {
   }
   async list() {
     const { rows } = await this.pool.query(
-      `SELECT slug, name, kind, points_config, updated_at
+      `SELECT slug, name, kind, points_config, updated_at,
+              COALESCE(
+                (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
+                   FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                   ) AS s
+                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+                (SELECT MAX(k)
+                   FROM jsonb_object_keys(
+                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
+                   ) AS k
+                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+              ) AS event_date
          FROM gdsp_events
         ORDER BY CASE kind
           WHEN 'championship' THEN 1
@@ -233,7 +245,21 @@ class EventStore {
           WHEN 'fiesta' THEN 5
           WHEN 'trackday' THEN 6
           ELSE 7
-        END, updated_at DESC`
+        END,
+        CASE WHEN kind = 'archive' THEN COALESCE(
+          (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
+             FROM jsonb_array_elements(
+               CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+             ) AS s
+            WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+          (SELECT MAX(k)
+             FROM jsonb_object_keys(
+               CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
+             ) AS k
+            WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+          ''
+        ) END DESC,
+        updated_at DESC`
     );
     return rows;
   }
