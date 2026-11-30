@@ -28,7 +28,17 @@ function setSession(req,res,token){
 function clearSession(req,res){res.clearCookie(cookieName(req),{httpOnly:true,secure:!localHttp(req),sameSite:'strict',path:'/'});}
 function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
   // Limite fixe par IP, avant bcrypt, mémoire bornée. Réinitialisée au redémarrage.
-  const attempts=new Map(),WINDOW=15*60*1000,MAX=10;
+  const attempts=new Map(),WINDOW=15*60*1000,MAX=10,AUDIT_MAX=200,audit=[];
+  function recordAudit(event,req,detail={}){
+    audit.push({at:new Date(now()).toISOString(),event,ip:String(req.ip||'unknown'),...detail});
+    if(audit.length>AUDIT_MAX)audit.splice(0,audit.length-AUDIT_MAX);
+  }
+  function setRateHeaders(res,entry,time){
+    const reset=Math.max(1,Math.ceil((entry.until-time)/1000));
+    const remaining=Math.max(0,MAX-entry.count);
+    res.set({'RateLimit-Limit':String(MAX),'RateLimit-Remaining':String(remaining),'RateLimit-Reset':String(reset)});
+    return reset;
+  }
   app.use('/api',(req,res,next)=>{
     const token=readCookie(req);
     if(token&&auth.verifyAdminToken('Bearer '+token).ok){
@@ -40,6 +50,7 @@ function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
     next();
   });
   app.post('/api/admin/login',async(req,res,next)=>{
+    res.set('Cache-Control','no-store');
     if(!sameOrigin(req))return res.status(403).json({error:'Origine de connexion refusée.',code:'csrf-rejected'});
     const browser=req.headers['x-gdsp-session']==='cookie';
     if(browser&&!req.secure&&!localHttp(req))return res.status(400).json({error:'Utilise HTTPS pour te connecter.',code:'https-required'});
@@ -48,30 +59,56 @@ function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
     const key=req.ip;
     let entry=attempts.get(key);
     if(!entry){
-      if(attempts.size>=10000)return res.set('Retry-After','60').status(429).json({error:'Trop de connexions. Réessaie plus tard.',code:'login-rate-limited'});
+      if(attempts.size>=10000){
+        recordAudit('rate-cap-reached',req);
+        return res.set('Retry-After','60').status(429).json({error:'Trop de connexions. Réessaie plus tard.',code:'login-rate-limited',retryAfterSec:60});
+      }
       entry={count:0,until:time+WINDOW};attempts.set(key,entry);
     }
-    if(entry.count>=MAX)return res.set('Retry-After',String(Math.max(1,Math.ceil((entry.until-time)/1000)))).status(429).json({error:'Trop de tentatives. Réessaie dans quelques minutes.',code:'login-rate-limited'});
+    if(entry.count>=MAX){
+      const retryAfterSec=setRateHeaders(res,entry,time);
+      recordAudit('rate-limited',req,{retryAfterSec});
+      return res.set('Retry-After',String(retryAfterSec)).status(429).json({error:'Trop de tentatives. Réessaie dans quelques minutes.',code:'login-rate-limited',retryAfterSec});
+    }
     entry.count++;
+    setRateHeaders(res,entry,time);
     // Compatibilité des clients API Bearer ; ils subissent aussi la limite et le contrôle Origin.
     if(!browser)return next();
     if(source()!=='local')return res.status(503).json({error:'La connexion navigateur sécurisée nécessite EVENTS_SOURCE=local.',code:'local-auth-required'});
     try{
       const username=String(req.body?.username||''),password=String(req.body?.password||'');
-      if(username.length>200||password.length>1024)return res.status(401).json({error:'Identifiants refusés.'});
+      if(username.length>200||password.length>1024){
+        recordAudit('login-failed',req,{reason:'invalid-length'});
+        return res.status(401).json({error:'Identifiants refusés.'});
+      }
       const check=await auth.checkCredentials(username,password);
-      if(!check.ok)return res.status(401).json({error:check.error});
+      if(!check.ok){
+        recordAudit('login-failed',req,{user:username.slice(0,48)});
+        return res.status(401).json({error:check.error});
+      }
       const token=auth.signAdminToken(check.user);
       setSession(req,res,token);
+      recordAudit('login-success',req,{user:check.user});
       res.json({authenticated:true,user:check.user,csrfToken:csrf(token),expiresIn:auth.TOKEN_TTL_SECONDS});
     }catch(e){res.status(503).json({error:'Connexion temporairement indisponible.',code:'auth-unavailable'});}
   });
   app.get('/api/admin/session',(req,res)=>{
+    res.set('Cache-Control','no-store');
     const token=readCookie(req),check=auth.verifyAdminToken(token?'Bearer '+token:'');
     if(!check.ok)return res.status(401).json({authenticated:false});
     res.json({authenticated:true,user:check.user,csrfToken:csrf(token)});
   });
+  app.get('/api/admin/security-status',(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const check=auth.verifyAdminToken(req.headers.authorization||'');
+    if(!check.ok)return res.status(401).json({error:'Connexion administrateur requise.'});
+    const time=now();
+    let blockedIps=0;
+    for(const [ip,entry] of attempts){if(entry.until<=time)attempts.delete(ip);else if(entry.count>=MAX)blockedIps++;}
+    res.json({windowSeconds:WINDOW/1000,maxAttempts:MAX,trackedIps:attempts.size,blockedIps,recentEvents:audit.slice(-25).reverse()});
+  });
   app.post('/api/admin/logout',(req,res)=>{
+    res.set('Cache-Control','no-store');
     clearSession(req,res);res.json({ok:true});
   });
 }

@@ -28,12 +28,13 @@ const FORBIDDEN = /(^|\/)(?:\.env|node_modules|\.git|\.github|package\.json|pack
 const telemetryGuard = require('./tools/telemetry/ingress-guard');
 app.use('/api/telemetry/push', telemetryGuard.createRateLimiter({limit:telemetryGuard.rateLimitFromEnv(process.env.TELEMETRY_RATE_LIMIT_PER_MINUTE)}));
 app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }));
+app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
 app.use(express.json({ limit: '10mb' }));
 require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|live-history|mobile-updates)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|live-history|mobile-updates)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1509,6 +1510,91 @@ require('./tools/lib/local-circuits').mountLocalCircuitImport(app,{
   authorize:authorizeLocalMods
 });
 
+// Pont consultatif cleanliness.lua → Commission (/admin) : lecture seule pour
+// les commissaires, sans aucune écriture dans les événements ni dans le Global.
+const cleanlinessAdvisory = require('./tools/lib/cleanliness-advisory').createCleanlinessAdvisoryStore({
+  filePath: process.env.CLEANLINESS_ADVISORY_FILE ? path.resolve(process.env.CLEANLINESS_ADVISORY_FILE) : path.join(ROOT, 'data', 'cleanliness-advisory.json')
+});
+function cleanlinessToken(){
+  return String(process.env.CLEANLINESS_TOKEN || process.env.TELEMETRY_TOKEN || '').trim();
+}
+app.post('/api/cleanliness/push', express.text({type:()=>true,limit:'64kb'}), (req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!cleanlinessAdvisory.allowRate(req.ip||req.socket?.remoteAddress))return res.set('Retry-After','60').status(429).json({error:'Trop de signalements consultatifs.',code:'cleanliness-rate-limited'});
+  const expected=cleanlinessToken();
+  if(expected){
+    const given=String(req.get('X-Cleanliness-Token')||req.get('X-Telemetry-Token')||req.query.token||'').trim();
+    if(!safeEqual(given,expected))return res.status(401).json({error:'Jeton de propreté invalide.'});
+  }else if(String(process.env.CLEANLINESS_ALLOW_OPEN||process.env.TELEMETRY_ALLOW_OPEN||'')!=='1'){
+    return res.status(503).json({error:'CLEANLINESS_TOKEN ou TELEMETRY_TOKEN non configuré sur ce site.'});
+  }
+  let payload=req.body;
+  if(typeof payload==='string'){
+    const raw=payload.replace(/^\uFEFF/,'').trim();
+    if(!raw)return res.status(400).json({error:'corps absent'});
+    try{payload=JSON.parse(raw);}catch(_){return res.status(400).json({error:'corps JSON illisible'});}
+  }
+  const result=cleanlinessAdvisory.record(payload);
+  if(!result.ok)return res.status(400).json({error:result.error});
+  res.json({ok:true,duplicate:result.duplicate,advisoryOnly:true});
+});
+app.get('/api/admin/cleanliness-advisory', async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!await authorizeLocalMods(req,res))return;
+  res.json(cleanlinessAdvisory.list({track:req.query.track,serverName:req.query.serverName,limit:req.query.limit}));
+});
+app.delete('/api/admin/cleanliness-advisory', async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!await authorizeLocalMods(req,res))return;
+  res.json(cleanlinessAdvisory.clear());
+});
+
+// Sauvegarde complète en 1 clic depuis /admin (tous les événements + exclusions Global).
+app.get('/api/admin/full-backup', async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!await authorizeLocalMods(req,res))return;
+  try{
+    let fullEvents=[];
+    if(eventsSource()==='backend'){
+      const catRes=await fetch(new URL('/api/events',BACKEND_URL),{signal:AbortSignal.timeout(15000),redirect:'error'});
+      if(!catRes.ok)throw Error('Impossible de lister les événements distants.');
+      const cat=await catRes.json();
+      const items=Array.isArray(cat.events)?cat.events:[];
+      fullEvents=await Promise.all(items.map(async it=>{
+        const evRes=await fetch(new URL('/api/events/'+encodeURIComponent(it.slug),BACKEND_URL),{signal:AbortSignal.timeout(20000),redirect:'error'});
+        if(!evRes.ok)throw Error('Impossible de lire '+it.slug);
+        return evRes.json();
+      }));
+    }else{
+      const store=await getEventsStore();
+      if(!store)return res.status(503).json({error:'Base PostgreSQL des événements non configurée sur ce serveur.'});
+      const items=await store.list();
+      fullEvents=await Promise.all(items.map(async it=>{
+        const ev=await store.get(it.slug);
+        if(!ev)throw Error('Événement introuvable pendant la sauvegarde : '+it.slug);
+        return ev;
+      }));
+    }
+    const exclusions=readGlobalExc();
+    const createdAt=new Date().toISOString();
+    const stamp=createdAt.slice(0,10);
+    const archive={
+      format:'gdsp-full-backup-v1',
+      createdAt,
+      source:eventsSource(),
+      eventsCount:fullEvents.length,
+      events:fullEvents,
+      globalExclusions:{ids:exclusions},
+      cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500})
+    };
+    res.set('Content-Disposition',`attachment; filename="gdsp-sauvegarde-complete-${stamp}.json"`);
+    res.type('application/json; charset=utf-8').send(JSON.stringify(archive,null,2));
+  }catch(e){
+    console.error('full-backup:',e.message);
+    res.status(503).json({error:'Sauvegarde complète indisponible : '+e.message});
+  }
+});
+
 app.get('/api/health',async(_req,res)=>{
   let timer;
   try{
@@ -1676,7 +1762,19 @@ app.get(['/healthz','/health'], (_req, res) => {
 // Scripts CSP publics : versions suivies dans le dépôt, sans configuration secrète.
 app.get('/csp/rolling_start.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','rolling_start.lua'));});
 app.get('/csp/rollingstart.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','rollingstart.lua'));});
-app.get('/csp/cleanliness.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','cleanliness.lua'));});
+app.get('/csp/cleanliness.lua',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.type('text/plain; charset=utf-8');
+  const file=path.join(ROOT,'csp','cleanliness.lua');
+  fs.readFile(file,'utf8',(err,src)=>{
+    if(err)return res.status(404).send('-- script absent');
+    const host=(req.get('x-forwarded-host')||req.get('host')||'').split(',')[0].trim();
+    const proto=String(req.get('x-forwarded-proto')||req.protocol||'https').split(',')[0].trim()||'https';
+    const origin=String(process.env.PUBLIC_SITE_URL||'').replace(/\/+$/,'')||(host?`${proto}://${host}`:'');
+    const injected={url:origin?origin+'/api/cleanliness/push':'',token:cleanlinessToken()};
+    res.send(`__GDSP_CLEANLINESS_NET__ = ${luaTable(injected)}\n`+src);
+  });
+});
 // Entrée historique conservée, non destinée à l'indexation.
 app.get('/admin',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow');res.set('Cache-Control','no-store');res.type('html').send(getIndex());});
 app.use(express.static(ROOT,{dotfiles:'deny',etag:true,maxAge:'1h',setHeaders(res,filePath){

@@ -2762,6 +2762,118 @@ function raceAnalysisDriver(session,driver){
   }
   return {laps,ordered,complete,best,sectorBest,consistency,sample};
 }
+const RACE_CHART_PALETTE=['#9c3021','#102a32','#cd9a42','#3b6341','#2c5f78','#7a4b2a','#5c4d7d','#8a5d1c','#2f6d5d','#7d3b4d','#4e6a2d','#425066'];
+function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
+  const active=(comparison||[]).filter(({d})=>Number(d.laps||0)>0);
+  let posHtml='';
+  if(active.length>=2&&active.every(({a})=>a.complete&&a.laps.every(l=>Number.isFinite(Number(l.time))&&Number(l.time)>0&&Number(l.time)<600000))){
+    const maxLaps=Math.max(...active.map(({a})=>a.laps.length));
+    if(maxLaps>=2){
+      const cumByDriver=new Map();
+      active.forEach(({d,a})=>{
+        const cum=[];let sum=0;
+        a.laps.forEach(l=>{sum+=Number(l.time);cum.push({cum:sum,ts:Number(l.timestamp||0)});});
+        cumByDriver.set(d.id,cum);
+      });
+      const posByDriver=new Map(),gapByDriver=new Map();
+      active.forEach(({d})=>{posByDriver.set(d.id,[]);gapByDriver.set(d.id,[]);});
+      for(let lapIdx=0;lapIdx<maxLaps;lapIdx++){
+        const atLap=active.filter(({d})=>cumByDriver.get(d.id).length>lapIdx).map(({d})=>({id:d.id,...cumByDriver.get(d.id)[lapIdx]}));
+        atLap.sort((x,y)=>(x.cum-y.cum)||(x.ts-y.ts)||String(x.id).localeCompare(String(y.id)));
+        const leaderCum=atLap[0]?.cum||0;
+        atLap.forEach((row,rank)=>{
+          posByDriver.get(row.id)[lapIdx]=rank+1;
+          gapByDriver.get(row.id)[lapIdx]=(row.cum-leaderCum)/1000;
+        });
+      }
+      const nDrivers=active.length;
+      const W=880,H=Math.max(260,Math.min(480,70+nDrivers*18)),padL=46,padR=165,padT=24,padB=34;
+      const plotW=W-padL-padR,plotH=H-padT-padB;
+      const xAt=lapIdx=>padL+(maxLaps<=1?0:(lapIdx/(maxLaps-1))*plotW);
+      const yAt=pos=>padT+((pos-1)/Math.max(1,nDrivers-1))*plotH;
+      let grid='';
+      for(let p=1;p<=nDrivers;p++){
+        const y=yAt(p).toFixed(1);
+        grid+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e2d8c3" stroke-width="1"/><text x="${padL-8}" y="${(Number(y)+4).toFixed(1)}" text-anchor="end" font-size="11" fill="#5c6863">P${p}</text>`;
+      }
+      const step=maxLaps>20?Math.ceil(maxLaps/12):1;
+      for(let l=0;l<maxLaps;l+=step){
+        const x=xAt(l).toFixed(1);
+        grid+=`<text x="${x}" y="${H-10}" text-anchor="middle" font-size="11" fill="#5c6863">T${l+1}</text>`;
+      }
+      if((maxLaps-1)%step!==0){
+        grid+=`<text x="${xAt(maxLaps-1).toFixed(1)}" y="${H-10}" text-anchor="middle" font-size="11" fill="#5c6863">T${maxLaps}</text>`;
+      }
+      let lines='',labels='';
+      // Tracer le pilote sélectionné en dernier pour qu'il ressorte au premier plan.
+      const orderedDrivers=[...active.filter(x=>x.d.id!==selected.id),...active.filter(x=>x.d.id===selected.id)];
+      orderedDrivers.forEach(({d})=>{
+        const idx=active.findIndex(x=>x.d.id===d.id);
+        const isSel=d.id===selected.id;
+        const color=isSel?'#9c3021':RACE_CHART_PALETTE[(idx+1)%RACE_CHART_PALETTE.length];
+        const positions=posByDriver.get(d.id)||[];
+        const pts=[];let lastX=padL,lastY=padT;
+        positions.forEach((pos,lapIdx)=>{
+          if(!pos)return;
+          lastX=xAt(lapIdx);lastY=yAt(pos);
+          pts.push(`${lastX.toFixed(1)},${lastY.toFixed(1)}`);
+        });
+        if(!pts.length)return;
+        const opacity=isSel?'1':'0.42';
+        const sw=isSel?'3.2':'1.7';
+        lines+=`<polyline fill="none" stroke="${color}" stroke-width="${sw}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round" points="${pts.join(' ')}"/>`;
+        if(isSel){
+          positions.forEach((pos,lapIdx)=>{
+            if(!pos)return;
+            lines+=`<circle cx="${xAt(lapIdx).toFixed(1)}" cy="${yAt(pos).toFixed(1)}" r="3.6" fill="${color}" stroke="#fffdf7" stroke-width="1.2"/>`;
+          });
+        }
+        const labelName=String(d.name||'Pilote').slice(0,20);
+        labels+=`<text x="${(W-padR+8).toFixed(1)}" y="${(lastY+4).toFixed(1)}" font-size="${isSel?'12':'10.5'}" font-weight="${isSel?'700':'400'}" fill="${isSel?'#9c3021':'#3d4a47'}">${esc(labelName)}</text>`;
+      });
+      const selGaps=gapByDriver.get(selected.id)||[];
+      const finalGap=selGaps.length?selGaps[selGaps.length-1]:null;
+      const gapNote=finalGap!=null?`Écart cumulé au leader en fin de relais pour <b>${esc(selected.name||'Pilote')}</b> : <b>${finalGap===0?'Leader':'+'+finalGap.toFixed(3)+' s'}</b> (hors pénalités d’après-course).`:'';
+      posHtml=`<h3>Évolution des positions tour par tour</h3><p class="note">Positions en piste reconstituées à chaque passage sur la ligne (pilote sélectionné mis en évidence). ${gapNote}</p>`
+        +`<div style="overflow-x:auto;background:#fbf7ec;border:1px solid var(--line);padding:10px;margin-bottom:14px"><svg role="img" aria-label="Graphique d’évolution des positions tour par tour" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto;display:block">${grid}${lines}${labels}</svg></div>`;
+    }
+  }
+  if(!posHtml){
+    posHtml=`<p class="note">Graphiques de positions et d’écarts non disponibles : leur fiabilité doit être vérifiée avant affichage (historique tour par tour incomplet ou non ordonné sur au moins un pilote).</p>`;
+  }
+
+  let paceHtml='';
+  if(selectedAnalysis&&selectedAnalysis.complete&&selectedAnalysis.laps.length>=2){
+    const validLaps=selectedAnalysis.laps.map((l,i)=>({lap:i+1,t:Number(l.time),cuts:Number(l.cuts||0)})).filter(x=>Number.isFinite(x.t)&&x.t>0&&x.t<600000);
+    if(validLaps.length>=2){
+      const minT=Math.min(...validLaps.map(x=>x.t));
+      const capT=Math.min(Math.max(...validLaps.map(x=>x.t)),minT+25000);
+      const span=Math.max(1000,capT-minT);
+      const W=880,H=190,padL=58,padR=24,padT=18,padB=30;
+      const plotW=W-padL-padR,plotH=H-padT-padB;
+      const xAt=idx=>padL+(validLaps.length<=1?0:(idx/(validLaps.length-1))*plotW);
+      const yAt=t=>padT+plotH-(Math.min(capT,Math.max(minT,t))-minT)/span*plotH;
+      const pts=validLaps.map((x,i)=>`${xAt(i).toFixed(1)},${yAt(x.t).toFixed(1)}`).join(' ');
+      const bestY=yAt(selectedAnalysis.best||minT).toFixed(1);
+      const dots=validLaps.map((x,i)=>{
+        const cx=xAt(i).toFixed(1),cy=yAt(x.t).toFixed(1);
+        const col=x.cuts>0?'#cd9a42':(selectedAnalysis.best&&x.t===selectedAnalysis.best?'#3b6341':'#102a32');
+        return `<circle cx="${cx}" cy="${cy}" r="3.8" fill="${col}" stroke="#fff" stroke-width="1.2"><title>T${x.lap} : ${fmt(x.t)}${x.cuts>0?' (coupé)':''}</title></circle>`;
+      }).join('');
+      const xLabels=validLaps.filter((_,i)=>validLaps.length<=18||i%2===0||i===validLaps.length-1).map((x)=>{
+        const idx=validLaps.indexOf(x);
+        return `<text x="${xAt(idx).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="10.5" fill="#5c6863">T${x.lap}</text>`;
+      }).join('');
+      paceHtml=`<h3>Rythme tour par tour · ${esc(selected.name||'Pilote')}</h3><p class="note">Vert : meilleur tour propre · Or : tour avec coupe signalée · Échelle plafonnée à +25 s pour préserver la lisibilité des relais.</p>`
+        +`<div style="overflow-x:auto;background:#fbf7ec;border:1px solid var(--line);padding:10px;margin-bottom:14px"><svg role="img" aria-label="Chronos tour par tour du pilote sélectionné" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:520px;height:auto;display:block">`
+        +`<line x1="${padL}" y1="${bestY}" x2="${W-padR}" y2="${bestY}" stroke="#3b6341" stroke-dasharray="4 3" stroke-width="1.2"/>`
+        +`<text x="${padL-6}" y="${(Number(bestY)+4).toFixed(1)}" text-anchor="end" font-size="10" fill="#3b6341">${fmt(selectedAnalysis.best||minT)}</text>`
+        +`<text x="${padL-6}" y="${padT+8}" text-anchor="end" font-size="10" fill="#5c6863">${fmt(capT)}</text>`
+        +`<polyline fill="none" stroke="#102a32" stroke-width="2" points="${pts}"/>${dots}${xLabels}</svg></div>`;
+    }
+  }
+  return paceHtml+posHtml;
+}
 function renderRaceAnalysis(session){
   const drivers=(session.results||[]).filter(r=>r&&r.id);
   if(!drivers.length)return '<h2>Analyse après-course</h2><p class="note">Aucun pilote disponible pour cette session.</p>';
@@ -2779,15 +2891,16 @@ function renderRaceAnalysis(session){
     const sectors=(Array.isArray(lap.sectors)?lap.sectors:[]).map((v,j)=>`S${j+1} ${v!=null&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<=Number(lap.time)?fmt(Number(v)):'—'}`).join(' · ')||'Indisponibles';
     return `<tr><td>${a.complete?i+1:'—'}</td><td>${valid?fmt(Number(lap.time)):'—'}</td><td>${esc(sectors)}</td><td>${esc(status)}</td></tr>`;
   });
+  const chartsHtml=buildRaceLapCharts(session,selected,a,comparison);
   return `<h2>Analyse après-course</h2><p class="note">Données de la session sélectionnée, sans incidence sur les points ni les décisions de commission.</p>`
     +`<div class="controls"><label>Pilote <select aria-label="Pilote à analyser" onchange="analysisDriverId=this.value;render()">${options}</select></label></div>`
     +`<p><b>${esc(selected.name||'Pilote inconnu')}</b> · ${count} tour(s) enregistré(s)${Number.isInteger(selected.laps)?` sur ${selected.laps} annoncé(s) au résultat`:''}.</p>`
     +(!a.complete?'<p class="note">Historique incomplet ou ordre non vérifiable : les numéros de tour et la régularité ne sont pas déduits. Réimporte la session si la source contient davantage de données.</p>':'')
     +`<p><b>Meilleur tour sans coupe enregistrée :</b> ${a.best==null?'Indisponible':fmt(a.best)}<br><b>Meilleurs secteurs sans coupe enregistrée :</b> ${esc(bestSectors)}<br><b>Écart de régularité :</b> ${esc(consistency)}</p>`
     +`<p class="note">Régularité : sur un historique complet et ordonné, on retire le premier tour, les tours coupés ou invalides et ceux à plus de 21 secondes du meilleur tour restant ; on calcule ensuite l’écart moyen au meilleur, sans compter les tours égaux à ce meilleur. Un minimum de deux tours retenus est nécessaire. Un tour lent n’est pas forcément un arrêt aux stands. Ce calcul descriptif peut différer du score Global.</p>`
+    +chartsHtml
     +`<h3>Comparaison de régularité</h3>${table(['Pilote','Meilleur tour propre','Écart moyen','Tours retenus'],comparisonRows)}`
-    +`<h3>Tour par tour</h3>${lapRows.length?table(['Tour','Temps','Secteurs','Statut'],lapRows):'<p class="note">Aucun tour disponible dans cette session.</p>'}`
-    +`<p class="note">Graphiques de positions et d’écarts non disponibles : leur fiabilité doit être vérifiée avant affichage.</p>`;
+    +`<h3>Tour par tour</h3>${lapRows.length?table(['Tour','Temps','Secteurs','Statut'],lapRows):'<p class="note">Aucun tour disponible dans cette session.</p>'}`;
 }
 
 // ---------- Pages Manches / Pilotes ----------
@@ -2846,7 +2959,149 @@ function manche(){
   const headers=s.type==='QUALIFY'
     ?['Pos.','Pilote','Équipe','Tours','Meilleur tour','Pénal.','Pts']
     :['Pos.','Pilote','Équipe','Grille','Tours','Meilleur tour','Pénal.','Écart / tête','Écart / préc.','Pts'];
-  return `${head('résultats','Les manches','Toutes les sessions importées, regroupées par date.')}<div class="controls"><select onchange="round=+this.value;sessionIndex=0;eventtab='resultats';render()">${rs.map((x,i)=>`<option value="${i}" ${i===round?'selected':''}>Manche ${i+1} · ${esc(x.track)}</option>`).join('')}</select><select onchange="sessionIndex=+this.value;eventtab='resultats';render()">${r.sessions.map((x,i)=>`<option value="${i}" ${i===sessionIndex?'selected':''}>${x.type==='QUALIFY'?'Qualification':'Course '+r.sessions.slice(0,i+1).filter(y=>y.type==='RACE').length}${r.tracks&&r.tracks.length>1?' · '+esc(track(x.track)):''}</option>`).join('')}</select><span class="tag">${date(r.date)}</span></div>${tabs([['resultats','Résultats'],...(s.type==='RACE'?[['analyse','Analyse après-course'],['collisions','Collisions entre pilotes']]:[])],eventtab,'showevent')}<div class="panel">${s.type==='RACE'&&eventtab==='analyse'?renderRaceAnalysis(s):eventtab==='collisions'?`<h2>Incidents enregistrés</h2><p class="note">Événements bruts entre voitures en course, sans attribution de responsabilité.</p>${table(['#','Pilote','Autre pilote','Vitesse','Temps de course'],eventrows)}`:`<h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2><p class="note">Classement officiel : meilleur tour pour les qualifications, ordre d'arrivée (avec pénalités Commission) pour les courses.</p>${table(headers,resultrows)}`}</div>`;
+  const shareBtn=rows.length?`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2><button type="button" class="btn secondary small" onclick="downloadSessionPodiumCard()">📸 Carte Podium / Top 10 (Discord)</button></div>`:`<h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2>`;
+  return `${head('résultats','Les manches','Toutes les sessions importées, regroupées par date.')}<div class="controls"><select onchange="round=+this.value;sessionIndex=0;eventtab='resultats';render()">${rs.map((x,i)=>`<option value="${i}" ${i===round?'selected':''}>Manche ${i+1} · ${esc(x.track)}</option>`).join('')}</select><select onchange="sessionIndex=+this.value;eventtab='resultats';render()">${r.sessions.map((x,i)=>`<option value="${i}" ${i===sessionIndex?'selected':''}>${x.type==='QUALIFY'?'Qualification':'Course '+r.sessions.slice(0,i+1).filter(y=>y.type==='RACE').length}${r.tracks&&r.tracks.length>1?' · '+esc(track(x.track)):''}</option>`).join('')}</select><span class="tag">${date(r.date)}</span></div>${tabs([['resultats','Résultats'],...(s.type==='RACE'?[['analyse','Analyse après-course'],['collisions','Collisions entre pilotes']]:[])],eventtab,'showevent')}<div class="panel">${s.type==='RACE'&&eventtab==='analyse'?renderRaceAnalysis(s):eventtab==='collisions'?`<h2>Incidents enregistrés</h2><p class="note">Événements bruts entre voitures en course, sans attribution de responsabilité.</p>${table(['#','Pilote','Autre pilote','Vitesse','Temps de course'],eventrows)}`:`${shareBtn}<p class="note">Classement officiel : meilleur tour pour les qualifications, ordre d'arrivée (avec pénalités Commission) pour les courses.</p>${table(headers,resultrows)}`}</div>`;
+}
+
+function buildSessionPodiumCardData(){
+  const rs=rounds();
+  const r=rs[round]||rs[0];
+  if(!r)return null;
+  const s=r.sessions[sessionIndex]||r.sessions[0];
+  if(!s)return null;
+  const rows=sortSession(s);
+  if(!rows.length)return null;
+  const ptsMap=typeof sessionPoints==='function'?sessionPoints(s):new Map();
+  const isQual=s.type==='QUALIFY';
+  const raceNumber=isQual?0:r.sessions.slice(0,r.sessions.indexOf(s)+1).filter(y=>y.type==='RACE').length||1;
+  const sessionLabel=isQual?'QUALIFICATION':`COURSE ${raceNumber}`;
+  const winner=!isQual?rows.find(x=>!x._dq&&!x.comDNF&&!x.comDNS&&Number.isFinite(x._t)&&x._t<1e17):null;
+  let bestLapRow=null;
+  rows.forEach(x=>{
+    const b=isQual?(x._adjustedBest??x.best):x.best;
+    if(Number.isFinite(b)&&b>0&&(!bestLapRow||b<bestLapRow.ms))bestLapRow={name:x.name||'Pilote',ms:b};
+  });
+  function rowGap(x,i){
+    if(x._dq||x.comDQ||x.disqualified)return 'DQ';
+    if(x.comDNS)return 'DNS';
+    if(x.comDNF)return 'DNF';
+    if(isQual)return fmt(x._adjustedBest??x.best);
+    if(i===0&&winner)return 'Vainqueur';
+    if(!winner||!Number.isFinite(x._t)||x._t>=1e17)return '—';
+    if(x.laps!==winner.laps)return x.laps<winner.laps?`+${winner.laps-x.laps} t`:'—';
+    const d=(x._t-winner._t)/1000;
+    return d>0?`+${d.toFixed(3)} s`:'—';
+  }
+  const top=rows.slice(0,10).map((x,i)=>({
+    pos:i+1,
+    name:String(x.name||'Pilote'),
+    team:String(x.team||'Indépendant'),
+    gap:rowGap(x,i),
+    best:fmt(isQual?(x._adjustedBest??x.best):x.best),
+    pts:ptsMap.get(x.id)||0
+  }));
+  const eventTitle=String(eventContext?.name||'Gentleman Drivers Project');
+  const trackLabel=String(track(s.track)||r.track||'Circuit');
+  const roundLabel=`MANCHE ${r.number||round+1} · ${sessionLabel}`;
+  const dateStr=date(r.date);
+  const fileSafe=(currentSlug||'gdsp')+'-m'+(r.number||round+1)+'-'+(isQual?'qualif':'c'+raceNumber)+'.png';
+  return {eventTitle,trackLabel,roundLabel,dateStr,isQual,top,bestLap:bestLapRow?{name:bestLapRow.name,time:fmt(bestLapRow.ms)}:null,filename:fileSafe.replace(/[^a-z0-9._-]+/gi,'-').toLowerCase()};
+}
+
+function downloadSessionPodiumCard(){
+  const card=buildSessionPodiumCardData();
+  if(!card){alert('Aucun résultat disponible pour générer la carte.');return;}
+  const canvas=document.createElement('canvas');
+  const W=1200,H=675;
+  canvas.width=W;canvas.height=H;
+  const ctx=canvas.getContext&&canvas.getContext('2d');
+  if(!ctx){alert('Canvas 2D indisponible sur ce navigateur.');return;}
+  const trunc=(str,max)=>{const s=String(str||'');return s.length>max?s.slice(0,max-1)+'…':s;};
+
+  // Fond papier GDSP + bandeau encre supérieur
+  ctx.fillStyle='#f4ecd8';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#102a32';ctx.fillRect(0,0,W,132);
+  ctx.fillStyle='#9c3021';ctx.fillRect(0,132,W,6);
+  ctx.fillStyle='#cd9a42';ctx.fillRect(0,138,W,3);
+
+  // Badge GDSP à gauche
+  ctx.strokeStyle='#e4d9c1';ctx.lineWidth=2.5;
+  ctx.strokeRect(38,28,108,52);
+  ctx.font='bold 30px Georgia, serif';ctx.fillStyle='#f4ecd8';
+  ctx.fillText('GDS',50,64);
+  ctx.fillStyle='#d59c43';ctx.fillText('P',116,64);
+  ctx.font='bold 11px Arial, sans-serif';ctx.fillStyle='#d59c43';
+  ctx.fillText(trunc(card.roundLabel,46),168,46);
+  ctx.font='bold 30px Impact, Arial Narrow, sans-serif';ctx.fillStyle='#ffffff';
+  ctx.fillText(trunc(card.eventTitle.toUpperCase(),46),168,82);
+  ctx.font='14px Arial, sans-serif';ctx.fillStyle='#dcd2bc';
+  ctx.fillText(trunc(`${card.trackLabel}  ·  ${card.dateStr}`,68),168,108);
+
+  // Colonne gauche : Podium (P1, P2, P3) + Meilleur tour
+  const podColors=['#cd9a42','#8b9396','#a5673f'];
+  const podLabels=['1ER','2E','3E'];
+  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+  ctx.fillText('PODIUM OFFICIEL',40,176);
+  for(let i=0;i<3;i++){
+    const row=card.top[i];
+    const y=192+i*112;
+    ctx.fillStyle='#fbf7ec';ctx.fillRect(40,y,510,98);
+    ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(40,y,510,98);
+    ctx.fillStyle=podColors[i];ctx.fillRect(40,y,10,98);
+    ctx.font='bold 28px Impact, Arial Narrow, sans-serif';ctx.fillStyle=podColors[i];
+    ctx.fillText(podLabels[i],64,y+44);
+    if(row){
+      ctx.font='bold 22px Arial, sans-serif';ctx.fillStyle='#102a32';
+      ctx.fillText(trunc(row.name,24),130,y+38);
+      ctx.font='14px Arial, sans-serif';ctx.fillStyle='#5c6863';
+      ctx.fillText(trunc(row.team,30),130,y+62);
+      ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+      ctx.fillText(`${row.gap}${row.pts>0?`  ·  +${row.pts} pts`:''}`,130,y+84);
+    }else{
+      ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
+      ctx.fillText('—',130,y+52);
+    }
+  }
+
+  // Encadré Meilleur tour sous le podium
+  ctx.fillStyle='#102a32';ctx.fillRect(40,536,510,94);
+  ctx.fillStyle='#cd9a42';ctx.fillRect(40,536,6,94);
+  ctx.font='bold 12px Arial, sans-serif';ctx.fillStyle='#e8b35c';
+  ctx.fillText('MEILLEUR TOUR EN PISTE',60,564);
+  ctx.font='bold 22px Arial, sans-serif';ctx.fillStyle='#ffffff';
+  ctx.fillText(card.bestLap?trunc(`${card.bestLap.name}  —  ${card.bestLap.time}`,34):'Indisponible',60,598);
+  ctx.font='12px Arial, sans-serif';ctx.fillStyle='#cbbfa8';
+  ctx.fillText('gdsp.duckdns.org · Gentleman Drivers Project',60,618);
+
+  // Colonne droite : Top 10
+  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+  ctx.fillText('CLASSEMENT TOP 10',585,176);
+  ctx.fillStyle='#fbf7ec';ctx.fillRect(585,192,575,438);
+  ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(585,192,575,438);
+  card.top.forEach((row,idx)=>{
+    const ry=198+idx*42.5;
+    if(idx%2===1){ctx.fillStyle='#f3ead6';ctx.fillRect(587,ry,571,41);}
+    ctx.font='bold 16px Impact, Arial Narrow, sans-serif';ctx.fillStyle=idx<3?'#9c3021':'#102a32';
+    ctx.fillText(String(row.pos).padStart(2,'0'),604,ry+27);
+    ctx.font='bold 15px Arial, sans-serif';ctx.fillStyle='#102a32';
+    ctx.fillText(trunc(row.name,22),644,ry+26);
+    ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
+    ctx.fillText(row.gap,915,ry+26);
+    ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle=row.pts>0?'#3b6341':'#7a827e';
+    ctx.textAlign='right';
+    ctx.fillText(row.pts>0?`${row.pts} pts`:'—',1142,ry+26);
+    ctx.textAlign='left';
+  });
+
+  const trigger=href=>{const a=document.createElement('a');a.href=href;a.download=card.filename;a.click();};
+  if(canvas.toBlob){
+    canvas.toBlob(blob=>{
+      if(!blob){trigger(canvas.toDataURL('image/png'));return;}
+      const url=URL.createObjectURL(blob);trigger(url);setTimeout(()=>URL.revokeObjectURL(url),2000);
+    },'image/png');
+  }else{
+    trigger(canvas.toDataURL('image/png'));
+  }
 }
 
 // Performance ratings (par week-end : Régularité iRacing, Propreté Option 3, Vitesse Q+R, Résultats v45)
@@ -3061,13 +3316,29 @@ function saveState(opts={}){
   if(customCalendar)localStorage.setItem('gdsp_calendar',JSON.stringify(customCalendar));
   if(adminToken&&opts.remote!==false)saveRemote().catch(e=>console.warn('auto-save failed',e));
 }
+let adminLoginErrorMsg='';
 async function adminLogin(){
   const u=(document.getElementById('adminuser')||{}).value||'gdspadmin';const p=document.getElementById('adminpass').value;
+  adminLoginErrorMsg='';
   try{
     const r=await apiPost('/api/admin/login',{username:u,password:p});
+    if(r.status===429){
+      const retrySec=Math.max(1,Number(r.headers?.get?.('Retry-After'))||900);
+      const mins=Math.ceil(retrySec/60);
+      const j=await r.json().catch(()=>({}));
+      adminLoginErrorMsg=`Protection anti brute-force active : trop de tentatives depuis cette adresse. Réessayez dans environ ${mins} minute${mins>1?'s':''} (${retrySec} s).`;
+      const box=document.getElementById('admin-login-status');if(box){box.textContent=adminLoginErrorMsg;box.style.display='block';}
+      alert(j.error?`${j.error} (attente : ~${mins} min)`:adminLoginErrorMsg);
+      return;
+    }
     if(r.status>=500){alert('Serveur de connexion temporairement indisponible. Réessayez dans quelques instants.');return}
     const j=await r.json();
-    if(!r.ok||!j.authenticated){alert(j.error||j.message||'Identifiant ou mot de passe incorrect.');return}
+    if(!r.ok||!j.authenticated){
+      adminLoginErrorMsg=j.error||j.message||'Identifiant ou mot de passe incorrect.';
+      const box=document.getElementById('admin-login-status');if(box){box.textContent=adminLoginErrorMsg;box.style.display='block';}
+      alert(adminLoginErrorMsg);
+      return;
+    }
     adminToken=true;
     // Le cookie HttpOnly est géré par le navigateur ; aucun JWT stocké ici.
     localStorage.removeItem('gdsp_admin_token');
@@ -5199,7 +5470,7 @@ function renderChampPointsPanel(){
 
 const adminEventTools=[['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes','Engagés et miniatures voiture'],['teams','Équipes','Affectations des pilotes'],['adjust','Commission','Décisions et pénalités'],['data','Sauvegardes','Données de cet événement']];
-const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes']];
+const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
   if(!slug)return;
   if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
@@ -5274,7 +5545,7 @@ async function saveDriverTeam(button){
 }
 
 function admin(){
-  if(!adminAuth){return `${head('administration','Direction de course','Accès direction de course.')}<div class="panel"><h2>Connexion direction de course</h2><p class="note">Identifiant et mot de passe configurés dans les variables d'environnement Render (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>). Les classements restent consultables librement.</p><div style="display:flex;gap:10px;align-items:center;max-width:520px;flex-wrap:wrap"><input id="adminuser" type="text" placeholder="Identifiant" class="admin-input" style="min-width:140px"><input id="adminpass" type="password" placeholder="Mot de passe" style="flex:1;min-width:200px" class="admin-input"><button class="btn" onclick="adminLogin()">Entrer</button></div></div>`}
+  if(!adminAuth){return `${head('administration','Direction de course','Accès direction de course.')}<div class="panel"><h2>Connexion direction de course</h2><p class="note">Identifiant et mot de passe configurés dans les variables d'environnement Render (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>). Les classements restent consultables librement. Protection anti brute-force active (limite par IP).</p><p id="admin-login-status" role="alert" style="display:${adminLoginErrorMsg?'block':'none'};color:#9c3021;font-weight:700;background:#f7e6db;border-left:4px solid #9c3021;padding:10px 12px;margin:10px 0">${esc(adminLoginErrorMsg)}</p><div style="display:flex;gap:10px;align-items:center;max-width:520px;flex-wrap:wrap"><input id="adminuser" type="text" placeholder="Identifiant" class="admin-input" style="min-width:140px"><input id="adminpass" type="password" placeholder="Mot de passe" style="flex:1;min-width:200px" class="admin-input" onkeydown="if(event.key==='Enter')adminLogin()"><button class="btn" onclick="adminLogin()">Entrer</button></div></div>`}
   const workspace=adminWorkspace();
   if(backendMulti&&!eventContext&&!['telemetry','race-control','servers','general','circuits',...adminGeneralTools.map(t=>t[0])].includes(adminTab))return workspace+'<p class="panel">Sélectionne un championnat ou un open pour gérer ses résultats.</p>';
   if(['desk','general'].includes(adminTab))return workspace;
@@ -5313,8 +5584,102 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(r.track)}</b><div class="muted">${date(r.date)} · ${info}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p>${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
-:`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées en PostgreSQL (Render/Neon).</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète (commission incluse)</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
+:`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées en PostgreSQL (Render/Neon).</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="downloadFullPortalBackup()">💾 Sauvegarde complète du portail (1 clic)</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
+}
+
+let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],drivers:[],total:0,trackFilter:''};
+async function loadCleanlinessAdvisory(){
+  if(!adminAuth||cleanlinessAdvisoryState.loading)return;
+  cleanlinessAdvisoryState.loading=true;cleanlinessAdvisoryState.error='';render();
+  try{
+    const q=cleanlinessAdvisoryState.trackFilter?'?track='+encodeURIComponent(cleanlinessAdvisoryState.trackFilter):'';
+    const r=await authFetch('/api/admin/cleanliness-advisory'+q,{cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,items:Array.isArray(j.items)?j.items:[],drivers:Array.isArray(j.drivers)?j.drivers:[],total:Number(j.total)||0};
+  }catch(e){
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,error:e.message};
+  }
+  render();
+}
+async function clearCleanlinessAdvisoryLog(){
+  if(!adminAuth||!confirm('Vider le journal consultatif cleanliness.lua ? Aucune donnée d’événement ni du Global ne sera modifiée.'))return;
+  try{
+    const r=await authFetch('/api/admin/cleanliness-advisory',{method:'DELETE'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,items:[],drivers:[],total:0,error:''};
+    render();
+  }catch(e){alert('Nettoyage impossible : '+e.message);}
+}
+function renderCleanlinessAdvisoryPanel(){
+  if(!adminAuth)return '';
+  const st=cleanlinessAdvisoryState;
+  const drvRows=(st.drivers||[]).slice(0,15).map(d=>`<tr><td><b>${esc(d.driver)}</b></td><td>${d.aggressorCount>0?`<span class="penalty">${d.aggressorCount}</span>`:'0'}</td><td>${d.victimCount}</td><td>${d.sharedCount}</td><td>${d.totalContacts}</td></tr>`);
+  const itemRows=(st.items||[]).slice(0,40).map((it,idx)=>{
+    const dt=it.receivedAt?new Date(it.receivedAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
+    const verdictTxt=it.status==='both'?`Incident partagé : ${it.aggressor} / ${it.victim}`:`Agresseur présumé : ${it.aggressor} → Agressé : ${it.victim}`;
+    const ctx=[it.track,it.serverName].filter(Boolean).join(' · ')||'—';
+    const spd=typeof it.relSpeedKmh==='number'?it.relSpeedKmh.toFixed(1)+' km/h':'—';
+    return `<tr><td>#${idx+1}</td><td>${esc(dt)}</td><td><b>${esc(verdictTxt)}</b><br><small class="muted">${esc(it.reasonLabel||'')}</small></td><td>${esc(spd)}</td><td>${esc(ctx)}</td></tr>`;
+  });
+  return `<div class="panel" style="border-left:4px solid #cd9a42"><h3>Pont consultatif <code>cleanliness.lua</code> → Commission</h3>`
+    +`<p class="note"><b>Strictement consultatif (lecture seule) :</b> les contacts détectés en piste par le script CSP <code>cleanliness.lua</code> sont résumés ici pour éclairer les commissaires. <b>Aucun point, aucune sanction et aucun score du classement Global officiel ne sont modifiés automatiquement</b> tant qu’un commissaire ne saisit pas lui-même une décision ci-dessous.</p>`
+    +`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn secondary small" onclick="loadCleanlinessAdvisory()" ${st.loading?'disabled':''}>${st.loading?'Chargement…':(st.loaded?'🔄 Actualiser les relevés':'📥 Charger les relevés cleanliness.lua')}</button>`
+    +`<input type="text" class="admin-input" style="max-width:210px" placeholder="Filtrer par circuit (optionnel)" value="${esc(st.trackFilter)}" onchange="cleanlinessAdvisoryState.trackFilter=this.value.trim()">`
+    +(st.loaded&&st.total>0?`<button type="button" class="btn secondary small" onclick="clearCleanlinessAdvisoryLog()">Vider ce journal consultatif</button>`:'')
+    +`</div>`
+    +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
+    +(st.loaded?(st.total===0?`<p class="note">Aucun contact consultatif reçu depuis <code>cleanliness.lua</code> pour ce filtre.</p>`
+      :`<p class="note"><b>${st.total}</b> contact(s) consultatif(s) reçu(s). Synthèse indicative par pilote :</p>${table(['Pilote','Agresseur présumé','Agressé','Partagé','Contacts'],drvRows)}<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Détail chronologique des ${itemRows.length} derniers contacts</summary>${table(['#','Reçu (Paris)','Analyse FIA / FFSA indicative','Vitesse rel.','Circuit / Serveur'],itemRows)}</details>`):'')
+    +`</div>`;
+}
+
+let adminSecurityStatusState={loaded:false,loading:false,error:'',data:null};
+async function loadAdminSecurityStatus(){
+  if(!adminAuth||adminSecurityStatusState.loading)return;
+  adminSecurityStatusState.loading=true;adminSecurityStatusState.error='';render();
+  try{
+    const r=await authFetch('/api/admin/security-status',{cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+    adminSecurityStatusState={loaded:true,loading:false,error:'',data:j};
+  }catch(e){adminSecurityStatusState={loaded:true,loading:false,error:e.message,data:null};}
+  render();
+}
+async function downloadFullPortalBackup(){
+  const statusEl=document.getElementById('full-backup-status')||document.getElementById('save-status');
+  if(statusEl){statusEl.textContent='Préparation de la sauvegarde complète du portail…';statusEl.style.color='#586260';}
+  try{
+    const r=await authFetch('/api/admin/full-backup',{cache:'no-store'});
+    if(!r.ok){
+      const j=await r.json().catch(()=>({}));
+      throw new Error(j.error||'HTTP '+r.status);
+    }
+    const textBody=await r.text();
+    const parsed=JSON.parse(textBody);
+    const stamp=(parsed.createdAt||new Date().toISOString()).slice(0,10);
+    const url=URL.createObjectURL(new Blob([textBody],{type:'application/json'}));
+    const a=document.createElement('a');
+    a.href=url;a.download=`gdsp-sauvegarde-complete-${stamp}.json`;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+    if(statusEl){statusEl.textContent=`✓ Archive téléchargée (${parsed.eventsCount||0} événement(s) + exclusions Global).`;statusEl.style.color='#3b6341';}
+  }catch(e){
+    if(statusEl){statusEl.textContent='✗ Échec de la sauvegarde complète : '+e.message;statusEl.style.color='#9c3021';}
+    else alert('Échec de la sauvegarde complète : '+e.message);
+  }
+}
+function renderFullBackupAdmin(){
+  const sec=adminSecurityStatusState;
+  const secData=sec.data;
+  const secRows=(secData?.recentEvents||[]).slice(0,12).map(ev=>`<tr><td>${esc(new Date(ev.at).toLocaleString('fr-FR'))}</td><td><b>${esc(ev.event)}</b></td><td><code>${esc(ev.ip||'—')}</code></td><td>${esc(ev.user||ev.reason||(ev.retryAfterSec?ev.retryAfterSec+'s':''))}</td></tr>`);
+  return `<h2>Sauvegarde complète & sécurité</h2>`
+    +`<div class="panel" style="margin-bottom:16px"><h3>Archive JSON complète du portail (1 clic)</h3><p class="note">Télécharge sur ton poste une archive JSON unique et datée regroupant <b>tous les événements PostgreSQL</b> (sessions, résultats, décisions Commission, calendriers, fiches voitures/circuits), les <b>exclusions du classement Global</b> et le journal consultatif <code>cleanliness.lua</code>. Aucun secret serveur (mot de passe ou clé JWT) n’y figure.</p><button type="button" class="btn" onclick="downloadFullPortalBackup()">💾 Télécharger la sauvegarde complète (JSON)</button><p id="full-backup-status" class="note" role="status" style="margin-top:10px"></p></div>`
+    +`<div class="panel"><h3>Protection connexion Direction de course</h3><p class="note">Limitation anti brute-force active sur <code>/api/admin/login</code> (cookies <code>HttpOnly</code> + jeton CSRF mémoire + quota par adresse IP).</p><button type="button" class="btn secondary small" onclick="loadAdminSecurityStatus()" ${sec.loading?'disabled':''}>${sec.loading?'Lecture…':'🔍 Consulter le journal de sécurité'}</button>`
+    +(sec.error?`<p class="note" style="color:#9c3021">${esc(sec.error)}</p>`:'')
+    +(secData?`<p class="note" style="margin-top:10px">Plafond : <b>${secData.maxAttempts}</b> tentatives / <b>${Math.round(secData.windowSeconds/60)} min</b> · IP suivies : <b>${secData.trackedIps}</b> · IP actuellement bloquées : <b>${secData.blockedIps}</b>.</p>${secRows.length?table(['Horodatage','Événement','IP','Détail'],secRows):'<p class="note">Aucune tentative récente enregistrée depuis le démarrage.</p>'}`:'')
+    +`</div>`;
 }
 // Suggestions uniquement : deux enregistrements réciproques, à moins de deux
 // secondes et proches sur la carte. Aucun événement brut n'est supprimé.

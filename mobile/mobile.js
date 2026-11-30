@@ -133,20 +133,41 @@
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
   }
-  function liveView(data,selector,source){
+  function liveTrackMapHtml(data,mapData,open=true){
+    const status=data?.status||{},server=data?.server||{};
+    if(status.mode!=='acsp'||!server.track||!mapData||!mapData.available||!text(mapData.path))return '';
+    if(mapData.sourceTrack&&mapData.sourceTrack!==server.track)return '';
+    if((mapData.sourceLayout||'')!==(server.trackConfig||''))return '';
+    const p=mapData.projection;
+    if(!p||![p.scale,p.originX,p.originY].every(Number.isFinite))return '';
+    const cars=(Array.isArray(data?.cars)?data.cars:[]).filter(c=>c&&c.connected===true);
+    let dots='',plotted=0;
+    for(const car of cars){
+      const pos=car.worldPosition;
+      if(!pos||!Number.isFinite(pos.x)||!Number.isFinite(pos.z))continue;
+      const x=pos.x*p.scale+p.originX,y=pos.z*p.scale+p.originY;
+      if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>560)continue;
+      plotted++;
+      const label=car.position!=null?`P${car.position} ${car.name||'Pilote'}`:(car.name||'Pilote');
+      dots+=`<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#a23628" stroke="#fff" stroke-width="3"/><text x="${(x+12).toFixed(1)}" y="${(y-10).toFixed(1)}" font-size="18" font-weight="700" fill="#102a32" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(label)}</text></g>`;
+    }
+    return `<details class="live-map-details" data-live-map${open?' open':''}><summary><b>Carte du circuit en direct</b><span>${plotted} voiture${plotted>1?'s':''} localisée${plotted>1?'s':''} · replier / déplier</span></summary><div class="live-map-body"><svg class="live-map-svg" role="img" aria-label="Carte du circuit et positions en direct" viewBox="0 0 1000 560"><path d="${esc(mapData.path)}" fill="none" stroke="#8b8f89" stroke-width="14" stroke-linejoin="round"/><path d="${esc(mapData.path)}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linejoin="round"/>${dots}</svg><p class="live-map-hint">Positions ACSP sur la trajectoire locale. Les voitures sans position reçue ne sont pas tracées.</p></div></details>`;
+  }
+  function liveView(data,selector,source,mapData,mapOpen=true){
     const status=data?.status||{},server=data?.server||{};
     const cars=(Array.isArray(data?.cars)?data.cars:[]).filter(c=>c&&c.connected===true);
     const rows=cars.map(c=>`<div class="result-row"><span class="position">${esc(c.position??'—')}</span><div class="result-person"><b>${esc(c.name||'Pilote')}</b><small>${esc(c.team||c.model||'')} · ${esc(c.laps??0)} tours${c.inPit?' · stands':''}</small><small>Dernier : ${esc(c.lastLap||'—')} · Meilleur : ${esc(c.bestLap||'—')}</small></div><div class="score"><small>${esc(c.gap==='leader'?'Leader':c.gap||'—')}</small></div></div>`).join('');
-    return `<a class="back" href="#live">← Retour au direct</a><div class="eyebrow">En piste</div><h1 class="page-title">Live timing</h1>${selector||''}<section class="panel"><span class="pill">${esc(status.status||'État indisponible')}</span><h2>${esc(server.name||'Serveur GDSP')}</h2><p class="muted">${esc(server.track||'Circuit non communiqué')} · Actualisation toutes les 10 secondes</p>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><p class="muted">Cette vue présente l’instantané principal. Les cartes, archives et outils avancés restent sur le site complet.</p><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
+    const mapSection=liveTrackMapHtml(data,mapData,mapOpen);
+    return `<a class="back" href="#live">← Retour au direct</a><div class="eyebrow">En piste</div><h1 class="page-title">Live timing</h1>${selector||''}${mapSection}<section class="panel"><span class="pill">${esc(status.status||'État indisponible')}</span><h2>${esc(server.name||'Serveur GDSP')}</h2><p class="muted">${esc(server.track||'Circuit non communiqué')} · Actualisation toutes les 10 secondes</p>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><p class="muted">Cette vue présente l’instantané principal. Les archives et outils avancés restent sur le site complet.</p><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
   }
   function telemetryView(summary){
     const cars=Array.isArray(summary?.cars)?summary.cars:[];
     const cards=cars.map(c=>`<section class="panel"><h2>${esc(c.car||'Voiture')}</h2><p class="muted">${esc([c.track,c.trackConfig,c.driverName].filter(Boolean).join(' · '))}</p><dl class="spec-list">${[['Tours',c.laps],['Meilleur tour',window.gdspMobileEventViews.formatTime(c.bestLapMs)],['Tour médian',window.gdspMobileEventViews.formatTime(c.medianLapMs)],['Carburant par tour',c.fuelPerLap==null?'—':c.fuelPerLap+' L'],['Usure par tour',c.tyreWearPerLap==null?'—':c.tyreWearPerLap+' %'],['Vitesse maximale',c.speedMaxKmh==null?'—':c.speedMaxKmh+' km/h']].map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v??'—')}</dd></div>`).join('')}</dl></section>`).join('');
     return `<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Télémétrie</h1><p>${esc(summary?.rows??0)} tours mesurés · synthèse globale</p>${cards||'<section class="panel"><p>Aucun tour enregistré.</p></section>'}<p class="muted">Filtres, export et modification des séances restent sur le site complet.</p><a class="more-link" href="/telemetry" target="_blank" rel="noopener noreferrer">Ouvrir la télémétrie complète ↗</a>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml};
+  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml};
   if(typeof document==='undefined')return;
-  const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null;
+  const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');return r.json();};
   async function loadGlobalProfiles(){
     if(!window.gdspMobileProfiles||!window.gdspMobileProfileViews)throw new Error('Moteur de profils indisponible. Recharge l’application.');
@@ -250,7 +271,16 @@
         html=`<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Administration</h1><section class="panel"><div class="eyebrow">Serveur</div><h2>Mise à jour du PC serveur</h2>${update}</section><section class="panel"><h2>Outils complets</h2><p>Les outils complets d’administration ne sont pas encore adaptés au mobile. Ils s’ouvrent séparément, sans cadre intégré.</p><a class="btn" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
       }else if(view&&view[1]==='live'){
         const source=liveSource(),cfg=await request('/api/live/config').catch(()=>null);
-        html=liveView(await request(liveUrl('/api/live/snapshot',source)),sourceSelectHtml(cfg,source),source);
+        const snap=await request(liveUrl('/api/live/snapshot',source));
+        let mapData=null;
+        if(snap?.status?.mode==='acsp'&&text(snap?.server?.track)){
+          const mapKey=source+'|'+snap.server.track+'|'+(snap.server.trackConfig||'');
+          if(liveMapCache.key!==mapKey){
+            liveMapCache={key:mapKey,data:await request(liveUrl('/api/live/map',source)).catch(()=>({available:false}))};
+          }
+          mapData=liveMapCache.data;
+        }
+        html=liveView(snap,sourceSelectHtml(cfg,source),source,mapData,liveMapOpen);
       }else if(view&&view[1]==='telemetry'){
         const session=await window.gdspAuth.session();
         if(!session.authenticated)html='<a class="back" href="#more">← Retour à Plus</a><h1 class="page-title">Télémétrie</h1><section class="panel"><p>Connecte-toi avec ton compte administrateur dans Plus pour consulter la télémétrie.</p><a class="btn" href="#more">Se connecter →</a></section>';
@@ -317,6 +347,9 @@
   content.addEventListener('error',event=>{
     const image=event.target;if(!image.matches?.('[data-livery-image], [data-profile-image]'))return;
     image.hidden=true;const note=image.parentElement?.querySelector('[data-image-missing]');if(note)note.hidden=false;
+  },true);
+  content.addEventListener('toggle',event=>{
+    if(event.target.matches?.('[data-live-map]'))liveMapOpen=!!event.target.open;
   },true);
   content.addEventListener('change',event=>{
     if(event.target.matches?.('[data-live-source]')){setLiveSource(event.target.value);show();return;}
