@@ -1054,6 +1054,13 @@ app.get('/api/server-manager/presets/:id/csp',async(req,res)=>{
     res.json({available:true,config:welcome.decoded.config||'',revision:welcome.revision});
   }catch(e){res.json({available:false,reason:'Message CSP non disponible ou chemins non pris en charge. Vérifie les options dans Content Manager.'});}
 });
+// Racines additionnelles configurées explicitement dans AC_CONTENT_ROOTS pour que
+// Serveurs CM et le catalogue d'événements voient exactement les mêmes dossiers de mods.
+function cmOptionalContentRoots(){
+  const raw=process.env.AC_CONTENT_ROOTS;
+  if(!raw)return [];
+  return String(raw).split(';').map(s=>s.trim()).filter(p=>p&&path.isAbsolute(p));
+}
 app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
@@ -1063,7 +1070,7 @@ app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
   if(!path.isAbsolute(root)||!path.isAbsolute(content))return res.status(503).json({error:'Lecture des serveurs non configurée.'});
   try{
     const files=await require('./tools/server-manager/presets').readFiles(root,req.params.id);
-    const inventory=await require('./tools/server-manager/inventory').inventory(content,String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim());
+    const inventory=await require('./tools/server-manager/inventory').inventory(content,String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim(),cmOptionalContentRoots());
     const body=req.body||{},hasCsp=body.cspConfig!==undefined;
     const welcome=hasCsp?await require('./tools/server-manager/welcome-store').readWelcome(root,req.params.id,files.config):null;
     const next=hasCsp?require('./tools/server-manager/welcome-store').prepareWelcome(welcome,body.welcomeRevision,body.cspConfig):null;
@@ -1071,7 +1078,7 @@ app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
     result.cspChanged=hasCsp&&next!==welcome.local;
     res.json(result);
   }catch(e){
-    const safe=/^(Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Aucune modification à préparer|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places ne figure pas dans la liste serveur|Le nombre de places est insuffisant|Liste des voitures du serveur indisponible|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP : modification non prise en charge|Nom géré par Content Manager : modification non prise en charge|Paramètre non autorisé|Valeur invalide|Valeur booléenne invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Identifiant de voiture ou skin invalide)$/;
+    const safe=/^(Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Aucune modification à préparer|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places ne figure pas dans la liste serveur|Le nombre de places est insuffisant|Liste des voitures du serveur indisponible|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP : modification non prise en charge|Nom géré par Content Manager : modification non prise en charge|Paramètre non autorisé|Valeur invalide|Valeur booléenne invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Identifiant de voiture ou skin invalide|Place contenant des données à conserver.*|Seules les dernières places peuvent être supprimées|Numérotation de nouvelle place invalide|Options CSP de place ambiguës|Voiture avec options CSP : changement non pris en charge)$/;
     res.status(400).json({error:safe.test(e.message)?e.message:'Aperçu impossible : paramètres invalides ou fichiers indisponibles. Aucun fichier modifié.'});
   }
 });
@@ -1128,7 +1135,7 @@ app.post('/api/server-manager/presets/:id/save',async(req,res)=>{
   const body=req.body||{};
   if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
   try{
-    const result=await cmExclusive(()=>require('./tools/server-manager/save').save({root,contentRoot,extraContentRoot:String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim(),backupRoot,publicRoot:ROOT,id,confirmation:body.confirmation,configRevision:body.configRevision,entryRevision:body.entryRevision,configChanges:body.configChanges,entryChanges:body.entryChanges,weatherChanges:body.weatherChanges,raceMode:body.raceMode,cspConfig:body.cspConfig,welcomeRevision:body.welcomeRevision},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
+    const result=await cmExclusive(()=>require('./tools/server-manager/save').save({root,contentRoot,extraContentRoot:String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim(),optionalContentRoots:cmOptionalContentRoots(),backupRoot,publicRoot:ROOT,id,confirmation:body.confirmation,configRevision:body.configRevision,entryRevision:body.entryRevision,configChanges:body.configChanges,entryChanges:body.entryChanges,weatherChanges:body.weatherChanges,raceMode:body.raceMode,cspConfig:body.cspConfig,welcomeRevision:body.welcomeRevision},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
     res.json(result);
   }catch(e){
     if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:'Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.',code:e.code});
@@ -1143,7 +1150,7 @@ app.get('/api/server-manager/inventory',async(req,res)=>{
   if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
   const content=String(process.env.GDSP_AC_CONTENT_ROOT||path.join(root,'..','content')).trim();
   if(!path.isAbsolute(content))return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
-  try{res.json(await require('./tools/server-manager/inventory').inventory(content,String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim()));}
+  try{res.json(await require('./tools/server-manager/inventory').inventory(content,String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim(),cmOptionalContentRoots()));}
   catch(e){res.status(503).json({error:'Inventaire des voitures et circuits indisponible.'});}
 });
 app.get('/api/server-manager/state',async(req,res)=>{
@@ -1169,8 +1176,9 @@ app.get('/api/server-manager/presets/:id',async(req,res)=>{
 // --- DISTRIBUTION DES MODS MANQUANTS POUR CONTENT MANAGER ("Install missing content") ---
 function cmContentRootsFor(serverRoot){
   const primary=String(process.env.GDSP_AC_CONTENT_ROOT||(serverRoot&&path.join(serverRoot,'..','content'))||'').trim();
-  const extra=String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim();
-  return [primary,extra].filter(p=>p&&path.isAbsolute(p));
+  const extra=String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim().split(';').map(s=>s.trim()).filter(Boolean);
+  const optional=cmOptionalContentRoots();
+  return [...new Set([primary,...extra,...optional].filter(p=>p&&path.isAbsolute(p)))];
 }
 function cmModCacheDir(){
   return process.env.GDSP_CM_MODS_CACHE_DIR

@@ -2,13 +2,15 @@
 // Inventaire local : aucun téléchargement ni modification de contenu.
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const VALID=/^[a-zA-Z0-9_-]{1,120}$/;
 const LIMIT=5000;
+function isValidFolderName(name){
+  return typeof name==='string'&&name.length>=1&&name.length<=120&&name!=='.'&&name!=='..'&&!name.includes('..')&&name===name.trim()&&/^[a-zA-Z0-9_. -]+$/.test(name);
+}
 async function directories(parent){
  let items;
  try{items=await fs.readdir(parent,{withFileTypes:true});}
  catch(e){if(e.code==='ENOENT')return [];throw e;}
- return items.filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&VALID.test(e.name)).map(e=>e.name).sort((a,b)=>a.localeCompare(b,'fr')).slice(0,LIMIT);
+ return items.filter(e=>e.isDirectory()&&!e.isSymbolicLink()&&isValidFolderName(e.name)).map(e=>e.name).sort((a,b)=>a.localeCompare(b,'fr')).slice(0,LIMIT);
 }
 async function directory(parent,name){
  const p=path.join(parent,name);
@@ -34,26 +36,45 @@ async function scan(contentRoot,requireBoth=false){
     // Un layout est retenu seulement quand son fichier modèles existe. Les
     // autres dossiers (textures, data, ui...) ne sont pas des configurations.
     const entries=await fs.readdir(trackDir,{withFileTypes:true});
-    const layouts=entries.filter(e=>e.isFile()&&!e.isSymbolicLink()&&/^models_[a-zA-Z0-9_-]+\.ini$/i.test(e.name))
-      .map(e=>e.name.slice(7,-4)).sort((a,b)=>a.localeCompare(b,'fr'));
+    const layouts=entries.filter(e=>e.isFile()&&!e.isSymbolicLink()&&/^models_[a-zA-Z0-9_. -]+\.ini$/i.test(e.name))
+      .map(e=>e.name.slice(7,-4)).filter(isValidFolderName).sort((a,b)=>a.localeCompare(b,'fr'));
     tracks.push({id,layouts:[...new Set(layouts)]});
   }
  }
  return {cars,tracks};
 }
-async function inventory(contentRoot,extraRoot=''){
- const first=await scan(contentRoot);
- if(!extraRoot)return first;
- const second=await scan(extraRoot,true);
- function merge(a,b,field){
-  const items=new Map();
-  for(const item of [...a,...b]){
-   const prior=items.get(item.id);
-   if(prior)prior[field]=[...new Set([...prior[field],...item[field]])].sort((x,y)=>x.localeCompare(y,'fr'));
-   else items.set(item.id,{...item,[field]:[...item[field]]});
-  }
-  return [...items.values()].sort((x,y)=>x.id.localeCompare(y.id,'fr'));
+function mergeScans(scanList){
+ const carMap=new Map(),trackMap=new Map();
+ for(const part of scanList){
+   for(const item of part.cars){
+     const prior=carMap.get(item.id);
+     if(prior)prior.skins=[...new Set([...prior.skins,...item.skins])].sort((x,y)=>x.localeCompare(y,'fr'));
+     else carMap.set(item.id,{...item,skins:[...item.skins]});
+   }
+   for(const item of part.tracks){
+     const prior=trackMap.get(item.id);
+     if(prior)prior.layouts=[...new Set([...prior.layouts,...item.layouts])].sort((x,y)=>x.localeCompare(y,'fr'));
+     else trackMap.set(item.id,{...item,layouts:[...item.layouts]});
+   }
  }
- return {cars:merge(first.cars,second.cars,'skins'),tracks:merge(first.tracks,second.tracks,'layouts')};
+ return {
+   cars:[...carMap.values()].sort((x,y)=>x.id.localeCompare(y.id,'fr')),
+   tracks:[...trackMap.values()].sort((x,y)=>x.id.localeCompare(y.id,'fr'))
+ };
 }
-module.exports={inventory};
+async function inventory(contentRoot,extraRoot='',optionalRoots=[]){
+ const parts=[await scan(contentRoot)];
+ if(extraRoot){
+   for(const r of String(extraRoot).split(';').map(s=>s.trim()).filter(Boolean)){
+     parts.push(await scan(r,true));
+   }
+ }
+ if(Array.isArray(optionalRoots)){
+   for(const r of optionalRoots){
+     if(typeof r!=='string'||!path.isAbsolute(r))continue;
+     try{parts.push(await scan(r,false));}catch(_){/* racine optionnelle absente : ignorée */}
+   }
+ }
+ return parts.length===1?parts[0]:mergeScans(parts);
+}
+module.exports={inventory,isValidFolderName};

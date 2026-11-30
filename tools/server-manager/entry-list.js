@@ -21,51 +21,101 @@ function parse(text){
 }
 function skinParts(raw){
  if(!raw)return {id:'',suffix:''};
- const match=raw.match(/^([a-zA-Z0-9_-]*)(\/[a-zA-Z0-9_\-=]+)?$/);
- return match?{id:match[1],suffix:match[2]||''}:null;
+ const match=raw.match(/^([^/\r\n\x00-\x1f]*)(\/[a-zA-Z0-9_\-=]+)?$/);
+ if(!match)return null;
+ const id=match[1].trim(),suffix=match[2]||'';
+ if(id&&!/^[a-zA-Z0-9_. -]{1,120}$/.test(id))return null;
+ return {id,suffix};
+}
+const SAFE_SKIN=/^[a-zA-Z0-9_. -]{0,120}$/;
+const SAFE_MODEL=/^[a-zA-Z0-9_. -]{1,120}$/;
+function isSafeId(v,allowEmpty=false){
+ if(typeof v!=='string')return false;
+ if(v==='')return allowEmpty;
+ if(v==='.'||v==='..'||v.includes('..')||v!==v.trim())return false;
+ return allowEmpty?SAFE_SKIN.test(v):SAFE_MODEL.test(v);
 }
 function inspectEntries(text){
  const {slots}=parse(text);
- return [...slots.values()].sort((a,b)=>a.id-b.id).map(slot=>({id:slot.id,model:slot.fields.get('MODEL')?.value.trim()||'',skin:skinParts(slot.fields.get('SKIN')?.value.trim()||'')?.id||'',cspSkin:!!skinParts(slot.fields.get('SKIN')?.value.trim()||'')?.suffix,skinEditable:!!skinParts(slot.fields.get('SKIN')?.value.trim()||''),reserved:!!(slot.fields.get('GUID')?.value.trim())}));
+ return [...slots.values()].sort((a,b)=>a.id-b.id).map(slot=>{
+   const rawSkin=slot.fields.get('SKIN')?.value.trim()||'',parts=skinParts(rawSkin);
+   return {id:slot.id,model:slot.fields.get('MODEL')?.value.trim()||'',skin:parts?.id||'',cspSkin:!!parts?.suffix,skinEditable:!!parts,reserved:!!(slot.fields.get('GUID')?.value.trim())};
+ });
+}
+function renumberRemainingSlots(parsed){
+ const nl=parsed.lines.some(l=>l.endsWith('\r\n'))?'\r\n':'\n';
+ const headerIndices=[];
+ for(let i=0;i<parsed.lines.length;i++){
+   const body=parsed.lines[i].replace(/(?:\r\n|\n|\r)$/,'');
+   const header=body.match(/^(\uFEFF?\s*)\[CAR_(\d+)\](\s*(?:[;#].*)?)$/i);
+   if(header)headerIndices.push({i,prefix:header[1],comment:header[3],ending:parsed.lines[i].slice(body.length)||nl});
+ }
+ headerIndices.forEach((h,newId)=>{
+   parsed.lines[h.i]=`${h.prefix}[CAR_${newId}]${h.comment}${h.ending}`;
+ });
 }
 function patchEntries(text,changes){
  if(!Array.isArray(changes)||changes.length===0||changes.length>200)throw new Error('Modifications invalides');
- const parsed=parse(text),seen=new Set(),removals=[],additions=[];
+ const parsed=parse(text),seenExisting=new Set(),seenAdditions=new Set(),removals=[],additions=[];
  for(const change of changes){
-   const id=change?.id,slot=parsed.slots.get(id);
-   if(!Number.isSafeInteger(id)||id<0||id>999||seen.has(id))throw new Error('Place absente ou dupliquée');seen.add(id);
+   const id=change?.id;
+   if(!Number.isSafeInteger(id)||id<0||id>999)throw new Error('Place absente ou dupliquée');
    if(change.operation==='add'){
-     if(slot||typeof change.model!=='string'||! /^[a-zA-Z0-9_-]{1,120}$/.test(change.model)||typeof change.skin!=='string'||! /^[a-zA-Z0-9_-]{0,120}$/.test(change.skin))throw Error('Nouvelle place invalide');
+     if(seenAdditions.has(id)||!isSafeId(change.model,false)||!isSafeId(change.skin,true))throw Error('Nouvelle place invalide');
+     seenAdditions.add(id);
      additions.push(change);continue;
    }
-   if(!slot)throw new Error('Place absente ou dupliquée');
+   const slot=parsed.slots.get(id);
+   if(!slot||seenExisting.has(id))throw new Error('Place absente ou dupliquée');
+   seenExisting.add(id);
    if(change.operation==='remove'){
-     const allowed=new Set(['MODEL','SKIN','GUID','DRIVERNAME','TEAM','SPECTATOR_MODE','BALLAST','RESTRICTOR']);
+     const forceClean=change.force===true;
+     const allowed=new Set(['MODEL','SKIN','GUID','DRIVERNAME','TEAM','SPECTATOR_MODE','BALLAST','RESTRICTOR','FIXED_SETUP','AI']);
      for(const [key,entry] of slot.fields){
        const v=entry.value.trim();
-       if(!allowed.has(key)||(['GUID','DRIVERNAME','TEAM'].includes(key)&&v)||(['BALLAST','RESTRICTOR','SPECTATOR_MODE'].includes(key)&&v&&!/^0(?:\.0+)?$/.test(v))||(key==='SKIN'&&(!skinParts(v)||skinParts(v).suffix)))throw Error('Place contenant des données à conserver : suppression refusée');
+       // On protège toujours un vrai GUID pilote réservé
+       if(key==='GUID'&&v)throw Error('Place contenant des données à conserver (GUID pilote réservé) : suppression refusée');
+       if(!forceClean){
+         if(!allowed.has(key)||(['DRIVERNAME','TEAM'].includes(key)&&v)||(['BALLAST','RESTRICTOR','SPECTATOR_MODE'].includes(key)&&v&&!/^0(?:\.0+)?$/.test(v))||(key==='SKIN'&&(!skinParts(v)||skinParts(v).suffix)))throw Error('Place contenant des données à conserver : suppression refusée');
+       }
      }
-     for(const line of parsed.lines.slice(slot.start+1,slot.end))if(line.trim()&&!/^\s*[^=;#]+?\s*=/.test(line))throw Error('Place contenant des données à conserver : suppression refusée');
+     if(!forceClean){
+       for(const line of parsed.lines.slice(slot.start+1,slot.end))if(line.trim()&&!/^\s*[^=;#]+?\s*=/.test(line))throw Error('Place contenant des données à conserver : suppression refusée');
+     }
      removals.push(slot);continue;
    }
    if(change.operation!=null)throw Error('Opération de place invalide');
    const rawSkin=slot.fields.get('SKIN')?.value.trim()||'',parts=skinParts(rawSkin);
-   if(!parts)throw Error('Options CSP de place ambiguës');
-   if(parts.suffix&&Object.hasOwn(change,'model')&&change.model!==slot.fields.get('MODEL')?.value.trim())throw Error('Voiture avec options CSP : changement non pris en charge');
+   const forceEdit=change.force===true;
+   if(!parts&&!forceEdit)throw Error('Options CSP de place ambiguës');
+   if(parts?.suffix&&!forceEdit&&Object.hasOwn(change,'model')&&change.model!==slot.fields.get('MODEL')?.value.trim())throw Error('Voiture avec options CSP : changement non pris en charge');
    for(const [name,key] of [['model','MODEL'],['skin','SKIN']]){
      if(!Object.hasOwn(change,name))continue;
-     const value=change[name];if(typeof value!=='string'||value.length>120||!(/^[a-zA-Z0-9_-]+$/.test(value)||(name==='skin'&&value==='')))throw new Error('Identifiant de voiture ou skin invalide');
-     const entry=slot.fields.get(key);if(!entry)throw new Error('Champ absent : '+key);
-     parsed.lines[entry.index]=entry.prefix+value+(name==='skin'?parts.suffix:'')+entry.ending;
+     const value=change[name];if(!isSafeId(value,name==='skin'))throw new Error('Identifiant de voiture ou skin invalide');
+     const entry=slot.fields.get(key);
+     if(!entry){
+       if(key==='SKIN'){
+         const nl=text.includes('\r\n')?'\r\n':'\n';
+         parsed.lines.splice(slot.end,0,`SKIN=${value}${nl}`);
+         for(const s of parsed.slots.values()){if(s.start>=slot.end)s.start++;if(s.end>=slot.end)s.end++;for(const f of s.fields.values())if(f.index>=slot.end)f.index++;}
+         continue;
+       }
+       throw new Error('Champ absent : '+key);
+     }
+     const preservedSuffix=(name==='skin'&&!forceEdit&&parts)?parts.suffix:'';
+     parsed.lines[entry.index]=entry.prefix+value+preservedSuffix+entry.ending;
    }
  }
  const ids=[...parsed.slots.keys()].sort((a,b)=>a-b);
  if(ids.some((id,i)=>id!==i))throw Error('Numérotation des places non continue');
  const removeIds=removals.map(s=>s.id).sort((a,b)=>b-a);
- if(removeIds.some((id,i)=>id!==ids.length-1-i))throw Error('Seules les dernières places peuvent être supprimées');
+ const hasForceRemove=changes.some(c=>c&&c.operation==='remove'&&c.force===true);
+ if(!hasForceRemove&&removeIds.some((id,i)=>id!==ids.length-1-i))throw Error('Seules les dernières places peuvent être supprimées');
  additions.sort((a,b)=>a.id-b.id);
- if(additions.some((c,i)=>c.id!==ids.length-removeIds.length+i))throw Error('Numérotation de nouvelle place invalide');
+ const remainingCount=ids.length-removeIds.length;
+ if(additions.some((c,i)=>c.id!==remainingCount+i))throw Error('Numérotation de nouvelle place invalide');
  for(const slot of removals.sort((a,b)=>b.start-a.start))parsed.lines.splice(slot.start,slot.end-slot.start);
+ if(removals.length)renumberRemainingSlots(parsed);
  let result=parsed.lines.join('');
  const nl=text.includes('\r\n')?'\r\n':'\n';
  for(const c of additions){
