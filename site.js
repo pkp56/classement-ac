@@ -4184,8 +4184,104 @@ function injectCmServerScriptsDraft(){
   cspInput.value=(prefix?prefix+'\n\n':'')+block;
   if(fb)fb.textContent='Bloc inséré dans le brouillon Extra options CSP ci-dessous (non enregistré tant que tu ne confirmes pas).';
 }
+function formatModBytes(bytes){
+  const n=Number(bytes)||0;
+  if(n<=0)return '—';
+  if(n<1024*1024)return (n/1024).toFixed(1)+' Ko';
+  return (n/(1024*1024)).toFixed(1)+' Mo';
+}
+let cmMissingContentState=null;
+function renderCmMissingContentPanel(){
+  return `<section class="cm-card" style="margin-top:14px"><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent(false)">📦 Empaqueter &amp; publier les ZIP (pour CSP / CM)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json"> Écrire aussi <code>cm_content/content.json</code> dans le préréglage CM (si écriture activée)</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier » ou « Empaqueter &amp; publier ».</div></section>`;
+}
+function renderCmMissingContentDetails(data){
+  const items=Array.isArray(data?.items)?data.items:[];
+  if(!items.length)return '<p class="note">Aucun circuit ou voiture détecté dans ce préréglage.</p>';
+  const rows=items.map(it=>{
+    const kindLbl=it.kind==='track'?'Circuit':'Voiture';
+    let statusBadge='';
+    if(it.kunosOfficial||it.reason?.includes('Kunos'))statusBadge='<span class="tag" style="background:#efe6d0;color:#6d726c">Officiel Kunos (ignoré)</span>';
+    else if(it.published||it.downloadable)statusBadge=`<span class="tag live">ZIP publié (${esc(formatModBytes(it.sizeBytes))})</span>`;
+    else if(it.installed===false||it.reason==='non installé')statusBadge='<span class="tag" style="background:#f8d7da;color:#842029">Introuvable sur ce PC</span>';
+    else statusBadge='<span class="tag" style="background:#e7dec9;color:#102a32">Prêt à empaqueter</span>';
+    return `<tr><td>${kindLbl}</td><td><code>${esc(it.id)}</code>${it.layout?` <small class="muted">/ ${esc(it.layout)}</small>`:''}</td><td>${esc(it.version||'1.0')}</td><td>${statusBadge}</td></tr>`;
+  }).join('');
+  const ini=String(data?.cspContentIni||'').trim();
+  const iniBlock=ini
+    ?`<div style="margin-top:10px"><label style="display:block;font-weight:bold;font-size:12px;margin-bottom:4px">Bloc <code>[CONTENT]</code> pour Content Manager (<code>csp_extra_options.ini</code>) :</label><textarea id="cm-missing-content-ini" class="admin-input" rows="4" readonly style="font-family:monospace;font-size:12px">${esc(ini)}</textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn secondary small" onclick="copyCmMissingContentIni()">📋 Copier le bloc [CONTENT]</button><button type="button" class="btn secondary small" onclick="injectCmMissingContentDraft()">⤵ Insérer dans le brouillon Extra options CSP</button></div><p class="note" style="margin-top:6px">Une fois ce bloc actif dans les Extra options CSP du serveur (ou via <code>cm_content/content.json</code> dans l’onglet Content de CM), tout pilote n’ayant pas le mod verra le bouton <b>Install missing content</b> dans Content Manager et téléchargera directement le ZIP depuis ton PC.</p></div>`
+    :'<p class="note" style="margin-top:8px">Aucun mod tiers publié pour l’instant (ou uniquement du contenu officiel Kunos). Clique sur « Empaqueter &amp; publier les ZIP » pour générer les liens directs.</p>';
+  return `<table style="width:100%;margin-top:8px"><thead><tr><th>Type</th><th>Identifiant</th><th>Version</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table>${iniBlock}`;
+}
+async function inspectCmMissingContent(){
+  const id=document.getElementById('cm-server-select')?.value||'local1';
+  const out=document.getElementById('cm-missing-content-out');if(!out)return;
+  out.textContent='Vérification des mods du serveur…';
+  try{
+    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/missing-content');
+    const data=await r.json();
+    if(!r.ok)throw Error(data.error||'Inspection indisponible.');
+    cmMissingContentState=data;
+    out.innerHTML=renderCmMissingContentDetails(data);
+  }catch(e){out.textContent=e.message||'Inspection indisponible.';}
+}
+async function publishCmMissingContent(){
+  const id=document.getElementById('cm-server-select')?.value||'local1';
+  const out=document.getElementById('cm-missing-content-out');if(!out)return;
+  const writeJson=!!document.getElementById('cm-write-content-json')?.checked;
+  out.textContent='Empaquetage ZIP des mods en cours (peut prendre quelques secondes selon la taille du circuit/voiture)…';
+  try{
+    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/missing-content/publish',{writeCmContentJson:writeJson});
+    const data=await r.json();
+    if(!r.ok)throw Error(data.error||'Empaquetage impossible.');
+    cmMissingContentState=data;
+    const msg=data.cmContentWritten?'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP publiées et fichier <code>cm_content/content.json</code> mis à jour dans le préréglage CM.</b> Dans Content Manager, clique sur <i>Upload Content</i> ou colle le bloc <code>[CONTENT]</code> ci-dessous dans les Extra options CSP.</p>':'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP générées et publiées sur ton serveur GDSP.</b></p>';
+    out.innerHTML=msg+renderCmMissingContentDetails(data);
+  }catch(e){out.textContent='Erreur : '+(e.message||'Empaquetage impossible.');}
+}
+async function copyCmMissingContentIni(){
+  const ta=document.getElementById('cm-missing-content-ini');
+  if(!ta)return;
+  ta.focus();ta.select();
+  try{
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(ta.value);
+    else if(document.execCommand)document.execCommand('copy');
+  }catch(_){/* ignore */}
+}
+function injectCmMissingContentDraft(){
+  const ini=String(cmMissingContentState?.cspContentIni||document.getElementById('cm-missing-content-ini')?.value||'').trim();
+  const cspInput=document.querySelector('#cm-server-result [data-cm-csp]');
+  if(!ini)return alert('Publie d’abord les archives ZIP pour obtenir le bloc [CONTENT].');
+  if(!cspInput)return alert('Clique d’abord sur « Consulter » ci-dessus pour ouvrir le brouillon du serveur, ou colle directement le bloc dans csp_extra_options.ini.');
+  const existing=String(cspInput.value||'').replace(/\r\n?/g,'\n');
+  const kept=[];let skip=false;
+  for(const line of existing.split('\n')){
+    if(/^;\s*---\s*Install missing content/i.test(line))continue;
+    const m=line.match(/^\s*\[([^\]]+)\]\s*$/);
+    if(m)skip=m[1].trim().toUpperCase()==='CONTENT';
+    if(!skip)kept.push(line);
+  }
+  const prefix=kept.join('\n').trim();
+  cspInput.value=(prefix?prefix+'\n\n':'')+ini+'\n';
+  alert('Bloc [CONTENT] inséré dans le brouillon Extra options CSP ci-dessous (pense à vérifier et enregistrer le brouillon).');
+}
+async function refreshCmInventoryButton(btn){
+  const statusEl=document.getElementById('cm-inventory-quick-status');
+  if(btn)btn.disabled=true;
+  if(statusEl)statusEl.textContent='Lecture des dossiers cars et tracks…';
+  try{
+    const r=await apiGet('/api/server-manager/inventory');
+    const data=await r.json();
+    if(!r.ok)throw Error(data.error||'Inventaire indisponible.');
+    // Si un brouillon est déjà ouvert, déclencher aussi son bouton interne pour rafraîchir ses menus sans perdre la saisie
+    const innerBtn=document.getElementById('cm-refresh-inventory-btn');
+    if(innerBtn)innerBtn.click();
+    if(statusEl)statusEl.textContent=`✓ Inventaire à jour : ${(data.cars||[]).length} voiture(s) et ${(data.tracks||[]).length} circuit(s) détectés.`;
+  }catch(e){
+    if(statusEl)statusEl.textContent=e.message||'Inventaire indisponible.';
+  }finally{if(btn)btn.disabled=false;}
+}
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div><span class="cm-badge">EXPÉRIMENTAL</span></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="cmPresetRequest++;document.getElementById('cm-server-result').textContent=''"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button></div></section></div>${renderCmScriptsCatalog()}<p class="cm-warning"><b>Prudence :</b> lancement direct acServer expérimental, potentiellement différent de CM ; arrêt forcé du processus identifié. Vérifie l’état après chaque commande. L’enregistrement nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div><span class="cm-badge">EXPÉRIMENTAL</span></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="cmPresetRequest++;document.getElementById('cm-server-result').textContent=''"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button></div></section></div>${renderCmMissingContentPanel()}${renderCmScriptsCatalog()}<p class="cm-warning"><b>Prudence :</b> lancement direct acServer expérimental, potentiellement différent de CM ; arrêt forcé du processus identifié. Vérifie l’état après chaque commande. L’enregistrement nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 let cmStatusRequest=0;
 async function loadCmStatus(){
@@ -4243,7 +4339,10 @@ async function loadCmPreset(){
     },async body=>{
       const response=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/save',body);
       const result=await response.json();if(!response.ok)throw Error(result.error||'Enregistrement impossible.');return result;
-    },id,eventContext);
+    },id,eventContext,async()=>{
+      const ir=await apiGet('/api/server-manager/inventory');
+      const fresh=await ir.json();if(!ir.ok)throw Error(fresh.error||'Inventaire indisponible.');return fresh;
+    });
   }catch(e){if(request===cmPresetRequest&&document.getElementById('cm-server-select')?.value===id){const el=document.getElementById('cm-server-result');if(el)el.textContent=e.message;}}
 }
 function adminTabs(x){cmPresetRequest++;cmStatusRequest++;adminTab=x;render()}

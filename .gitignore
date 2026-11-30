@@ -209,6 +209,8 @@ GDSP-Backups/
 
 # Demandes et état privés de la tâche de mise à jour depuis le mobile
 /data/mobile-updates/
+# Archives ZIP des mods du serveur pour Content Manager ("Install missing content")
+/data/cm-missing-content/
 
 # Fichiers de travail locaux
 .env.local

@@ -1,0 +1,266 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const zlib = require('node:zlib');
+const vm = require('node:vm');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+
+const root = path.resolve(__dirname, '..');
+const missingContent = require('../tools/server-manager/missing-content');
+
+// Petit lecteur ZIP minimal pour vérifier les entrées d'une archive créée par buildModZip
+function parseZipEntries(buf) {
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= 0; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocdOffset = i; break; }
+  }
+  assert.ok(eocdOffset >= 0, 'EOCD ZIP trouvé');
+  const count = buf.readUInt16LE(eocdOffset + 10);
+  const centralOffset = buf.readUInt32LE(eocdOffset + 16);
+  const entries = [];
+  let pos = centralOffset;
+  for (let i = 0; i < count; i++) {
+    assert.equal(buf.readUInt32LE(pos), 0x02014b50);
+    const method = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const uncompSize = buf.readUInt32LE(pos + 24);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localOffset = buf.readUInt32LE(pos + 42);
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+    const localNameLen = buf.readUInt16LE(localOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const compBuf = buf.subarray(dataStart, dataStart + compSize);
+    const content = method === 0 ? compBuf : zlib.inflateRawSync(compBuf);
+    assert.equal(content.length, uncompSize);
+    entries.push({ name, method, content });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+test('Empaquetage ZIP et filtrage Kunos : crée une archive extractible dans content/cars et exclut le contenu officiel Kunos', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-mods-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+  const serverRoot = path.join(dir, 'server');
+  const contentRoot = path.join(dir, 'content');
+  const cacheDir = path.join(dir, 'cache');
+
+  await fs.mkdir(path.join(serverRoot, 'presets', 'SERVER_00'), { recursive: true });
+  await fs.writeFile(
+    path.join(serverRoot, 'presets', 'SERVER_00', 'server_cfg.ini'),
+    '[SERVER]\nNAME=GDSP #1\nTRACK=sugo_sportsland\nCONFIG_TRACK=gp\nCARS=oneweek_porsche_912_r;ks_nissan_skyline_r32\n'
+  );
+  await fs.writeFile(
+    path.join(serverRoot, 'presets', 'SERVER_00', 'entry_list.ini'),
+    '[CAR_0]\nMODEL=oneweek_porsche_912_r\nSKIN=59_brumos\n'
+  );
+
+  // Mod voiture tiers
+  const carDir = path.join(contentRoot, 'cars', 'oneweek_porsche_912_r');
+  await fs.mkdir(path.join(carDir, 'ui'), { recursive: true });
+  await fs.mkdir(path.join(carDir, 'skins', '59_brumos'), { recursive: true });
+  await fs.writeFile(path.join(carDir, 'ui', 'ui_car.json'), JSON.stringify({ name: 'Porsche 912 R', author: 'OneWeek', version: '1.2' }));
+  await fs.writeFile(path.join(carDir, 'porsche.kn5'), Buffer.from('KN5BINARYDATA1234567890'));
+  await fs.writeFile(path.join(carDir, 'skins', '59_brumos', 'skin.ini'), '[CAR_0]\nDRIVERNAME=Karl\n'.repeat(10));
+
+  // Voiture Kunos officielle (doit être ignorée !)
+  const kunosCarDir = path.join(contentRoot, 'cars', 'ks_nissan_skyline_r32', 'ui');
+  await fs.mkdir(kunosCarDir, { recursive: true });
+  await fs.writeFile(path.join(kunosCarDir, 'ui_car.json'), JSON.stringify({ name: 'Nissan Skyline GT-R R32', author: 'Kunos Simulazioni' }));
+
+  // Circuit tiers
+  const trackDir = path.join(contentRoot, 'tracks', 'sugo_sportsland', 'ui');
+  await fs.mkdir(trackDir, { recursive: true });
+  await fs.writeFile(path.join(trackDir, 'ui_track.json'), JSON.stringify({ name: 'Sportsland SUGO', author: 'Reboot Team', version: '2.0' }));
+
+  const inspectedBefore = await missingContent.inspectServerMods({
+    serverRoot, contentRoots: [contentRoot], cacheDir, serverId: 'local1', publicSiteUrl: 'https://gdsp.duckdns.org'
+  });
+  assert.equal(inspectedBefore.items.length, 3);
+  assert.equal(inspectedBefore.items.find(x => x.id === 'ks_nissan_skyline_r32').kunosOfficial, true);
+  assert.equal(inspectedBefore.items.find(x => x.id === 'oneweek_porsche_912_r').published, false);
+
+  const published = await missingContent.publishServerMods({
+    serverRoot, contentRoots: [contentRoot], cacheDir, serverId: 'local1',
+    publicSiteUrl: 'https://gdsp.duckdns.org', writeCmContentJson: true
+  });
+  assert.equal(published.cmContentWritten, true);
+  assert.match(published.cspContentIni, /\[CONTENT\]/);
+  assert.match(published.cspContentIni, /CAR_oneweek_porsche_912_r = https:\/\/gdsp\.duckdns\.org\/api\/public\/cm-mods\/local1\/cars\/oneweek_porsche_912_r\.zip/);
+  assert.match(published.cspContentIni, /TRACK = https:\/\/gdsp\.duckdns\.org\/api\/public\/cm-mods\/local1\/tracks\/sugo_sportsland\.zip/);
+  assert.doesNotMatch(published.cspContentIni, /ks_nissan_skyline_r32/);
+
+  // Vérifier le fichier cm_content/content.json généré pour Content Manager
+  const cmJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'presets', 'SERVER_00', 'cm_content', 'content.json'), 'utf8'));
+  assert.equal(cmJson.cars.oneweek_porsche_912_r.version, '1.2');
+  assert.equal(cmJson.tracks.sugo_sportsland.version, '2.0');
+  assert.equal(cmJson.cars.ks_nissan_skyline_r32, undefined);
+
+  // Vérifier l'intégrité du ZIP généré
+  const resolved = await missingContent.resolvePublishedModZip({
+    serverRoot, cacheDir, serverId: 'local1', kind: 'car', id: 'oneweek_porsche_912_r'
+  });
+  assert.ok(resolved);
+  const zipBuf = await fs.readFile(resolved.path);
+  const zipEntries = parseZipEntries(zipBuf);
+  const names = zipEntries.map(e => e.name);
+  assert.ok(names.includes('content/cars/oneweek_porsche_912_r/porsche.kn5'));
+  assert.ok(names.includes('content/cars/oneweek_porsche_912_r/ui/ui_car.json'));
+  assert.ok(names.includes('content/cars/oneweek_porsche_912_r/skins/59_brumos/skin.ini'));
+
+  // Kunos refusé même si quelqu'un forge l'URL publique
+  const kunosResolved = await missingContent.resolvePublishedModZip({
+    serverRoot, cacheDir, serverId: 'local1', kind: 'car', id: 'ks_nissan_skyline_r32'
+  });
+  assert.equal(kunosResolved, null);
+
+  // Si le serveur change de voiture dans server_cfg.ini, l'ancien mod n'est plus téléchargeable publiquement
+  await fs.writeFile(
+    path.join(serverRoot, 'presets', 'SERVER_00', 'server_cfg.ini'),
+    '[SERVER]\nNAME=GDSP #1\nTRACK=monza\nCARS=ks_nissan_skyline_r32\n'
+  );
+  const afterSwitch = await missingContent.resolvePublishedModZip({
+    serverRoot, cacheDir, serverId: 'local1', kind: 'car', id: 'oneweek_porsche_912_r'
+  });
+  assert.equal(afterSwitch, null);
+});
+
+test('Bouton « Actualiser la liste des voitures et circuits » dans l’éditeur Serveurs CM : rafraîchit les menus sans perdre le brouillon', async () => {
+  const sandbox = { window: {} };
+  vm.runInNewContext(await fs.readFile(path.join(root, 'assets/server-manager-editor.js'), 'utf8'), sandbox);
+  const editor = sandbox.window.gdspServerEditor;
+
+  const initialInv = { cars: [{ id: 'car_a', skins: ['red'] }], tracks: [{ id: 'sugo', layouts: ['gp'] }] };
+  const html = editor.render(
+    { settings: { SERVER: { NAME: 'Srv', TRACK: 'sugo', CONFIG_TRACK: 'gp', CARS: 'car_a' } }, extra: { csp: { trackId: 'sugo' } }, slots: [{ id: 0, model: 'car_a', skin: 'red', skinEditable: true }] },
+    initialInv
+  );
+  assert.match(html, /id="cm-refresh-inventory-btn"/);
+  assert.match(html, /1 voiture\(s\) · 1 circuit\(s\)/);
+
+  let refreshClick = null;
+  const refreshBtn = { disabled: false, addEventListener(_ev, fn) { refreshClick = fn; } };
+  const bannerSpan = { innerHTML: '', textContent: '' };
+  const allowedSel = { selectedOptions: [{ value: 'car_a' }], innerHTML: '' };
+  const trackSel = { tagName: 'SELECT', value: 'sugo', innerHTML: '' };
+  const layoutSel = { tagName: 'SELECT', value: 'gp', innerHTML: '' };
+  const skinSel = { tagName: 'SELECT', value: 'red', innerHTML: '' };
+  const modelSel = { tagName: 'SELECT', value: 'car_a', dataset: { cmSlot: '0' } };
+
+  const container = {
+    addEventListener() {},
+    querySelector(sel) {
+      if (sel === '#cm-refresh-inventory-btn') return refreshBtn;
+      if (sel === '#cm-inventory-banner span') return bannerSpan;
+      if (sel === '[data-cm-allowed]') return allowedSel;
+      if (sel === '[data-cm-track]') return trackSel;
+      if (sel === '[data-cm-layout]') return layoutSel;
+      if (sel === '[data-cm-slot="0"][data-cm-slot-field="skin"]') return skinSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '[data-cm-slot-field="model"]') return [modelSel];
+      return [];
+    }
+  };
+
+  editor.attach(container, initialInv, { slots: [] }, async () => {}, async () => {}, 'local1', null, async () => ({
+    cars: [{ id: 'car_a', skins: ['red', 'blue_new'] }, { id: 'car_new', skins: [] }],
+    tracks: [{ id: 'sugo', layouts: ['gp', 'west'] }, { id: 'nurburgring1967', layouts: ['sudschleife'] }]
+  }));
+
+  await refreshClick({ target: refreshBtn });
+  assert.match(allowedSel.innerHTML, /value="car_new"/);
+  assert.match(allowedSel.innerHTML, /value="car_a" selected/);
+  assert.match(trackSel.innerHTML, /value="nurburgring1967"/);
+  assert.equal(trackSel.value, 'sugo');
+  assert.match(layoutSel.innerHTML, /value="west"/);
+  assert.equal(layoutSel.value, 'gp');
+  assert.match(skinSel.innerHTML, /value="blue_new"/);
+  assert.match(bannerSpan.innerHTML, /2 voiture\(s\) · 2 circuit\(s\)/);
+});
+
+test('Routes HTTP missing-content : auth admin pour publier, téléchargement ZIP public sans auth pour Content Manager', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-http-mods-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+  const serverRoot = path.join(dir, 'server');
+  const contentRoot = path.join(dir, 'content');
+  const cacheDir = path.join(dir, 'cache');
+
+  await fs.mkdir(path.join(serverRoot, 'presets', 'SERVER_00'), { recursive: true });
+  await fs.writeFile(path.join(serverRoot, 'presets', 'SERVER_00', 'server_cfg.ini'), '[SERVER]\nNAME=GDSP #1\nTRACK=charade_spc\nCARS=lola_t290\n');
+  await fs.writeFile(path.join(serverRoot, 'presets', 'SERVER_00', 'entry_list.ini'), '[CAR_0]\nMODEL=lola_t290\nSKIN=01\n');
+  await fs.mkdir(path.join(contentRoot, 'cars', 'lola_t290', 'ui'), { recursive: true });
+  await fs.writeFile(path.join(contentRoot, 'cars', 'lola_t290', 'ui', 'ui_car.json'), '{"name":"Lola T290","author":"Modder"}');
+  await fs.mkdir(path.join(contentRoot, 'tracks', 'charade_spc', 'ui'), { recursive: true });
+  await fs.writeFile(path.join(contentRoot, 'tracks', 'charade_spc', 'ui', 'ui_track.json'), '{"name":"Charade","author":"Modder"}');
+
+  const sock = net.createServer();
+  sock.listen(0, '127.0.0.1');
+  await once(sock, 'listening');
+  const port = sock.address().port;
+  await new Promise(r => sock.close(r));
+
+  const child = spawn(process.execPath, ['app.js'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      LIVE_TIMING_ENABLED: '0',
+      EVENTS_SOURCE: 'local',
+      ADMIN_USERNAME: 'admin',
+      ADMIN_PASSWORD: 'test-password',
+      PUBLIC_SITE_URL: `http://127.0.0.1:${port}`,
+      GDSP_AC_SERVER_ROOT: serverRoot,
+      GDSP_AC_CONTENT_ROOT: contentRoot,
+      GDSP_CM_MODS_CACHE_DIR: cacheDir
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout démarrage')), 15000);
+    child.stdout.on('data', d => { if (String(d).includes('démarré')) { clearTimeout(timer); resolve(); } });
+    child.on('exit', () => { clearTimeout(timer); reject(new Error('arrêt prématuré')); });
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  // Non authentifié : inspection et publication refusées (401)
+  assert.equal((await fetch(`${base}/api/server-manager/presets/local1/missing-content`)).status, 401);
+  assert.equal((await fetch(`${base}/api/server-manager/presets/local1/missing-content/publish`, { method: 'POST' })).status, 401);
+  // Avant publication : 404 sur le ZIP public
+  assert.equal((await fetch(`${base}/api/public/cm-mods/local1/cars/lola_t290.zip`)).status, 404);
+
+  // Login admin et publication
+  const loginRes = await fetch(`${base}/api/admin/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'test-password' })
+  });
+  const { token } = await loginRes.json();
+  const pubRes = await fetch(`${base}/api/server-manager/presets/local1/missing-content/publish`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ writeCmContentJson: false })
+  });
+  assert.equal(pubRes.status, 200);
+  const pubData = await pubRes.json();
+  assert.match(pubData.cspContentIni, /CAR_lola_t290/);
+
+  // Un pilote (sans auth !) avec Content Manager peut maintenant télécharger directement le ZIP
+  const dlCar = await fetch(`${base}/api/public/cm-mods/local1/cars/lola_t290.zip`);
+  assert.equal(dlCar.status, 200);
+  assert.match(dlCar.headers.get('content-type') || '', /application\/zip/);
+  const zipBytes = Buffer.from(await dlCar.arrayBuffer());
+  const parsed = parseZipEntries(zipBytes);
+  assert.ok(parsed.some(e => e.name === 'content/cars/lola_t290/ui/ui_car.json'));
+});
