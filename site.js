@@ -4192,7 +4192,7 @@ function formatModBytes(bytes){
 }
 let cmMissingContentState=null;
 function renderCmMissingContentPanel(){
-  return `<section class="cm-card" style="margin-top:14px"><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent(false)">📦 Empaqueter &amp; publier les ZIP (pour CSP / CM)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json"> Écrire aussi <code>cm_content/content.json</code> dans le préréglage CM (si écriture activée)</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier » ou « Empaqueter &amp; publier ».</div></section>`;
+  return `<section class="cm-card" style="margin-top:14px"><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent(false)">📦 Empaqueter &amp; publier les ZIP (pour CSP / CM)</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('selected')">🗑 Vider les ZIP de ce serveur</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('all')">🗑 Vider tous les ZIP (CM 1 &amp; CM 2)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json"> Mettre à jour / nettoyer aussi <code>cm_content/content.json</code> dans le préréglage CM</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier », « Empaqueter &amp; publier » ou « Vider ».</div></section>`;
 }
 function renderCmMissingContentDetails(data){
   const items=Array.isArray(data?.items)?data.items:[];
@@ -4237,6 +4237,23 @@ async function publishCmMissingContent(){
     const msg=data.cmContentWritten?'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP publiées et fichier <code>cm_content/content.json</code> mis à jour dans le préréglage CM.</b> Dans Content Manager, clique sur <i>Upload Content</i> ou colle le bloc <code>[CONTENT]</code> ci-dessous dans les Extra options CSP.</p>':'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP générées et publiées sur ton serveur GDSP.</b></p>';
     out.innerHTML=msg+renderCmMissingContentDetails(data);
   }catch(e){out.textContent='Erreur : '+(e.message||'Empaquetage impossible.');}
+}
+async function clearCmMissingContent(scope){
+  const selectedId=document.getElementById('cm-server-select')?.value||'local1';
+  const targetId=scope==='all'?'all':selectedId;
+  const label=scope==='all'?'les deux serveurs (CM 1 & CM 2)':(selectedId==='local1'?'Serveur CM 1':'Serveur CM 2');
+  if(!confirm(`Supprimer toutes les archives ZIP de voitures et circuits enregistrées sur le serveur web pour ${label} ?\n(Tes dossiers d’installation Assetto Corsa content/cars et content/tracks restent évidemment intacts.)`))return;
+  const out=document.getElementById('cm-missing-content-out');if(!out)return;
+  const removeCmJson=!!document.getElementById('cm-write-content-json')?.checked;
+  out.textContent='Suppression des archives ZIP publiées…';
+  try{
+    const url='/api/server-manager/presets/'+encodeURIComponent(targetId)+'/missing-content'+(removeCmJson?'?removeCmJson=1':'');
+    const r=await authFetch(url,{method:'DELETE'});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(data.error||'Suppression impossible.');
+    cmMissingContentState=null;
+    out.innerHTML=`<p class="note" style="color:#3b6341"><b>✓ Archives ZIP vidées pour ${esc(label)}</b> (${esc(formatModBytes(data.freedBytes||0))} libérés${data.cmJsonRemoved?`, ${data.cmJsonRemoved} fichier(s) cm_content/content.json nettoyé(s)`:''}). Aucun mod n’est plus proposé en téléchargement.</p>`;
+  }catch(e){out.textContent='Erreur : '+(e.message||'Suppression impossible.');}
 }
 async function copyCmMissingContentIni(){
   const ta=document.getElementById('cm-missing-content-ini');
@@ -5361,6 +5378,27 @@ async function saveLocalModSelection(){
     localModQueuedTracks=[];
   }catch(error){alert('Enregistrement impossible : '+error.message);}
 }
+async function clearEventSavedMods(){
+  if(!adminAuth||!currentSlug)return;
+  const evName=eventContext?.name||currentSlug;
+  if(!confirm(`Vider sur le serveur toutes les voitures et tous les circuits enregistrés pour « ${evName} » (sélection modSelection, fiches Voitures carSheets et fiches Circuits circuitRounds) ?\n\nLes résultats de course, le classement et tes fichiers Assetto Corsa sur le disque ne seront PAS touchés.`))return;
+  try{
+    await saveEventHomePatch(currentSlug,data=>{
+      const prevCars=Array.isArray(data.modSelection?.cars)?data.modSelection.cars:[];
+      const prevCarLabel=prevCars.map(c=>c&&c.name).filter(Boolean).join(' / ');
+      delete data.modSelection;
+      delete data.carSheets;
+      delete data.circuitRounds;
+      if(data.eventInfo&&prevCarLabel&&data.eventInfo.car===prevCarLabel){
+        delete data.eventInfo.car;
+        if(!Object.values(data.eventInfo).some(Boolean))delete data.eventInfo;
+      }
+    },`✓ Voitures et circuits enregistrés vidés sur le serveur pour « ${evName} ».`);
+    localModQueuedTracks=[];
+    circuitsCache=null;circuitsError='';
+    render();
+  }catch(error){alert('Impossible de vider la sélection enregistrée : '+(error.message||error));}
+}
 async function addLocalModRound(){
   if(!adminAuth||!currentSlug)return;
   const selected=readLocalModSelection(),day=document.getElementById('local-mod-date')?.value;
@@ -5430,7 +5468,7 @@ function renderLocalModsPanel(){
     <div class="grid local-mod-selection-grid"><div><label for="local-mod-car-search">Voitures à engager (<span id="local-mod-car-count">${selectedCount}</span> sélectionnée(s))</label><input id="local-mod-car-search" type="search" placeholder="Rechercher une voiture…" oninput="filterLocalModOptions(this,'local-mod-cars')"><div id="local-mod-cars" class="local-mod-car-list" role="group" aria-label="Voitures de l’événement">${cars.length?cars.map(car=>`<label class="local-mod-car-option"><input type="checkbox" data-local-car-id value="${esc(car.id)}" ${(saved.cars||[]).some(item=>item.id===car.id)?'checked':''} onchange="updateLocalModCount()"><span><b>${esc(car.name)}</b><small>${esc(car.brand||car.category||'Voiture')} · ${esc(car.id)}${suffix(car)}</small></span></label>`).join(''):'<span class="note">Aucune voiture chargée. Clique sur « Actualiser » pour analyser les mods installés.</span>'}</div><p class="note">Coche simplement une ou plusieurs voitures : cette sélection sera reprise lors de la création de l’événement.</p></div>
       <div style="display:flex;flex-direction:column;gap:10px"><label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:#586260">Circuit(s) / variante(s) de la manche<input type="search" placeholder="Rechercher un circuit…" oninput="filterLocalModOptions(this,'local-mod-track')"><select id="local-mod-track" aria-label="Circuit et variante" style="width:100%"><option value="">— Sans circuit sélectionné —</option>${tracks.map(track=>`<option value="${esc(track.id)}" ${saved.track?.id===track.id?'selected':''}>${esc(track.name+' ['+track.id+']'+suffix(track))}</option>`).join('')}</select></label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn secondary small" onclick="queueLocalModTrack()">+ Ajouter ce circuit à la manche</button><span class="note" style="margin:0">Permet d’associer plusieurs circuits à une même manche.</span></div>${queueHtml}<label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:#586260">Date de la manche (optionnelle à la création)<input type="date" id="local-mod-date" style="background:#fbf7ec;border:1px solid #b3a78e"></label></div></div>
     <p class="note">À la création d’un événement ou d’une manche, la fiche Circuit est importée automatiquement lorsque les fichiers techniques du mod sont disponibles. Tu peux ajouter plusieurs circuits sur une même date en les ajoutant à la liste ou en cliquant à nouveau sur « Ajouter la manche sélectionnée » avec la même date.</p>
-    <div class="controls" style="margin-bottom:0">${currentSlug?`<button type="button" class="btn" onclick="saveLocalModSelection()">Enregistrer la sélection · ${esc(eventContext?.name||currentSlug)}</button><button type="button" class="btn secondary" onclick="addLocalModRound()">Ajouter la manche sélectionnée</button>`:''}<button type="button" class="btn secondary" onclick="createEventPrompt()">+ Créer un événement avec cette sélection</button></div></section>`;
+    <div class="controls" style="margin-bottom:0">${currentSlug?`<button type="button" class="btn" onclick="saveLocalModSelection()">Enregistrer la sélection · ${esc(eventContext?.name||currentSlug)}</button><button type="button" class="btn secondary" onclick="addLocalModRound()">Ajouter la manche sélectionnée</button><button type="button" class="btn secondary" onclick="clearEventSavedMods()">🧹 Vider voitures &amp; circuits enregistrés</button>`:''}<button type="button" class="btn secondary" onclick="createEventPrompt()">+ Créer un événement avec cette sélection</button></div></section>`;
 }
 
 // Les traductions appartiennent à l'événement, pas au catalogue ni au mod.

@@ -514,11 +514,59 @@ async function resolvePublishedModZip({ serverRoot, cacheDir, serverId, kind, id
   }
 }
 
+/**
+ * Vide toutes les archives ZIP et le manifeste publiés pour `serverId` (ou pour les
+ * deux serveurs si `serverId === 'all'`), et supprime optionnellement `cm_content/content.json`.
+ * Ne touche JAMAIS aux dossiers `content/cars` ou `content/tracks` d'Assetto Corsa.
+ */
+async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all', removeCmContentJson = false }) {
+  const targets = serverId === 'all' ? ['local1', 'local2'] : (['local1', 'local2'].includes(serverId) ? [serverId] : []);
+  if (!targets.length) throw new Error('Serveur inconnu.');
+
+  let deletedFiles = 0;
+  let freedBytes = 0;
+  let cmJsonRemoved = 0;
+
+  for (const sid of targets) {
+    const serverCacheDir = path.join(cacheDir, sid);
+    const entries = await fs.readdir(serverCacheDir, { withFileTypes: true }).catch(() => []);
+    for (const ent of entries) {
+      if (!ent.isFile() || ent.isSymbolicLink()) continue;
+      const full = path.join(serverCacheDir, ent.name);
+      const st = await fs.lstat(full).catch(() => null);
+      if (st) freedBytes += st.size;
+      await fs.rm(full, { force: true }).catch(() => {});
+      deletedFiles++;
+    }
+    await fs.rm(serverCacheDir, { recursive: true, force: true }).catch(() => {});
+    const manifestFile = path.join(cacheDir, `${sid}-manifest.json`);
+    if (fssync.existsSync(manifestFile)) {
+      await fs.rm(manifestFile, { force: true }).catch(() => {});
+      deletedFiles++;
+    }
+    if (removeCmContentJson && serverRoot && path.isAbsolute(serverRoot)) {
+      try {
+        const presetName = sid === 'local1' ? 'SERVER_00' : 'SERVER_01';
+        const realServer = await fs.realpath(serverRoot);
+        const targetJson = path.join(realServer, 'presets', presetName, 'cm_content', 'content.json');
+        const st = await fs.lstat(targetJson).catch(() => null);
+        if (st && st.isFile() && !st.isSymbolicLink()) {
+          await fs.rm(targetJson, { force: true });
+          cmJsonRemoved++;
+        }
+      } catch (_) { /* ignore */ }
+    }
+  }
+
+  return { ok: true, clearedServers: targets, deletedFiles, freedBytes, cmJsonRemoved };
+}
+
 module.exports = {
   buildModZip,
   detectOfficialKunosContent,
   inspectServerMods,
   publishServerMods,
+  clearPublishedServerMods,
   resolvePublishedModZip,
   defaultCacheDir,
   buildDistributionFormats

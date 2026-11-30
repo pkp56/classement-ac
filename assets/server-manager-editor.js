@@ -111,8 +111,8 @@
       <label>Course 1 (minutes) <input class="admin-input" type="number" min="1" max="1440" data-cup-race placeholder="Ex. 15"></label>
       <button type="button" class="btn secondary" id="cm-cup-prepare">Préparer la course 1 en brouillon</button><p class="note" id="cm-cup-result" aria-live="polite"></p></section>`:'';
     const invBanner=inventory
-      ?`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span><b>Inventaire détecté :</b> ${Array.isArray(inventory.cars)?inventory.cars.length:0} voiture(s) · ${Array.isArray(inventory.tracks)?inventory.tracks.length:0} circuit(s).</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button></div>`
-      :`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>Inventaire indisponible : les identifiants sont à vérifier dans Content Manager.</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button></div>`;
+      ?`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span><b>Inventaire détecté :</b> ${Array.isArray(inventory.cars)?inventory.cars.length:0} voiture(s) · ${Array.isArray(inventory.tracks)?inventory.tracks.length:0} circuit(s).</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button><button type="button" class="btn secondary small" id="cm-clear-vehicles-btn">🧹 Vider voitures, circuit &amp; places (brouillon)</button></div>`
+      :`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>Inventaire indisponible : les identifiants sont à vérifier dans Content Manager.</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button><button type="button" class="btn secondary small" id="cm-clear-vehicles-btn">🧹 Vider voitures, circuit &amp; places (brouillon)</button></div>`;
     return `<div class="cm-editor">${cupPanel}<p class="note"><b>Brouillon :</b> rien n’est enregistré tant que tu ne confirmes pas l’enregistrement. Les champs absents ne sont pas inventés, sauf la variante du circuit et la deuxième course si tu les choisis explicitement. Vérifie les valeurs avec Content Manager.</p>${invBanner}${sections}<section class="panel"><h3>Voitures et places existantes</h3><p class="note">Les réservations pilotes sont conservées. Seules les dernières places sans données protégées peuvent être supprimées.</p>${cars||'<p class="note">Aucune place détectée.</p>'}<div class="cm-slot"><b>Ajouter une place</b><label>Voiture <select class="admin-input" data-cm-add-model><option value="">— Choisir —</option>${options((settings.SERVER?.CARS||'').split(';').filter(Boolean),'')}</select></label><label>Skin <input class="admin-input" data-cm-add-skin placeholder="Facultatif"></label></div><button type="button" class="btn secondary" id="cm-add-slot-btn">+ Ajouter la place au brouillon</button><div id="cm-added-slots" aria-live="polite"></div><p class="note">Clique sur le bouton pour ajouter chaque place au brouillon : elle ne sera enregistrée qu’après vérification et confirmation.</p><p class="note">Ajuste aussi le nombre maximum de pilotes et la liste des voitures autorisées si nécessaire.</p></section>${weather}<section class="panel"><h3>Ajouter une météo</h3><label>Identifiant météo Assetto Corsa <input class="admin-input" data-cm-weather-add placeholder="Ex. 3_clear"></label><p class="note">Valeurs initiales : 18 °C, piste +6 °C, vent nul ; recharge après ajout pour les modifier. Seule la dernière météo peut être supprimée et il faut en conserver au moins une.</p></section><section class="panel"><h3>Options CSP et scripts</h3><p class="note">CSP ${extra.csp?.encodedInTrack?'détecté dans la configuration du circuit':'non identifié dans le circuit'}. Les scripts Race Control et télémétrie existants sont compris dans ces options : ne les efface pas si tu veux les garder.</p>${data.cspWelcome?.available?`<label>Extra options CSP (INI)<textarea class="admin-input" data-cm-csp rows="10" maxlength="65536">${esc(data.cspWelcome.config)}</textarea></label><p class="note">Le message d’accueil reste inchangé. La configuration complète ci-dessus remplacera les options CSP actuelles après confirmation.</p>`:'<p class="note">Fichier CSP indisponible ou chemin non pris en charge : utilise Content Manager.</p>'}<a class="btn secondary" href="/race-control.html" target="_blank" rel="noopener">Ouvrir Race Control</a></section><button type="button" class="btn" id="cm-preview-btn">Voir les changements du brouillon</button><button type="button" class="btn secondary" id="cm-check-btn">Vérifier le brouillon sur le serveur</button><button type="button" class="btn" id="cm-save-btn">Enregistrer après confirmation</button><p class="note">Enregistrement expérimental, désactivé par défaut : nécessite une sauvegarde privée configurée, Content Manager fermé et le serveur sélectionné arrêté. Une interruption peut nécessiter une restauration manuelle.</p><pre class="note" id="cm-preview" style="white-space:pre-wrap"></pre></div>`;
   }
   function collect(container){
@@ -175,6 +175,52 @@
       }catch(err){
         if(banner)banner.textContent='Actualisation impossible : '+(err.message||'Inventaire indisponible.');
       }finally{btn.disabled=false;}
+    });
+    container.querySelector('#cm-clear-vehicles-btn')?.addEventListener('click',()=>{
+      if(global.confirm&&!global.confirm('Vider dans le brouillon toutes les voitures autorisées, la sélection du circuit/variante et cocher la suppression de toutes les places supprimables ? (Aucun fichier sur le disque n’est modifié tant que tu ne choisis pas tes nouveaux circuit/voiture(s) et ne confirmes pas l’enregistrement.)'))return;
+      // 1) Désélectionner toutes les voitures autorisées
+      const allowedSel=container.querySelector('[data-cm-allowed]');
+      if(allowedSel){
+        for(const opt of allowedSel.options)opt.selected=false;
+        allowedSel.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      const hiddenCars=container.querySelector('[data-cm-cars]');
+      if(hiddenCars)hiddenCars.value='';
+      // 2) Réinitialiser le circuit (ajouter une option vide temporaire pour forcer un nouveau choix) et vider la variante
+      const trackSel=container.querySelector('[data-cm-track]');
+      if(trackSel&&!trackSel.disabled){
+        if(trackSel.tagName==='SELECT'){
+          if(![...trackSel.options].some(o=>o.value==='')){
+            trackSel.insertAdjacentHTML('afterbegin','<option value="">— Choisir un nouveau circuit —</option>');
+          }
+          trackSel.value='';
+          trackSel.dispatchEvent(new Event('change',{bubbles:true}));
+        }else{
+          trackSel.value='';
+        }
+      }
+      const layoutSel=container.querySelector('[data-cm-layout]');
+      if(layoutSel&&!layoutSel.disabled)layoutSel.value='';
+      // 3) Vider les ajouts en attente et cocher la suppression de toutes les places existantes non protégées
+      additions.length=0;
+      let removedCount=0,protectedCount=0;
+      for(const chk of container.querySelectorAll('[data-cm-remove]')){
+        if(chk.disabled){protectedCount++;}
+        else{chk.checked=true;removedCount++;}
+      }
+      // 4) Retirer également un éventuel bloc [CONTENT] obsolète dans le brouillon CSP
+      const cspInput=container.querySelector('[data-cm-csp]');
+      if(cspInput&&/^\s*\[CONTENT\]\s*$/im.test(cspInput.value||'')){
+        const kept=[];let skip=false;
+        for(const line of String(cspInput.value||'').replace(/\r\n?/g,'\n').split('\n')){
+          if(/^;\s*---\s*Install missing content/i.test(line))continue;
+          const m=line.match(/^\s*\[([^\]]+)\]\s*$/);
+          if(m)skip=m[1].trim().toUpperCase()==='CONTENT';
+          if(!skip)kept.push(line);
+        }
+        cspInput.value=kept.join('\n').trim()+'\n';
+      }
+      showAdded(`Sélection vidée dans le brouillon (${removedCount} place(s) cochée(s) pour suppression${protectedCount?`, ${protectedCount} place(s) réservée(s)/protégée(s) conservée(s)`:''}). Choisis maintenant ton nouveau circuit, ta ou tes nouvelles voitures et nouvelles places avant de vérifier/enregistrer.`);
     });
     container.querySelector('#cm-cup-prepare')?.addEventListener('click',()=>{
       const out=container.querySelector('#cm-cup-result');
