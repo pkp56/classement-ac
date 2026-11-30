@@ -206,4 +206,16 @@ function patchIni(text, updates) {
   }
   return lines.join('');
 }
-module.exports={patchIni,inspectIni,inspectExtra,trackParts,inspectDirectLaunch,inspectPluginTest,welcomePaths};
+function inspectCmServerDetails(text){
+  const {entries}=parse(text);
+  const rawName=(entries.get('SERVER\0NAME')||[])[0]?.value.trim()||'';
+  const cmDetailsId=(entries.get('__CM_SERVER\0DETAILS_ID')||[])[0]?.value.trim()||'';
+  const hasWrapperSep=rawName.includes('ℹ');
+  const hasNameDetailsId=/(?:^|[^a-zA-Z0-9])x:[a-zA-Z0-9_-]{3,}$/.test(rawName);
+  return {
+    detailsIdInConfig:Boolean(cmDetailsId),
+    detailsActiveInServerName:Boolean(hasNameDetailsId||hasWrapperSep),
+    mode:hasWrapperSep?'wrapper':(hasNameDetailsId?'name-id':'none')
+  };
+}
+module.exports={patchIni,inspectIni,inspectExtra,inspectCmServerDetails,trackParts,inspectDirectLaunch,inspectPluginTest,welcomePaths};
