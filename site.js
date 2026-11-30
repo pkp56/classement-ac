@@ -6052,6 +6052,40 @@ async function scanCurrentEventAH(){
     renderCurrentEventAHPanel();
   }catch(e){if(currentSlug===slug)out.innerHTML=`<p class="note" style="color:#9c3021">Impossible de lire AssettoHosting : ${esc(e.message)}</p>`;}
 }
+function extractAHPreviewTracks(roundsList){
+  const out=[],seen=new Set();
+  for(const r of (Array.isArray(roundsList)?roundsList:[])){
+    const trackId=String(r?.track||'').trim();
+    if(!trackId)continue;
+    const layoutId=String(r?.layout||'').trim();
+    const id=layoutId?`${trackId}/${layoutId}`:trackId;
+    const key=id.toLowerCase();
+    if(seen.has(key))continue;
+    seen.add(key);
+    const label=layoutId?`${trackId} / ${layoutId}`:trackId;
+    out.push({id,trackId,layoutId,name:trackId,label,date:String(r?.date||'').slice(0,10)});
+  }
+  return out;
+}
+function describeCurrentEventTracks(evData){
+  const d=evData||{};
+  const labels=[],seen=new Set();
+  const push=(t,l,fallback)=>{
+    const raw=t?(l?`${t} / ${l}`:t):(fallback||'');
+    if(!raw)return;
+    const k=raw.toLowerCase();
+    if(seen.has(k))return;
+    seen.add(k);
+    labels.push(raw);
+  };
+  const modTracks=Array.isArray(d.modSelection?.tracks)&&d.modSelection.tracks.length?d.modSelection.tracks:(d.modSelection?.track?[d.modSelection.track]:[]);
+  modTracks.forEach(t=>push(t?.trackId||t?.id,t?.layoutId,t?.name));
+  (Array.isArray(d.circuitRounds)?d.circuitRounds:[]).forEach(r=>push(r?.localTrackId||r?.trackId,r?.localLayoutId||r?.layoutId,r?.name));
+  Object.values(d.customCalendar||{}).forEach(v=>{
+    for(const entry of calendarRoundTracks(v))push(entry.trackId,entry.layoutId,entry.trackName);
+  });
+  return labels.join(' | ');
+}
 async function previewCurrentEventAH(){
   const state=ahCurrentSync,choice=document.getElementById('ah-current-choice');
   const out=document.getElementById('ah-current-preview');
@@ -6072,6 +6106,7 @@ async function previewCurrentEventAH(){
     const info=ev.data?.eventInfo||{};
     const itemRow=(key,label,oldValue,newValue,checked=false)=>`<label style="display:block;margin:10px 0;padding:8px;background:#f8f2e4"><input type="checkbox" id="ah-sync-${key}" ${checked?'checked':''}> <b>${esc(label)}</b><br><small>Actuel : ${esc(oldValue||'—')}<br>AssettoHosting : ${esc(newValue||'—')}</small></label>`;
     const dated=p.rounds.filter(r=>r.date&&r.track);
+    const ahTracks=extractAHPreviewTracks(p.rounds);
     const list=p.rounds.map(r=>[r.name,r.track+(r.layout?' / '+r.layout:''),r.date||'date non renseignée',r.format].filter(Boolean).join(' · ')).join(' | ');
     let html='<p class="note">Coche uniquement les données à appliquer. Les autres, les affiches, les pénalités et les résultats restent inchangés.</p>';
     const currentLinkLabel=ev.data?.ahUuid?`${ahCurrentServerShort(ev.data?.ahServer)} · ${ev.data.ahUuid}`:'Aucune';
@@ -6079,6 +6114,7 @@ async function previewCurrentEventAH(){
     if(p.name)html+=itemRow('name','Nom de l’événement',ev.name,p.name);
     if(p.briefing)html+=itemRow('briefing','Présentation',info.briefing,p.briefing);
     if(p.car)html+=itemRow('car','Voiture / catégorie (identifiant du mod)',info.car,p.car);
+    if(ahTracks.length)html+=itemRow('circuit','Circuit(s) / tracé(s) (onglet Circuit + fiche locale si installée)',describeCurrentEventTracks(ev.data),ahTracks.map(t=>t.label).join(' | '));
     if(p.formatText)html+=itemRow('format','Format sportif',info.formatText,p.formatText);
     if(p.registrationUrl)html+=itemRow('registration','Lien d’inscription',info.registrationUrl,p.registrationUrl);
     if(p.entrantsAvailable){
@@ -6089,7 +6125,7 @@ async function previewCurrentEventAH(){
     }
     if(dated.length)html+=itemRow('calendar','Ajouter les manches datées au calendrier',`${Object.keys(ev.data?.customCalendar||{}).length} date(s)`,dated.map(r=>`${r.date} : ${r.track}${r.layout?' / '+r.layout:''}`).join(' | '));
     if(p.points)html+=itemRow('points','Barème — peut modifier les classements',JSON.stringify(ev.points_config||{}),JSON.stringify(p.points));
-    html+=`<p class="note"><b>Manches détectées :</b> ${esc(list||'aucune')}. Les manches sans date ne sont pas ajoutées automatiquement.${p.note?' '+esc(p.note):''}</p>`
+    html+=`<p class="note"><b>Manches détectées :</b> ${esc(list||'aucune')}. Les manches sans date ne sont pas ajoutées automatiquement au calendrier, mais leur circuit peut être associé via la case « Circuit(s) / tracé(s) ».${p.note?' '+esc(p.note):''}</p>`
       +'<p class="note">Les résultats existants ne sont pas modifiés ici. Pour les actualiser, utilise ensuite « Importer les résultats » de cet événement.</p>'
       +'<button type="button" class="btn small" onclick="applyCurrentEventAH()">Appliquer les cases cochées</button>';
     out.innerHTML=html;
@@ -6100,7 +6136,7 @@ async function applyCurrentEventAH(){
   if(!state||!p||!original||state.slug!==currentSlug||!adminAuth||state.busy)return;
   if(document.getElementById('ah-current-choice')?.value!==String(state.index)){alert('Le championnat source a changé. Compare de nouveau avant d’appliquer.');return;}
   const checked=key=>!!document.getElementById('ah-sync-'+key)?.checked;
-  const keys=['link','name','briefing','car','format','registration','entrants','calendar','points'].filter(checked);
+  const keys=['link','name','briefing','car','circuit','format','registration','entrants','calendar','points'].filter(checked);
   if(!keys.length){alert('Coche au moins une donnée à appliquer.');return;}
   if(!confirm('Appliquer les données cochées à « '+original.name+' » ? Les modifications non enregistrées dans ce formulaire seront perdues. Les résultats et pénalités seront conservés.'))return;
   state.busy=true;
@@ -6119,6 +6155,37 @@ async function applyCurrentEventAH(){
     if(selected('registration')&&p.registrationUrl)info.registrationUrl=p.registrationUrl;
     if(keys.some(k=>['briefing','car','format','registration'].includes(k)))data.eventInfo=info;
     if(selected('entrants')&&p.entrantsAvailable){data.ahEntrants=p.entrants;data.ahEntrantsServer=p.server;}
+    if(selected('circuit')){
+      const ahTracks=extractAHPreviewTracks(p.rounds);
+      if(ahTracks.length){
+        const prevMod=(data.modSelection&&typeof data.modSelection==='object')?{...data.modSelection}:{version:1,cars:[]};
+        const trackSnapshots=ahTracks.map(t=>({id:t.id,trackId:t.trackId,layoutId:t.layoutId,name:t.name,country:'',length:'',metadataAvailable:false}));
+        const importedSheets=[];
+        for(let ti=0;ti<ahTracks.length;ti++){
+          const trk=ahTracks[ti];
+          const roundNum=ti+1;
+          try{
+            const imp=await requestLocalCircuitImport(trk,trk.date||null,roundNum);
+            if(imp&&imp.round){
+              if(!imp.round.technicalUnavailable)trackSnapshots[ti].metadataAvailable=true;
+              if(imp.round.name)trackSnapshots[ti].name=imp.round.name;
+              if(imp.round.country)trackSnapshots[ti].country=imp.round.country;
+              if(imp.round.lengthStr)trackSnapshots[ti].length=imp.round.lengthStr;
+              importedSheets.push(imp.round);
+              upsertLocalCircuitRound(data,{...imp.round,round:roundNum,label:`M${roundNum}`});
+            }
+          }catch(_){/* Mod absent en local : le placeholder modSelection reste conservé */}
+        }
+        prevMod.track=trackSnapshots[0]||null;
+        prevMod.tracks=trackSnapshots;
+        if(importedSheets.length){
+          prevMod.trackSheet=importedSheets[0];
+          prevMod.trackSheets=importedSheets;
+        }
+        data.modSelection=prevMod;
+        circuitsCache=null;circuitsError='';
+      }
+    }
     if(selected('calendar')){
       const calendar={...(data.customCalendar||{})};
       for(const r of p.rounds){

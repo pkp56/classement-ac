@@ -2515,12 +2515,18 @@ test('Actualiser événement AH : scanne GDSP #1 et GDSP #2, filtre par serveur 
     {server:srv1,uuid:uuid1,name:'Champ GDSP #1',progress:50},
     {server:srv2,uuid:uuid2,name:'Open #7 R32 Sugo',progress:0}
   ];
-  const summary2={server:srv2,uuid:uuid2,name:'Open #7 R32 Sugo',briefing:'Briefing depuis GDSP #2',car:'ks_nissan_skyline_r32',formatText:'Course : 45 min',registrationUrl:srv2+'/championship/'+uuid2,entrantsAvailable:true,entrants:[{name:'Pilote R32',team:'JECS',car:'ks_nissan_skyline_r32',skin:'calsonic'}],rounds:[],points:null,note:''};
+  const summary2={server:srv2,uuid:uuid2,name:'Open #7 R32 Sugo',briefing:'Briefing depuis GDSP #2',car:'ks_nissan_skyline_r32',formatText:'Course : 45 min',registrationUrl:srv2+'/championship/'+uuid2,entrantsAvailable:true,entrants:[{name:'Pilote R32',team:'JECS',car:'ks_nissan_skyline_r32',skin:'calsonic'}],rounds:[{name:'Manche 1',date:'',track:'nurburgring1967',layout:'sudschleife',format:'Course : 45 min'}],points:null,note:''};
   const {sandbox,getElementById}=makeBrowser([remote],(url,opts)=>{
     if(url.startsWith('/api/ah-championships?'))return response({items:listed,errors:[]});
     if(url.startsWith('/api/admin/ah-championship-preview?')){
       assert.match(url,/fr5\.assettohosting\.com%3A50145/);
       return response(summary2);
+    }
+    if(url==='/api/admin/circuits/import-local'&&opts.method==='POST'){
+      const body=JSON.parse(opts.body);
+      assert.equal(body.trackId,'nurburgring1967');
+      assert.equal(body.layoutId,'sudschleife');
+      return response({round:{id:'local:undated:nurburgring1967/sudschleife',name:'Nürburgring 1967 Sudschleife',trackId:'nurburgring1967',layoutId:'sudschleife',localTrackId:'nurburgring1967',localLayoutId:'sudschleife',country:'Allemagne',lengthStr:'7,747 km',technicalUnavailable:false}});
     }
     if(url==='/api/events/open-r32'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(remote)));
     if(url==='/api/events/open-r32'&&opts.method==='PUT'){
@@ -2544,16 +2550,22 @@ test('Actualiser événement AH : scanne GDSP #1 et GDSP #2, filtre par serveur 
   assert.doesNotMatch(syncBox.innerHTML,/\[GDSP #1\] Champ GDSP #1/);
   assert.match(syncBox.innerHTML,/\[GDSP #2\] Open #7 R32 Sugo/);
 
-  // Choisir l'événement de GDSP #2 (index 1 dans state.items) et appliquer
+  // Choisir l'événement de GDSP #2 (index 1 dans state.items) et appliquer (y compris le circuit d'une manche sans date !)
   getElementById('ah-current-choice').value='1';
   await vm.runInContext('previewCurrentEventAH()',sandbox);
   assert.match(getElementById('ah-current-preview').innerHTML,/Briefing depuis GDSP #2/);
+  assert.match(getElementById('ah-current-preview').innerHTML,/Circuit\(s\) \/ tracé\(s\)/);
+  assert.match(getElementById('ah-current-preview').innerHTML,/nurburgring1967 \/ sudschleife/);
   getElementById('ah-sync-link').checked=true;
   getElementById('ah-sync-briefing').checked=true;
+  getElementById('ah-sync-circuit').checked=true;
   getElementById('ah-sync-entrants').checked=true;
   await vm.runInContext('applyCurrentEventAH()',sandbox);
   assert.equal(remote.data.ahServer,srv2);
   assert.equal(remote.data.ahUuid,uuid2);
   assert.equal(remote.data.ahEntrantsServer,srv2);
   assert.equal(remote.data.eventInfo.briefing,'Briefing depuis GDSP #2');
+  assert.equal(remote.data.modSelection.track.trackId,'nurburgring1967');
+  assert.equal(remote.data.modSelection.track.layoutId,'sudschleife');
+  assert.equal(remote.data.circuitRounds[0].name,'Nürburgring 1967 Sudschleife');
 });
