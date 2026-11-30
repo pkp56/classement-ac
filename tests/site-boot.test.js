@@ -2360,3 +2360,83 @@ test('Briefing : drapeaux Unicode lisibles sur Windows, sans remplacer IT dans l
   assert.doesNotMatch(html,/<img src=x>/);
   for(const code of vm.runInContext('[...eventFlagCodes]',sandbox))assert.ok(fs.existsSync(path.join(root,'assets/flags',code.toLowerCase()+'.svg')),code);
 });
+
+test('Analyse après-course : graphique SVG tour par tour tracé uniquement quand tous les pilotes ont un historique complet',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const completeRace={
+    type:'RACE',date:'2026-11-10T21:00:00Z',track:'spa',
+    results:[
+      {id:'a',name:'Alice',laps:3,time:272000,best:90000},
+      {id:'b',name:'Bob',laps:3,time:274000,best:90500}
+    ],
+    laps:[
+      {id:'a',time:92000,cuts:0,timestamp:100},{id:'b',time:91000,cuts:0,timestamp:99},
+      {id:'a',time:90000,cuts:0,timestamp:200},{id:'b',time:92000,cuts:0,timestamp:201},
+      {id:'a',time:90000,cuts:0,timestamp:300},{id:'b',time:91000,cuts:0,timestamp:302}
+    ]
+  };
+  vm.runInContext(`eventContext={slug:'test',name:'Test',kind:'open',data:{}};backendMulti=true;sessions=${JSON.stringify([completeRace])};round=0;sessionIndex=0;eventtab='analyse';analysisDriverId='a';penMap={}`,sandbox);
+  const html=vm.runInContext('manche()',sandbox);
+  assert.match(html,/Évolution des positions tour par tour/);
+  assert.match(html,/aria-label="Graphique d’évolution des positions tour par tour"/);
+  assert.match(html,/aria-label="Chronos tour par tour du pilote sélectionné"/);
+  assert.match(html,/Leader/);
+});
+
+test('Carte Podium / Top 10 Discord : extraction fidèle du podium, meilleur tour et bouton visible sur la manche',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const race={
+    type:'RACE',date:'2026-11-12T21:00:00Z',track:'monza',
+    results:[
+      {id:'p1',name:'Vainqueur',team:'Team Or',laps:10,time:900000,best:89500},
+      {id:'p2',name:'Second',team:'Team Argent',laps:10,time:902500,best:88900},
+      {id:'p3',name:'Troisième',team:'Team Bronze',laps:9,time:850000,best:91000}
+    ],
+    laps:[]
+  };
+  vm.runInContext(`currentSlug='open-monza';eventContext={slug:'open-monza',name:'Open Monza',kind:'open',data:{}};backendMulti=true;sessions=${JSON.stringify([race])};round=0;sessionIndex=0;eventtab='resultats';penMap={}`,sandbox);
+  const pageHtml=vm.runInContext('manche()',sandbox);
+  assert.match(pageHtml,/downloadSessionPodiumCard\(\)/);
+  assert.match(pageHtml,/Carte Podium \/ Top 10/);
+  const card=JSON.parse(vm.runInContext('JSON.stringify(buildSessionPodiumCardData())',sandbox));
+  assert.equal(card.eventTitle,'Open Monza');
+  assert.equal(card.top.length,3);
+  assert.equal(card.top[0].name,'Vainqueur');
+  assert.equal(card.top[0].gap,'Vainqueur');
+  assert.equal(card.top[1].gap,'+2.500 s');
+  assert.equal(card.top[2].gap,'+1 t');
+  assert.deepEqual(card.bestLap,{name:'Second',time:'1:28.900'});
+  assert.equal(card.filename,'open-monza-m1-c1.png');
+});
+
+test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 clic et message 429 anti brute-force',async()=>{
+  const {sandbox,getElementById}=makeBrowser([],(url)=>{
+    if(url.startsWith('/api/admin/login')){
+      return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'600':null},async json(){return {error:'Trop de tentatives.'};}};
+    }
+    if(url.startsWith('/api/admin/cleanliness-advisory')){
+      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
+    }
+    return null;
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  const alerts=[];
+  sandbox.alert=msg=>alerts.push(msg);
+  getElementById('adminuser').value='staff';
+  getElementById('adminpass').value='wrong';
+  await vm.runInContext('adminLogin()',sandbox);
+  assert.match(alerts[0]||'',/10 min/);
+  assert.match(getElementById('admin-login-status').textContent,/600 s/);
+
+  vm.runInContext("adminAuth=true;adminToken=true;adminUser='staff';adminTab='adjust';",sandbox);
+  await vm.runInContext('loadCleanlinessAdvisory()',sandbox);
+  const adjustHtml=vm.runInContext('admin()',sandbox);
+  assert.match(adjustHtml,/Pont consultatif <code>cleanliness\.lua<\/code> → Commission/);
+  assert.match(adjustHtml,/Strictement consultatif/);
+  assert.match(adjustHtml,/PiloteB/);
+
+  vm.runInContext("adminTab='fullbackup';",sandbox);
+  const backupHtml=vm.runInContext('admin()',sandbox);
+  assert.match(backupHtml,/Archive JSON complète du portail \(1 clic\)/);
+  assert.match(backupHtml,/downloadFullPortalBackup\(\)/);
+});

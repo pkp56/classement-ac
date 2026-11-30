@@ -3,22 +3,27 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {validSlug,calendar,eventCard,eventDetail,liveView,filterEventsList,sortArchivesByDate,archivesSectionHtml}=require('../mobile/mobile');
+const {validSlug,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,filterEventsList,sortArchivesByDate,archivesSectionHtml}=require('../mobile/mobile');
 const root=path.resolve(__dirname,'..');
 
 test('application mobile : manifeste local, portée limitée et icônes installables',()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'mobile/manifest.webmanifest'),'utf8'));
   assert.equal(manifest.start_url,'/mobile/');assert.equal(manifest.scope,'/mobile/');assert.equal(manifest.display,'standalone');
+  assert.ok(manifest.icons.some(i=>i.purpose==='maskable'&&i.sizes==='512x512'),'icône maskable 512x512 déclarée');
   for(const icon of manifest.icons){
     assert.match(icon.src,/^\/mobile\/icons\//);const bytes=fs.readFileSync(path.join(root,icon.src));
     assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     const [w,h]=icon.sizes.split('x').map(Number);assert.equal(bytes.readUInt32BE(16),w);assert.equal(bytes.readUInt32BE(20),h);
   }
+  const introBytes=fs.statSync(path.join(root,'intro.webp')).size;
+  assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v16/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v17/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=12/);assert.match(html,/mobile\.css\?v=10/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=13/);assert.match(html,/mobile\.css\?v=11/);assert.match(html,/app-update-banner/);
+  assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
+  assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
   assert.match(html,/results-engine\.js\?v=5/);assert.match(html,/event-views\.js\?v=5/);assert.match(html,/profile-engine\.js\?v=7/);assert.match(html,/profile-views\.js\?v=10/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
 });
 
@@ -52,9 +57,22 @@ test('catalogue mobile : mêmes tombstones et doublon historique que le PC, arch
   assert.deepEqual(shown.map(e=>[e.slug,e.kind]),[['lola-t290-gdsp-championnat-2026','archive'],['actif','cup']]);
   assert.equal(filterEventsList([{slug:'lola-t290-2026',name:'Seule Lola'}]).length,1);
 });
-test('direct mobile : instantané échappé sans cadre PC',()=>{
+test('direct mobile : instantané échappé sans cadre PC et carte du circuit repliable en mode ACSP',()=>{
   const html=liveView({status:{status:'online'},server:{name:'GDSP',track:'Spa'},cars:[{connected:true,position:1,name:'<Pilote>',laps:4,bestLap:'1:42.500',gap:'leader'},{connected:false,name:'Absent'}]});
-  assert.match(html,/&lt;Pilote&gt;/);assert.match(html,/1:42.500/);assert.match(html,/Leader/);assert.doesNotMatch(html,/<iframe|Absent/);
+  assert.match(html,/&lt;Pilote&gt;/);assert.match(html,/1:42.500/);assert.match(html,/Leader/);assert.doesNotMatch(html,/<iframe|Absent|data-live-map/);
+  const mapData={available:true,sourceTrack:'spa',sourceLayout:'',path:'M10 10 L900 500',projection:{scale:1,originX:100,originY:100}};
+  const acspSnap={status:{status:'online',mode:'acsp'},server:{name:'GDSP',track:'spa',trackConfig:''},cars:[
+    {connected:true,position:1,name:'<Alice>',laps:5,bestLap:'2:15.000',gap:'leader',worldPosition:{x:50,z:80}},
+    {connected:true,position:2,name:'Bob',laps:5,bestLap:'2:16.000',gap:'+1.0s',worldPosition:{x:99999,z:99999}}
+  ]};
+  const withMap=liveView(acspSnap,'','cm1',mapData,true);
+  assert.match(withMap,/<details class="live-map-details" data-live-map open>/);
+  assert.match(withMap,/1 voiture localisée/);
+  assert.match(withMap,/P1 &lt;Alice&gt;/);
+  assert.doesNotMatch(withMap,/<Alice>/);
+  assert.ok(withMap.indexOf('data-live-map')<withMap.indexOf('class="result-row"'),'la carte apparaît au-dessus du tableau des temps');
+  assert.match(liveView(acspSnap,'','cm1',mapData,false),/<details class="live-map-details" data-live-map>/);
+  assert.equal(liveTrackMapHtml(acspSnap,{...mapData,sourceLayout:'gp'}),'','masquée si la variante ne correspond pas');
 });
 
 test('engagés mobiles : services séparés sans toucher aux données sauvegardées',()=>{

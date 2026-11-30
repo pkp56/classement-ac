@@ -1,0 +1,238 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const bcrypt = require('bcryptjs');
+const { createCleanlinessAdvisoryStore } = require('../tools/lib/cleanliness-advisory');
+
+const root = path.resolve(__dirname, '..');
+
+test('cleanliness-advisory : normalisation, dédoublonnage temporel et agrégation strictement consultative', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-clean-adv-'));
+  const filePath = path.join(dir, 'advisory.json');
+  let clock = 1700000000000;
+  const store = createCleanlinessAdvisoryStore({ filePath, now: () => clock });
+
+  assert.equal(store.record(null).ok, false);
+  assert.equal(store.record({ status: 'fault', aggressor: 'Alice', victim: 'Alice' }).ok, false);
+
+  const r1 = store.record({
+    status: 'fault',
+    aggressor: 'PiloteB\n',
+    victim: 'PiloteA',
+    reasonLabel: 'Choc arrière sans engagement',
+    relSpeedKmh: 31.2,
+    sessionTimeMs: 42000,
+    track: 'spa',
+    serverName: 'GDSP #1'
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.duplicate, false);
+
+  // Même paire à +2 s : dédoublonné
+  clock += 2000;
+  const rDup = store.record({
+    status: 'fault',
+    aggressor: 'PiloteB',
+    victim: 'PiloteA',
+    sessionTimeMs: 43200,
+    track: 'spa',
+    serverName: 'GDSP #1'
+  });
+  assert.equal(rDup.ok, true);
+  assert.equal(rDup.duplicate, true);
+
+  // Incident partagé distinct
+  clock += 20000;
+  const rShared = store.record({
+    status: 'both',
+    aggressor: 'PiloteA',
+    victim: 'PiloteC',
+    sessionTimeMs: 65000,
+    track: 'monza',
+    serverName: 'GDSP #2'
+  });
+  assert.equal(rShared.ok, true);
+  assert.equal(rShared.duplicate, false);
+
+  const all = store.list();
+  assert.equal(all.advisoryOnly, true);
+  assert.equal(all.total, 2);
+  assert.equal(all.drivers[0].driver, 'PiloteB');
+  assert.equal(all.drivers[0].aggressorCount, 1);
+
+  const spaOnly = store.list({ track: 'spa' });
+  assert.equal(spaOnly.total, 1);
+
+  // Persistance sur disque et relecture
+  const reopened = createCleanlinessAdvisoryStore({ filePath, now: () => clock });
+  assert.equal(reopened.list().total, 2);
+  reopened.clear();
+  assert.equal(reopened.list().total, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /api/admin/security-status et /api/admin/full-backup', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-admin-sec-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const excFile = path.join(dir, 'exclusions.json');
+  fs.writeFileSync(excFile, JSON.stringify({ ids: { steam_hidden_1: true } }), 'utf8');
+  const advFile = path.join(dir, 'cleanliness-advisory.json');
+
+  // Petit serveur mock backend pour tester la sauvegarde complète en 1 clic sans PostgreSQL réel
+  const mockBackend = require('node:http').createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/events') {
+      res.end(JSON.stringify({ events: [{ slug: 'open-test', name: 'Open Test', kind: 'open' }] }));
+    } else if (req.url === '/api/events/open-test') {
+      res.end(JSON.stringify({ slug: 'open-test', name: 'Open Test', kind: 'open', data: { sessions: [{ type: 'RACE', results: [] }], penMap: {} } }));
+    } else {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'not found' }));
+    }
+  });
+  mockBackend.listen(0, '127.0.0.1');
+  await once(mockBackend, 'listening');
+  t.after(() => mockBackend.close());
+  const backendPort = mockBackend.address().port;
+
+  const sock = net.createServer();
+  sock.listen(0, '127.0.0.1');
+  await once(sock, 'listening');
+  const port = sock.address().port;
+  await new Promise(r => sock.close(r));
+
+  const passwordHash = await bcrypt.hash('correct-horse-battery-staple', 4);
+  const jwtSecret = 'test-jwt-secret-long-enough-for-hs256-signing-12345';
+  const child = spawn(process.execPath, ['app.js'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      LIVE_TIMING_ENABLED: 'false',
+      EVENTS_SOURCE: 'local',
+      ADMIN_USERNAME: 'commissaire',
+      ADMIN_PASSWORD: passwordHash,
+      JWT_SECRET: jwtSecret,
+      CLEANLINESS_TOKEN: 'clean-secret-123',
+      CLEANLINESS_ADVISORY_FILE: advFile,
+      GLOBAL_EXCLUSIONS_FILE: excFile
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('démarrage trop long')), 15000);
+    child.stdout.on('data', d => {
+      if (String(d).includes('démarré')) { clearTimeout(timer); resolve(); }
+    });
+    child.on('exit', () => { clearTimeout(timer); reject(new Error('serveur arrêté')); });
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Le script Lua servi injecte l'URL /api/cleanliness/push
+  const luaRes = await fetch(`${base}/csp/cleanliness.lua`);
+  assert.equal(luaRes.status, 200);
+  const luaText = await luaRes.text();
+  assert.match(luaText, /__GDSP_CLEANLINESS_NET__/);
+  assert.match(luaText, /\/api\/cleanliness\/push/);
+
+  // 2. Push sans jeton refusé (401), avec jeton accepté
+  assert.equal((await fetch(`${base}/api/cleanliness/push`, { method: 'POST', body: '{}' })).status, 401);
+  const pushOk = await fetch(`${base}/api/cleanliness/push?token=clean-secret-123`, {
+    method: 'POST',
+    body: JSON.stringify({ status: 'fault', aggressor: 'PiloteX', victim: 'PiloteY', reasonLabel: 'Freinage tardif', track: 'spa' })
+  });
+  assert.equal(pushOk.status, 200);
+  assert.deepEqual(await pushOk.json(), { ok: true, duplicate: false, advisoryOnly: true });
+
+  // 3. Accès admin non authentifié refusé sur advisory, security-status et full-backup
+  assert.equal((await fetch(`${base}/api/admin/cleanliness-advisory`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/security-status`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/full-backup`)).status, 401);
+
+  // 4. Connexion admin cookie + en-têtes RateLimit-*
+  const loginRes = await fetch(`${base}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-GDSP-Session': 'cookie' },
+    body: JSON.stringify({ username: 'commissaire', password: 'correct-horse-battery-staple' })
+  });
+  assert.equal(loginRes.status, 200);
+  assert.equal(loginRes.headers.get('ratelimit-limit'), '10');
+  assert.equal(loginRes.headers.get('ratelimit-remaining'), '9');
+  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+  const { csrfToken } = await loginRes.json();
+
+  // 5. Lecture du journal consultatif par le commissaire
+  const advRes = await fetch(`${base}/api/admin/cleanliness-advisory`, { headers: { Cookie: cookie } });
+  assert.equal(advRes.status, 200);
+  const advJson = await advRes.json();
+  assert.equal(advJson.advisoryOnly, true);
+  assert.equal(advJson.total, 1);
+  assert.equal(advJson.items[0].aggressor, 'PiloteX');
+
+  // 6. Lecture du statut sécurité anti brute-force
+  const secRes = await fetch(`${base}/api/admin/security-status`, { headers: { Cookie: cookie } });
+  assert.equal(secRes.status, 200);
+  const secJson = await secRes.json();
+  assert.equal(secJson.maxAttempts, 10);
+  assert.ok(secJson.recentEvents.some(e => e.event === 'login-success' && e.user === 'commissaire'));
+
+  // 7. Suppression du journal consultatif protégée par CSRF
+  const delRes = await fetch(`${base}/api/admin/cleanliness-advisory`, {
+    method: 'DELETE',
+    headers: { Cookie: cookie, 'X-GDSP-CSRF': csrfToken }
+  });
+  assert.equal(delRes.status, 200);
+
+  // 8. Test de /api/admin/full-backup via un serveur en mode backend pointant sur mockBackend
+  const sock2 = net.createServer();
+  sock2.listen(0, '127.0.0.1');
+  await once(sock2, 'listening');
+  const port2 = sock2.address().port;
+  await new Promise(r => sock2.close(r));
+
+  const jwt = require('jsonwebtoken');
+  const bearer = jwt.sign({ sub: 'commissaire', role: 'admin' }, jwtSecret, { algorithm: 'HS256', expiresIn: 3600 });
+  const child2 = spawn(process.execPath, ['app.js'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port2),
+      LIVE_TIMING_ENABLED: 'false',
+      EVENTS_SOURCE: 'backend',
+      BACKEND_URL: `http://127.0.0.1:${backendPort}`,
+      JWT_SECRET: jwtSecret,
+      CLEANLINESS_ADVISORY_FILE: advFile,
+      GLOBAL_EXCLUSIONS_FILE: excFile
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  t.after(() => child2.kill('SIGKILL'));
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('démarrage trop long')), 15000);
+    child2.stdout.on('data', d => {
+      if (String(d).includes('démarré')) { clearTimeout(timer); resolve(); }
+    });
+    child2.on('exit', () => { clearTimeout(timer); reject(new Error('serveur arrêté')); });
+  });
+
+  const backupRes = await fetch(`http://127.0.0.1:${port2}/api/admin/full-backup`, {
+    headers: { Authorization: `Bearer ${bearer}` }
+  });
+  assert.equal(backupRes.status, 200);
+  assert.match(backupRes.headers.get('content-disposition') || '', /gdsp-sauvegarde-complete-/);
+  const backupJson = await backupRes.json();
+  assert.equal(backupJson.format, 'gdsp-full-backup-v1');
+  assert.equal(backupJson.eventsCount, 1);
+  assert.equal(backupJson.events[0].slug, 'open-test');
+  assert.deepEqual(backupJson.globalExclusions, { ids: { steam_hidden_1: true } });
+});

@@ -69,6 +69,8 @@ local CFG_DEFAULTS = {
   victimBonus = 0,             -- 0 par défaut (optionnel, conformément au cahier des charges)
   announceChat = 1,            -- message chat sur verdict agresseur / agressé
   announceShared = 0,          -- annoncer aussi les faits de course partagés (0 = silencieux)
+  pushUrl = '',                -- URL consultative optionnelle (/api/cleanliness/push)
+  pushToken = '',              -- jeton optionnel injecté par le serveur web
   persistFile = 'cleanliness-scores.json',
   debug = 0,
 }
@@ -161,6 +163,14 @@ if type(ac) == 'table' and type(ac.configValues) == 'function' then
   okCfg, readCfg = pcall(ac.configValues, CFG_DEFAULTS)
 end
 local cfg = sanitizeCfg(okCfg and readCfg or CFG_DEFAULTS)
+if type(__GDSP_CLEANLINESS_NET__) == 'table' then
+  if cfg.pushUrl == '' and type(__GDSP_CLEANLINESS_NET__.url) == 'string' then
+    cfg.pushUrl = __GDSP_CLEANLINESS_NET__.url
+  end
+  if cfg.pushToken == '' and type(__GDSP_CLEANLINESS_NET__.token) == 'string' then
+    cfg.pushToken = __GDSP_CLEANLINESS_NET__.token
+  end
+end
 
 -------------------------------------------------------------------------------
 -- État du classement propreté et historique court par voiture.
@@ -361,6 +371,61 @@ local function shouldBroadcastForPair(idxA, idxB)
   return myIdx == math.min(idxA, idxB)
 end
 
+local function safeSessionMeta()
+  local serverName, trackId, trackConfig = '', '', ''
+  if type(ac) == 'table' then
+    if type(ac.getServerName) == 'function' then
+      local ok, v = pcall(ac.getServerName)
+      if ok and type(v) == 'string' then serverName = v end
+    end
+    if type(ac.getTrackID) == 'function' then
+      local ok, v = pcall(ac.getTrackID)
+      if ok and type(v) == 'string' then trackId = v end
+    end
+    if type(ac.getTrackLayout) == 'function' then
+      local ok, v = pcall(ac.getTrackLayout)
+      if ok and type(v) == 'string' then trackConfig = v end
+    end
+  end
+  return serverName, trackId, trackConfig
+end
+
+local function postAdvisoryVerdict(verdict, scoreVal)
+  local baseUrl = tostring(cfg.pushUrl or '')
+  if baseUrl == '' then return end
+  local okWeb, postFn = pcall(function() return type(web) == 'table' and web.post or nil end)
+  if not okWeb or type(postFn) ~= 'function' then return end
+  local serverName, trackId, trackConfig = safeSessionMeta()
+  local agName = verdict.status == 'fault' and verdict.aggressor.name or verdict.carA.name
+  local viName = verdict.status == 'fault' and verdict.victim.name or verdict.carB.name
+  local carA = verdict.status == 'fault' and verdict.aggressor.model or verdict.carA.model
+  local carB = verdict.status == 'fault' and verdict.victim.model or verdict.carB.model
+  local body = string.format(
+    '{"status":"%s","aggressor":"%s","victim":"%s","car":"%s","carB":"%s","reason":"%s","reasonLabel":"%s","relSpeedKmh":%.1f,"depth":%.4f,"score":%d,"sessionTimeMs":%d,"serverName":"%s","track":"%s","trackConfig":"%s","advisoryOnly":true}',
+    jsonEscape(verdict.status),
+    jsonEscape(agName),
+    jsonEscape(viName),
+    jsonEscape(carA),
+    jsonEscape(carB),
+    jsonEscape(verdict.reason or ''),
+    jsonEscape(verdict.reasonLabel or ''),
+    tonumber(verdict.relSpeedKmh) or 0,
+    tonumber(verdict.depth) or 0,
+    tonumber(scoreVal) or 0,
+    math.floor(tonumber(verdict.sessionTimeMs) or 0),
+    jsonEscape(serverName),
+    jsonEscape(trackId),
+    jsonEscape(trackConfig)
+  )
+  local url = baseUrl
+  local tok = tostring(cfg.pushToken or '')
+  if tok ~= '' then
+    local sep = url:find('?', 1, true) and '&' or '?'
+    url = url .. sep .. 'token=' .. tok
+  end
+  pcall(postFn, url, body, function() end)
+end
+
 local function emitVerdict(verdict)
   state.verdicts[#state.verdicts + 1] = verdict
   if verdict.status == 'fault' then
@@ -382,6 +447,7 @@ local function emitVerdict(verdict)
     persistScores()
 
     if shouldBroadcastForPair(ag.index, vi.index) then
+      postAdvisoryVerdict(verdict, eA.points)
       if sendCleanEvt and accessCleanEvt then
         pcall(function()
           local p = accessCleanEvt()
@@ -409,8 +475,9 @@ local function emitVerdict(verdict)
       state.scores[side.name] = e
     end
     persistScores()
-    if cfg.announceShared == 1 and shouldBroadcastForPair(verdict.carA.index, verdict.carB.index) then
-      if type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
+    if shouldBroadcastForPair(verdict.carA.index, verdict.carB.index) then
+      postAdvisoryVerdict(verdict, 0)
+      if cfg.announceShared == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
         pcall(ac.sendChatMessage, string.format(
           '[Propreté] Incident partagé : %s / %s (aucun point)',
           verdict.carA.name, verdict.carB.name
