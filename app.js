@@ -1624,7 +1624,7 @@ app.get('/index.html',(req,res)=>res.redirect(301,'/'+(req.originalUrl.includes(
 app.get('/', async (_req,res)=>{
   try {
     const result=await publicJson('/api/events');
-    const events=Array.isArray(result.events)?result.events:[];
+    const events=filterPublicCatalogEvents(result.events);
     sendPublicPage(res,{title:'GDSP — Open et championnat Assetto Corsa historique & vintage',description:'GDSP : open et championnat Assetto Corsa, simracing historique et vintage. Retrouvez les calendriers, résultats et classements.',content:seo.homeContent(events),canonical:PUBLIC_SITE_URL?PUBLIC_SITE_URL+'/':null});
   }catch(error){publicFailure(res,error)}
 });
@@ -1636,21 +1636,38 @@ app.get(['/evenements/:slug','/evenements/:slug/circuit','/evenements/:slug/voit
   }catch(error){publicFailure(res,error)}
 });
 app.get('/robots.txt',(_req,res)=>res.type('text').send('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n'+(PUBLIC_SITE_URL?'Sitemap: '+PUBLIC_SITE_URL+'/sitemap.xml\n':'')));
+const LEGACY_DUPLICATE_LOLA_SLUG='lola-t290-2026';
+const ACTIVE_LOLA_CHAMP_SLUG='lola-t290-gdsp-championnat-2026';
+function filterPublicCatalogEvents(rawList){
+  const list=Array.isArray(rawList)?rawList:[];
+  const isDeleted=ev=>!ev||typeof ev.slug!=='string'||!ev.slug||Boolean(
+    ev._deleted||ev.name==='[DELETED]'||ev.points_config?._deleted||ev.pointsConfig?._deleted||ev.data?._deleted
+  );
+  const hasActiveLola=list.some(ev=>ev&&ev.slug===ACTIVE_LOLA_CHAMP_SLUG&&!isDeleted(ev));
+  return list.filter(ev=>!isDeleted(ev)&&!(hasActiveLola&&ev.slug===LEGACY_DUPLICATE_LOLA_SLUG));
+}
 let lastSitemapEventPaths=[];
-app.get('/sitemap.xml',async(_req,res)=>{
+function renderSitemapXml(paths){
+  const body='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    +paths.map(p=>'  <url><loc>'+seo.escapeHtml(PUBLIC_SITE_URL+p)+'</loc></url>').join('\n')
+    +'\n</urlset>\n';
+  return body;
+}
+app.get(['/sitemap.xml','/sitemap-gdsp.xml'],async(_req,res)=>{
   if(!PUBLIC_SITE_URL)return res.status(503).type('text').send('PUBLIC_SITE_URL must be configured.');
   try {
     const result=await publicJson('/api/events');
     if(!Array.isArray(result.events))throw new Error('Invalid event catalog');
-    lastSitemapEventPaths=[...new Set(result.events.filter(ev=>ev&&typeof ev.slug==='string'&&ev.slug).map(ev=>seo.eventPath(ev.slug)))];
+    const visible=filterPublicCatalogEvents(result.events);
+    lastSitemapEventPaths=[...new Set(visible.map(ev=>seo.eventPath(ev.slug)))];
   }catch(error){
     // A sleeping/unavailable backend must not prevent Google from reading the sitemap.
     // Retain the last successful list, or the home URL alone on a fresh server.
     console.warn('Sitemap: using fallback URL list because the event catalog is unavailable.');
   }
   const paths=['/',...lastSitemapEventPaths];
-  res.set('Cache-Control','no-cache');
-  res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(p=>'<url><loc>'+seo.escapeHtml(PUBLIC_SITE_URL+p)+'</loc></url>').join('')+'</urlset>');
+  res.set('Cache-Control','public, max-age=300');
+  res.type('application/xml; charset=utf-8').send(renderSitemapXml(paths));
 });
 app.get(['/healthz','/health'], (_req, res) => {
   res.set('Cache-Control','no-store');

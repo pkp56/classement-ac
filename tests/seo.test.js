@@ -20,7 +20,12 @@ for(const configuredOrigin of ['https://gdsp.example',''])test('HTTP SEO : route
   const backend=http.createServer((req,res)=>{
     res.setHeader('content-type','application/json');
     if(req.url==='/api/events'&&catalogOffline){res.statusCode=503;return res.end('{}')}
-    if(req.url==='/api/events')return res.end(JSON.stringify({events:[event]}));
+    if(req.url==='/api/events')return res.end(JSON.stringify({events:[
+      event,
+      {slug:'lola-t290-2026',name:'Ancienne Lola doublon',kind:'championship'},
+      {slug:'lola-t290-gdsp-championnat-2026',name:'Lola Championnat',kind:'championship'},
+      {slug:'event-supprime',name:'[DELETED]',kind:'archive'}
+    ]}));
     if(req.url==='/api/events/test-cup')return res.end(JSON.stringify(event));
     res.statusCode=req.url.includes('missing')?404:500;res.end('{}');
   });
@@ -51,7 +56,13 @@ for(const configuredOrigin of ['https://gdsp.example',''])test('HTTP SEO : route
   res=await get('/evenements/missing');assert.equal(res.status,404);
   res=await get('/evenements/broken');assert.equal(res.status,503);assert.equal(res.headers.get('retry-after'),'60');
   res=await get('/robots.txt');assert.ok((await res.text()).includes('Sitemap: '+origin+'/sitemap.xml'));
-  res=await get('/sitemap.xml');assert.ok((await res.text()).includes('<loc>'+origin+'/evenements/test-cup</loc>'));
+  res=await get('/sitemap.xml');
+  const smText=await res.text();
+  assert.ok(smText.includes('<loc>'+origin+'/evenements/test-cup</loc>'));
+  assert.ok(smText.includes('<loc>'+origin+'/evenements/lola-t290-gdsp-championnat-2026</loc>'));
+  assert.doesNotMatch(smText,/lola-t290-2026|event-supprime/);
+  res=await get('/sitemap-gdsp.xml');assert.equal(res.status,200);assert.match(res.headers.get('content-type'),/application\/xml/);
+  assert.equal(await res.text(),smText);
   res=await get('/site.js?v=93');assert.equal(res.headers.get('cache-control'),'no-cache');
   res=await get('/seo.js');assert.equal(res.status,404);
   res=await fetch(`http://127.0.0.1:${port}/index.html?source=test`,{redirect:'manual'});
