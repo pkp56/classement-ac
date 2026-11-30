@@ -907,11 +907,10 @@ function globalRankingSync(){
     const c=LVL_COLORS[d.level]||LVL_COLORS[4];
     detailRows.push(`<tr style="cursor:pointer;background:${c.bg};border-left:4px solid ${c.bar}" onclick="globalDriverId=this.dataset.pid;go('gpilote')" data-pid="${esc(d.id)}"><td class="pos">${i+1}</td><td>${levelBadge(d.level,40)}</td><td><b>${esc(d.name)}</b></td><td>${d.count}<br><small>${d.retainedCount}/${d.windowCount} retenues</small></td><td><b>${d.score.toFixed(0)}</b><br><small>${d.provisional?'Provisoire / partiel':'Confirmé'}</small> ${trendArrow(d)}</td><td>${bars}</td></tr>`);
   });
-  const detailHtml=detailRows.join('');
   return `${exclusionsStatus()}${head('global','Classement GLOBAL Discord','Niveau GDSP de 1 à 4, calculé en temps réel sur la base de tous les résultats de championnats et opens.')}
     <p class="note" style="margin-bottom:16px"><b>10 dernières courses disputées · 9 meilleures dès 10 participations.</b> Rythme, vitesse et résultats sur les courses retenues ; propreté sur toute la fenêtre (examen Commission prioritaire, sinon détection automatique : cuts +2, choc arrière = pertes ÷ 2, côte à côte non compté), joker compris. Pondéré selon le type d’événement (Championnat / Endurance ×1, Cup ×0.75, Open ×0.5 ; Fiesta / Trackday ×0 exclus), sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses pour apparaître. Avant 10 : provisoire. Données partielles si des décisions restent à qualifier ou des courses non examinées. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop & Go non évalués sans journaux.</b></p>
     <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px">${tierCards}</div>
-    <div class="panel global-rank-wrap"><h2>Détail des pilotes classés</h2><p class="note">Trié par score global. Les 4 mini-barres représentent Rythme / Propreté / Vitesse / Résultats (0-100) — survolez une mini-barre ou l'icône ? pour le détail. Les séparateurs bleu foncé marquent les changements de niveau.</p>${table(['#','','Pilote','Courses','Score / 100',`4 critères (0-100) ${gdspTip(PROFILE_TIPS.quatreCriteres,'gdsp-tip-right')}`],detailRows)}</div>${trueSkillSectionHtml()}`;
+    <div class="panel global-rank-wrap"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Détail des pilotes classés</h2><button type="button" class="btn secondary small" onclick="downloadGlobalDiscordCard()">📸 Fiche Global (Discord PNG)</button></div><p class="note">Trié par score global. Les 4 mini-barres représentent Rythme / Propreté / Vitesse / Résultats (0-100) — survolez une mini-barre ou l'icône ? pour le détail. Les séparateurs bleu foncé marquent les changements de niveau.</p>${table(['#','','Pilote','Courses','Score / 100',`4 critères (0-100) ${gdspTip(PROFILE_TIPS.quatreCriteres,'gdsp-tip-right')}`],detailRows)}</div>${trueSkillSectionHtml()}`;
 }
 
 // ---------- Méthodes de calcul de performance (Régularité iRacing, Vitesse Q+R, Propreté Option 3, Résultats v45) ----------
@@ -1572,7 +1571,8 @@ function ranking(){
   if(backendMulti&&!eventContext)return hub();
   let ds=calculate(),r=rounds(),value=ranktab==='joker'?'joker':'total';
   let tabshtml=tabs([['pilotes','Pilotes'],['joker',jokerTabLabel()],['equipes','Équipes'],['merite','Trophée du mérite']],ranktab,'showrank');
-  if(ranktab==='merite')return `${head('classements','La course aux points','Pilotes, équipes et Trophée du mérite.')}${tabshtml}<div class="panel"><h2>Trophée du mérite</h2><p class="note">Course terminée, meilleur tour en course, meilleur temps en course qu'en qualification, progression depuis la grille, résultat meilleur que son classement général à partir de la manche 2, et absence de pénalité post-course. Les manches d'une heure rapportent le double.</p>${meritRows()}</div>`;
+  const shareRankBtn=`<button type="button" class="btn secondary small" onclick="downloadRankingDiscordCard()">📸 Fiche Classement (Discord PNG)</button>`;
+  if(ranktab==='merite')return `${head('classements','La course aux points','Pilotes, équipes et Trophée du mérite.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Trophée du mérite</h2>${shareRankBtn}</div><p class="note">Course terminée, meilleur tour en course, meilleur temps en course qu'en qualification, progression depuis la grille, résultat meilleur que son classement général à partir de la manche 2, et absence de pénalité post-course. Les manches d'une heure rapportent le double.</p>${meritRows()}</div>`;
   let rows;
   if(ranktab==='equipes'){
     let teams=new Map;
@@ -1586,7 +1586,7 @@ function ranking(){
     const hasAdj=ds.some(d=>d.pointsAdj);
     rows=table(['Pos.','N°','Pilote',carHead,...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),ranktab==='joker'?'Total Joker':'Total'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d[value]}</b></td></tr>`));
   }
-  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2><p class="note">${ranktab==='equipes'?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p>${rows}</div>`;
+  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p>${rows}</div>`;
 }
 
 // ---------- Espace Événement unifié (Accueil événement + Classements + Résultats + Pilotes) ----------
@@ -2959,8 +2959,147 @@ function manche(){
   const headers=s.type==='QUALIFY'
     ?['Pos.','Pilote','Équipe','Tours','Meilleur tour','Pénal.','Pts']
     :['Pos.','Pilote','Équipe','Grille','Tours','Meilleur tour','Pénal.','Écart / tête','Écart / préc.','Pts'];
-  const shareBtn=rows.length?`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2><button type="button" class="btn secondary small" onclick="downloadSessionPodiumCard()">📸 Carte Podium / Top 10 (Discord)</button></div>`:`<h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2>`;
+  const shareBtn=rows.length?`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2><button type="button" class="btn secondary small" onclick="downloadSessionPodiumCard()">📸 Fiche Résultat complet (Discord PNG)</button></div>`:`<h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2>`;
   return `${head('résultats','Les manches','Toutes les sessions importées, regroupées par date.')}<div class="controls"><select onchange="round=+this.value;sessionIndex=0;eventtab='resultats';render()">${rs.map((x,i)=>`<option value="${i}" ${i===round?'selected':''}>Manche ${i+1} · ${esc(x.track)}</option>`).join('')}</select><select onchange="sessionIndex=+this.value;eventtab='resultats';render()">${r.sessions.map((x,i)=>`<option value="${i}" ${i===sessionIndex?'selected':''}>${x.type==='QUALIFY'?'Qualification':'Course '+r.sessions.slice(0,i+1).filter(y=>y.type==='RACE').length}${r.tracks&&r.tracks.length>1?' · '+esc(track(x.track)):''}</option>`).join('')}</select><span class="tag">${date(r.date)}</span></div>${tabs([['resultats','Résultats'],...(s.type==='RACE'?[['analyse','Analyse après-course'],['collisions','Collisions entre pilotes']]:[])],eventtab,'showevent')}<div class="panel">${s.type==='RACE'&&eventtab==='analyse'?renderRaceAnalysis(s):eventtab==='collisions'?`<h2>Incidents enregistrés</h2><p class="note">Événements bruts entre voitures en course, sans attribution de responsabilité.</p>${table(['#','Pilote','Autre pilote','Vitesse','Temps de course'],eventrows)}`:`${shareBtn}<p class="note">Classement officiel : meilleur tour pour les qualifications, ordre d'arrivée (avec pénalités Commission) pour les courses.</p>${table(headers,resultrows)}`}</div>`;
+}
+
+let __gdspLogoImgPromise=null;
+function loadGdspLogoImage(){
+  if(__gdspLogoImgPromise)return __gdspLogoImgPromise;
+  if(typeof Image==='undefined')return Promise.resolve(null);
+  __gdspLogoImgPromise=new Promise(resolve=>{
+    try{
+      const img=new Image();
+      img.crossOrigin='anonymous';
+      img.onload=()=>resolve(img);
+      img.onerror=()=>{__gdspLogoImgPromise=null;resolve(null);};
+      img.src='/assets/logo.png';
+    }catch(_){resolve(null);}
+  });
+  return __gdspLogoImgPromise;
+}
+
+async function renderDiscordCardPng(card){
+  if(!card||!Array.isArray(card.rows)||!card.rows.length){alert('Aucun résultat disponible pour générer la carte.');return;}
+  const logoImg=await loadGdspLogoImage();
+  const canvas=document.createElement('canvas');
+  const W=1280;
+  const rowCount=card.rows.length;
+  const rowH=rowCount>28?30:(rowCount>18?34:40);
+  const tablePadV=16;
+  const tableH=Math.max(438,rowCount*rowH+tablePadV);
+  const H=Math.max(675,192+tableH+45);
+  canvas.width=W;canvas.height=H;
+  const ctx=canvas.getContext&&canvas.getContext('2d');
+  if(!ctx){alert('Canvas 2D indisponible sur ce navigateur.');return;}
+  const trunc=(str,max)=>{const s=String(str||'');return s.length>max?s.slice(0,max-1)+'…':s;};
+
+  // Fond papier GDSP + bandeau encre supérieur
+  ctx.fillStyle='#f4ecd8';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#102a32';ctx.fillRect(0,0,W,132);
+  ctx.fillStyle='#9c3021';ctx.fillRect(0,132,W,6);
+  ctx.fillStyle='#cd9a42';ctx.fillRect(0,138,W,3);
+
+  // Vrai logo blason GDSP à gauche (/assets/logo.png) avec repli vectoriel fidèle si indisponible
+  if(logoImg&&(logoImg.naturalWidth||logoImg.width)){
+    const lh=102;
+    const lw=Math.round(lh*((logoImg.naturalWidth||138)/(logoImg.naturalHeight||161)));
+    ctx.drawImage(logoImg,38,15,lw,lh);
+  }else{
+    ctx.fillStyle='#f4ecd8';ctx.fillRect(38,16,88,100);
+    ctx.strokeStyle='#102a32';ctx.lineWidth=3;ctx.strokeRect(41,19,82,94);
+    ctx.fillStyle='#102a32';ctx.fillRect(44,22,76,32);
+    ctx.font='bold 22px Georgia, serif';ctx.fillStyle='#f4ecd8';ctx.fillText('GDSP',51,46);
+    const cols=['#c92a22','#dd8b28','#efe4cb','#166968'];
+    cols.forEach((col,i)=>{ctx.fillStyle=col;ctx.fillRect(44+i*19,56,19,54);});
+  }
+  const titleX=146;
+  ctx.font='bold 12px Arial, sans-serif';ctx.fillStyle='#d59c43';
+  ctx.fillText(trunc(card.eyebrow||'',58),titleX,44);
+  ctx.font='bold 31px Impact, Arial Narrow, sans-serif';ctx.fillStyle='#ffffff';
+  ctx.fillText(trunc(String(card.title||'Gentleman Drivers Project').toUpperCase(),52),titleX,82);
+  ctx.font='14px Arial, sans-serif';ctx.fillStyle='#dcd2bc';
+  ctx.fillText(trunc(card.subtitle||'',78),titleX,109);
+
+  // Colonne gauche : Podium (P1, P2, P3) + encadré récapitulatif
+  const podColors=['#cd9a42','#8b9396','#a5673f'];
+  const podLabels=['1ER','2E','3E'];
+  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+  ctx.fillText(card.podiumHeading||'PODIUM OFFICIEL',40,176);
+  for(let i=0;i<3;i++){
+    const row=card.rows[i];
+    const y=192+i*112;
+    ctx.fillStyle='#fbf7ec';ctx.fillRect(40,y,470,98);
+    ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(40,y,470,98);
+    ctx.fillStyle=podColors[i];ctx.fillRect(40,y,10,98);
+    ctx.font='bold 28px Impact, Arial Narrow, sans-serif';ctx.fillStyle=podColors[i];
+    ctx.fillText(podLabels[i],62,y+44);
+    if(row){
+      ctx.font='bold 21px Arial, sans-serif';ctx.fillStyle='#102a32';
+      ctx.fillText(trunc(row.name,23),126,y+38);
+      ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
+      ctx.fillText(trunc(row.sub||'',32),126,y+62);
+      ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+      const podStat=[row.meta,row.right].filter(Boolean).join('  ·  ');
+      ctx.fillText(trunc(podStat,36),126,y+84);
+    }else{
+      ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
+      ctx.fillText('—',126,y+52);
+    }
+  }
+
+  // Encadré récapitulatif sous le podium (Meilleur tour / Infos classement / Infos Global)
+  ctx.fillStyle='#102a32';ctx.fillRect(40,536,470,94);
+  ctx.fillStyle='#cd9a42';ctx.fillRect(40,536,6,94);
+  ctx.font='bold 12px Arial, sans-serif';ctx.fillStyle='#e8b35c';
+  ctx.fillText(trunc(card.footerBoxTitle||'RÉCAPITULATIF',44),60,564);
+  ctx.font='bold 20px Arial, sans-serif';ctx.fillStyle='#ffffff';
+  ctx.fillText(trunc(card.footerBoxValue||'—',34),60,596);
+  ctx.font='12px Arial, sans-serif';ctx.fillStyle='#cbbfa8';
+  ctx.fillText(trunc(card.footerBoxSub||'gdsp.duckdns.org · Gentleman Drivers Project',54),60,618);
+
+  // Colonne droite : Résultat complet (100 % des pilotes / équipes classés)
+  const rightX=540,rightW=700;
+  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
+  ctx.fillText(trunc(`${card.tableHeading||'RÉSULTAT COMPLET'} (${rowCount})`,54),rightX,176);
+  ctx.fillStyle='#fbf7ec';ctx.fillRect(rightX,192,rightW,tableH);
+  ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(rightX,192,rightW,tableH);
+
+  const fontPos=rowH<=30?'bold 13px Impact, Arial Narrow, sans-serif':'bold 15px Impact, Arial Narrow, sans-serif';
+  const fontName=rowH<=30?'bold 13px Arial, sans-serif':'bold 14px Arial, sans-serif';
+  const fontMeta=rowH<=30?'12px Arial, sans-serif':'13px Arial, sans-serif';
+  const fontRight=rowH<=30?'bold 12px Arial, sans-serif':'bold 13px Arial, sans-serif';
+
+  card.rows.forEach((row,idx)=>{
+    const ry=192+Math.round(tablePadV/2)+idx*rowH;
+    if(idx%2===1){ctx.fillStyle='#f3ead6';ctx.fillRect(rightX+2,ry,rightW-4,rowH-1);}
+    if(row.accent){ctx.fillStyle=row.accent;ctx.fillRect(rightX+2,ry,4,rowH-1);}
+    const textY=ry+Math.round(rowH*0.66);
+    ctx.font=fontPos;ctx.fillStyle=idx<3?'#9c3021':'#102a32';
+    ctx.fillText(String(row.pos).padStart(2,'0'),rightX+16,textY);
+    ctx.font=fontName;ctx.fillStyle='#102a32';
+    ctx.fillText(trunc(row.name,26),rightX+54,textY);
+    if(row.sub){
+      ctx.font=fontMeta;ctx.fillStyle='#6d726c';
+      ctx.fillText(trunc(row.sub,18),rightX+290,textY);
+    }
+    ctx.font=fontMeta;ctx.fillStyle='#4a5450';
+    ctx.fillText(trunc(row.meta||'',20),rightX+445,textY);
+    ctx.font=fontRight;ctx.fillStyle=row.rightMuted?'#7a827e':'#3b6341';
+    ctx.textAlign='right';
+    ctx.fillText(trunc(row.right||'—',16),rightX+rightW-18,textY);
+    ctx.textAlign='left';
+  });
+
+  const trigger=href=>{const a=document.createElement('a');a.href=href;a.download=card.filename||'gdsp-card.png';a.click();};
+  if(canvas.toBlob){
+    canvas.toBlob(blob=>{
+      if(!blob){trigger(canvas.toDataURL('image/png'));return;}
+      const url=URL.createObjectURL(blob);trigger(url);setTimeout(()=>URL.revokeObjectURL(url),2000);
+    },'image/png');
+  }else{
+    trigger(canvas.toDataURL('image/png'));
+  }
 }
 
 function buildSessionPodiumCardData(){
@@ -2992,116 +3131,180 @@ function buildSessionPodiumCardData(){
     const d=(x._t-winner._t)/1000;
     return d>0?`+${d.toFixed(3)} s`:'—';
   }
-  const top=rows.slice(0,10).map((x,i)=>({
-    pos:i+1,
-    name:String(x.name||'Pilote'),
-    team:String(x.team||'Indépendant'),
-    gap:rowGap(x,i),
-    best:fmt(isQual?(x._adjustedBest??x.best):x.best),
-    pts:ptsMap.get(x.id)||0
-  }));
+  const allRows=rows.map((x,i)=>{
+    const pts=ptsMap.get(x.id)||0;
+    const gap=rowGap(x,i);
+    return {
+      pos:i+1,
+      name:String(x.name||'Pilote'),
+      team:String(x.team||'Indépendant'),
+      sub:String(x.team||'Indépendant'),
+      gap,
+      meta:gap,
+      best:fmt(isQual?(x._adjustedBest??x.best):x.best),
+      pts,
+      right:pts>0?`${pts} pts`:'—',
+      rightMuted:!(pts>0)
+    };
+  });
   const eventTitle=String(eventContext?.name||'Gentleman Drivers Project');
   const trackLabel=String(track(s.track)||r.track||'Circuit');
   const roundLabel=`MANCHE ${r.number||round+1} · ${sessionLabel}`;
   const dateStr=date(r.date);
   const fileSafe=(currentSlug||'gdsp')+'-m'+(r.number||round+1)+'-'+(isQual?'qualif':'c'+raceNumber)+'.png';
-  return {eventTitle,trackLabel,roundLabel,dateStr,isQual,top,bestLap:bestLapRow?{name:bestLapRow.name,time:fmt(bestLapRow.ms)}:null,filename:fileSafe.replace(/[^a-z0-9._-]+/gi,'-').toLowerCase()};
+  const bestLap=bestLapRow?{name:bestLapRow.name,time:fmt(bestLapRow.ms)}:null;
+  return {
+    eventTitle,trackLabel,roundLabel,dateStr,isQual,
+    top:allRows,
+    rows:allRows,
+    bestLap,
+    eyebrow:roundLabel,
+    title:eventTitle,
+    subtitle:`${trackLabel}  ·  ${dateStr}`,
+    podiumHeading:'PODIUM OFFICIEL',
+    tableHeading:'RÉSULTAT COMPLET',
+    footerBoxTitle:'MEILLEUR TOUR EN PISTE',
+    footerBoxValue:bestLap?`${bestLap.name}  —  ${bestLap.time}`:'Indisponible',
+    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    filename:fileSafe.replace(/[^a-z0-9._-]+/gi,'-').toLowerCase()
+  };
 }
 
 function downloadSessionPodiumCard(){
   const card=buildSessionPodiumCardData();
   if(!card){alert('Aucun résultat disponible pour générer la carte.');return;}
-  const canvas=document.createElement('canvas');
-  const W=1200,H=675;
-  canvas.width=W;canvas.height=H;
-  const ctx=canvas.getContext&&canvas.getContext('2d');
-  if(!ctx){alert('Canvas 2D indisponible sur ce navigateur.');return;}
-  const trunc=(str,max)=>{const s=String(str||'');return s.length>max?s.slice(0,max-1)+'…':s;};
+  return renderDiscordCardPng(card);
+}
 
-  // Fond papier GDSP + bandeau encre supérieur
-  ctx.fillStyle='#f4ecd8';ctx.fillRect(0,0,W,H);
-  ctx.fillStyle='#102a32';ctx.fillRect(0,0,W,132);
-  ctx.fillStyle='#9c3021';ctx.fillRect(0,132,W,6);
-  ctx.fillStyle='#cd9a42';ctx.fillRect(0,138,W,3);
-
-  // Badge GDSP à gauche
-  ctx.strokeStyle='#e4d9c1';ctx.lineWidth=2.5;
-  ctx.strokeRect(38,28,108,52);
-  ctx.font='bold 30px Georgia, serif';ctx.fillStyle='#f4ecd8';
-  ctx.fillText('GDS',50,64);
-  ctx.fillStyle='#d59c43';ctx.fillText('P',116,64);
-  ctx.font='bold 11px Arial, sans-serif';ctx.fillStyle='#d59c43';
-  ctx.fillText(trunc(card.roundLabel,46),168,46);
-  ctx.font='bold 30px Impact, Arial Narrow, sans-serif';ctx.fillStyle='#ffffff';
-  ctx.fillText(trunc(card.eventTitle.toUpperCase(),46),168,82);
-  ctx.font='14px Arial, sans-serif';ctx.fillStyle='#dcd2bc';
-  ctx.fillText(trunc(`${card.trackLabel}  ·  ${card.dateStr}`,68),168,108);
-
-  // Colonne gauche : Podium (P1, P2, P3) + Meilleur tour
-  const podColors=['#cd9a42','#8b9396','#a5673f'];
-  const podLabels=['1ER','2E','3E'];
-  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
-  ctx.fillText('PODIUM OFFICIEL',40,176);
-  for(let i=0;i<3;i++){
-    const row=card.top[i];
-    const y=192+i*112;
-    ctx.fillStyle='#fbf7ec';ctx.fillRect(40,y,510,98);
-    ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(40,y,510,98);
-    ctx.fillStyle=podColors[i];ctx.fillRect(40,y,10,98);
-    ctx.font='bold 28px Impact, Arial Narrow, sans-serif';ctx.fillStyle=podColors[i];
-    ctx.fillText(podLabels[i],64,y+44);
-    if(row){
-      ctx.font='bold 22px Arial, sans-serif';ctx.fillStyle='#102a32';
-      ctx.fillText(trunc(row.name,24),130,y+38);
-      ctx.font='14px Arial, sans-serif';ctx.fillStyle='#5c6863';
-      ctx.fillText(trunc(row.team,30),130,y+62);
-      ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
-      ctx.fillText(`${row.gap}${row.pts>0?`  ·  +${row.pts} pts`:''}`,130,y+84);
-    }else{
-      ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
-      ctx.fillText('—',130,y+52);
-    }
-  }
-
-  // Encadré Meilleur tour sous le podium
-  ctx.fillStyle='#102a32';ctx.fillRect(40,536,510,94);
-  ctx.fillStyle='#cd9a42';ctx.fillRect(40,536,6,94);
-  ctx.font='bold 12px Arial, sans-serif';ctx.fillStyle='#e8b35c';
-  ctx.fillText('MEILLEUR TOUR EN PISTE',60,564);
-  ctx.font='bold 22px Arial, sans-serif';ctx.fillStyle='#ffffff';
-  ctx.fillText(card.bestLap?trunc(`${card.bestLap.name}  —  ${card.bestLap.time}`,34):'Indisponible',60,598);
-  ctx.font='12px Arial, sans-serif';ctx.fillStyle='#cbbfa8';
-  ctx.fillText('gdsp.duckdns.org · Gentleman Drivers Project',60,618);
-
-  // Colonne droite : Top 10
-  ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
-  ctx.fillText('CLASSEMENT TOP 10',585,176);
-  ctx.fillStyle='#fbf7ec';ctx.fillRect(585,192,575,438);
-  ctx.strokeStyle='#ded3bd';ctx.lineWidth=1.5;ctx.strokeRect(585,192,575,438);
-  card.top.forEach((row,idx)=>{
-    const ry=198+idx*42.5;
-    if(idx%2===1){ctx.fillStyle='#f3ead6';ctx.fillRect(587,ry,571,41);}
-    ctx.font='bold 16px Impact, Arial Narrow, sans-serif';ctx.fillStyle=idx<3?'#9c3021':'#102a32';
-    ctx.fillText(String(row.pos).padStart(2,'0'),604,ry+27);
-    ctx.font='bold 15px Arial, sans-serif';ctx.fillStyle='#102a32';
-    ctx.fillText(trunc(row.name,22),644,ry+26);
-    ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
-    ctx.fillText(row.gap,915,ry+26);
-    ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle=row.pts>0?'#3b6341':'#7a827e';
-    ctx.textAlign='right';
-    ctx.fillText(row.pts>0?`${row.pts} pts`:'—',1142,ry+26);
-    ctx.textAlign='left';
-  });
-
-  const trigger=href=>{const a=document.createElement('a');a.href=href;a.download=card.filename;a.click();};
-  if(canvas.toBlob){
-    canvas.toBlob(blob=>{
-      if(!blob){trigger(canvas.toDataURL('image/png'));return;}
-      const url=URL.createObjectURL(blob);trigger(url);setTimeout(()=>URL.revokeObjectURL(url),2000);
-    },'image/png');
+function buildRankingDiscordCardData(){
+  const ds=calculate(),rs=rounds();
+  if(!ds.length)return null;
+  const eventTitle=String(eventContext?.name||'Gentleman Drivers Project');
+  const tabKey=ranktab||'pilotes';
+  const roundCountLabel=`${rs.length} manche${rs.length>1?'s':''} disputée${rs.length>1?'s':''}`;
+  let rows=[],eyebrow='CLASSEMENT OFFICIEL',tableHeading='CLASSEMENT COMPLET',footerTitle='SITUATION DU CHAMPIONNAT',footerVal=roundCountLabel;
+  if(tabKey==='equipes'){
+    const teams=new Map();
+    ds.forEach(d=>{
+      const t=(d.team||'').trim();if(!t||/indépendant/i.test(t))return;
+      const key=t.toLocaleLowerCase('fr');
+      if(!teams.has(key))teams.set(key,{name:t,rounds:Array(rs.length).fill(0),pointsAdj:0,count:0});
+      const team=teams.get(key);team.count++;team.pointsAdj+=(d.pointsAdj||0);
+      for(let j=0;j<rs.length;j++)team.rounds[j]+=d.rounds[j];
+    });
+    const arr=[...teams.values()].map(t=>({...t,total:t.rounds.reduce((a,b)=>a+b,0)+t.pointsAdj,joker:jokerTotal(t.rounds)+t.pointsAdj})).sort((a,b)=>b.joker-a.joker||a.name.localeCompare(b.name));
+    if(!arr.length)return null;
+    const leaderPts=arr[0].joker;
+    rows=arr.map((t,i)=>({
+      pos:i+1,
+      name:t.name,
+      sub:`${t.count} pilote${t.count>1?'s':''}`,
+      meta:i===0?'Leader':(leaderPts-t.joker>0?`-${leaderPts-t.joker} pts`:'À égalité'),
+      pts:t.joker,
+      right:`${t.joker} pts`,
+      rightMuted:!(t.joker>0)
+    }));
+    eyebrow='CLASSEMENT ÉQUIPES';
+    tableHeading='CLASSEMENT ÉQUIPES COMPLET';
+    footerVal=`${arr.length} équipe${arr.length>1?'s':''} · ${roundCountLabel}`;
+  }else if(tabKey==='merite'){
+    const arr=ds.slice().sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));
+    const leaderPts=arr[0]?.meritTotal||0;
+    rows=arr.map((d,i)=>({
+      pos:i+1,
+      name:d.name,
+      sub:String(d.team||'Indépendant'),
+      meta:i===0?'Leader mérite':(leaderPts-d.meritTotal>0?`-${leaderPts-d.meritTotal} pt${leaderPts-d.meritTotal>1?'s':''}`:'À égalité'),
+      pts:d.meritTotal,
+      right:`${d.meritTotal} pts`,
+      rightMuted:!(d.meritTotal>0)
+    }));
+    eyebrow='TROPHÉE DU MÉRITE';
+    tableHeading='CLASSEMENT MÉRITE COMPLET';
+    footerVal=`${arr.length} pilote${arr.length>1?'s':''} · ${roundCountLabel}`;
   }else{
-    trigger(canvas.toDataURL('image/png'));
+    const isJoker=tabKey==='joker';
+    const valKey=isJoker?'joker':'total';
+    const arr=ds.slice().sort((a,b)=>b[valKey]-a[valKey]||a.name.localeCompare(b.name));
+    const leaderPts=arr[0]?.[valKey]||0;
+    rows=arr.map((d,i)=>{
+      const val=d[valKey];
+      const diff=leaderPts-val;
+      return {
+        pos:i+1,
+        name:d.name,
+        sub:String(d.team||'Indépendant'),
+        meta:i===0?'Leader':(diff>0?`-${diff} pts`:'À égalité'),
+        pts:val,
+        right:`${val} pts`,
+        rightMuted:!(val>0)
+      };
+    });
+    eyebrow=isJoker?`CLASSEMENT ${jokerTabLabel().toUpperCase()}`:'CLASSEMENT GÉNÉRAL PILOTES';
+    tableHeading=isJoker?'CLASSEMENT JOKER COMPLET':'CLASSEMENT GÉNÉRAL COMPLET';
+    footerVal=`${arr.length} pilote${arr.length>1?'s':''} · ${roundCountLabel}`;
   }
+  const fileSafe=((currentSlug||'gdsp')+'-classement-'+tabKey+'.png').replace(/[^a-z0-9._-]+/gi,'-').toLowerCase();
+  return {
+    eventTitle,tabKey,rows,
+    eyebrow,
+    title:eventTitle,
+    subtitle:`${eyebrow}  ·  ${roundCountLabel}`,
+    podiumHeading:tabKey==='equipes'?'PODIUM ÉQUIPES':'PODIUM DU CHAMPIONNAT',
+    tableHeading,
+    footerBoxTitle:footerTitle,
+    footerBoxValue:footerVal,
+    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    filename:fileSafe
+  };
+}
+
+function downloadRankingDiscordCard(){
+  const card=buildRankingDiscordCardData();
+  if(!card){alert('Aucun classement disponible pour générer la carte.');return;}
+  return renderDiscordCardPng(card);
+}
+
+function buildGlobalDiscordCardData(){
+  const ratings=globalPerformanceRatings();
+  if(!ratings.length)return null;
+  const lvlNames={1:'Niv. 1 · Élite',2:'Niv. 2 · Confirmé',3:'Niv. 3 · Intermédiaire',4:'Niv. 4 · Débutant'};
+  const lvlColors={1:'#d7a347',2:'#9c3021',3:'#3b6341',4:'#6d726c'};
+  const tierCounts={1:0,2:0,3:0,4:0};
+  const rows=ratings.map((d,i)=>{
+    tierCounts[d.level]=(tierCounts[d.level]||0)+1;
+    const det=d.details||{};
+    return {
+      pos:i+1,
+      name:String(d.name||'Pilote'),
+      level:d.level,
+      sub:lvlNames[d.level]||'Niv. 4',
+      meta:`${d.count} c. · R${Math.round(det.regularite||0)} P${Math.round(det.proprete||0)} V${Math.round(det.vitesse||0)}`,
+      score:Math.round(d.score),
+      right:`${d.score.toFixed(0)} / 100`,
+      rightMuted:false,
+      accent:lvlColors[d.level]||'#6d726c'
+    };
+  });
+  const dateLabel=new Date().toISOString().slice(0,10);
+  return {
+    rows,
+    eyebrow:'CLASSEMENT GLOBAL INTER-ÉVÉNEMENTS',
+    title:'CLASSEMENT GLOBAL GDSP',
+    subtitle:`10 dernières courses disputées (joker dès 10)  ·  ${ratings.length} pilote${ratings.length>1?'s':''} classé${ratings.length>1?'s':''}`,
+    podiumHeading:'TOP 3 GLOBAL GDSP',
+    tableHeading:'CLASSEMENT GLOBAL COMPLET',
+    footerBoxTitle:'RÉPARTITION DES NIVEAUX',
+    footerBoxValue:`N1: ${tierCounts[1]}  ·  N2: ${tierCounts[2]}  ·  N3: ${tierCounts[3]}  ·  N4: ${tierCounts[4]}`,
+    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    filename:`gdsp-global-${dateLabel}.png`
+  };
+}
+
+function downloadGlobalDiscordCard(){
+  const card=buildGlobalDiscordCardData();
+  if(!card){alert('Aucun pilote classé dans le Global pour générer la carte.');return;}
+  return renderDiscordCardPng(card);
 }
 
 // Performance ratings (par week-end : Régularité iRacing, Propreté Option 3, Vitesse Q+R, Résultats v45)
