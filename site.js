@@ -4192,7 +4192,7 @@ function formatModBytes(bytes){
 }
 let cmMissingContentState=null;
 function renderCmMissingContentPanel(){
-  return `<section class="cm-card" style="margin-top:14px"><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent(false)">📦 Empaqueter &amp; publier les ZIP (pour CSP / CM)</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('selected')">🗑 Vider les ZIP de ce serveur</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('all')">🗑 Vider tous les ZIP (CM 1 &amp; CM 2)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json"> Mettre à jour / nettoyer aussi <code>cm_content/content.json</code> dans le préréglage CM</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier », « Empaqueter &amp; publier » ou « Vider ».</div></section>`;
+  return `<section class="cm-card" style="margin-top:14px"><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent()">📦 Empaqueter &amp; publier les ZIP + <code>cm_content/content.json</code></button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('selected')">🗑 Vider les ZIP de ce serveur</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('all')">🗑 Vider tous les ZIP (CM 1 &amp; CM 2)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json" checked> Écrire / nettoyer automatiquement <code>cm_content/content.json</code> dans le préréglage CM</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier » ou « Empaqueter &amp; publier ».</div></section>`;
 }
 function renderCmMissingContentDetails(data){
   const items=Array.isArray(data?.items)?data.items:[];
@@ -4204,13 +4204,27 @@ function renderCmMissingContentDetails(data){
     else if(it.published||it.downloadable)statusBadge=`<span class="tag live">ZIP publié (${esc(formatModBytes(it.sizeBytes))})</span>`;
     else if(it.installed===false||it.reason==='non installé')statusBadge='<span class="tag" style="background:#f8d7da;color:#842029">Introuvable sur ce PC</span>';
     else statusBadge='<span class="tag" style="background:#e7dec9;color:#102a32">Prêt à empaqueter</span>';
-    return `<tr><td>${kindLbl}</td><td><code>${esc(it.id)}</code>${it.layout?` <small class="muted">/ ${esc(it.layout)}</small>`:''}</td><td>${esc(it.version||'1.0')}</td><td>${statusBadge}</td></tr>`;
+    return `<tr><td>${kindLbl}</td><td><code>${esc(it.id)}</code>${it.layout?` <small class="muted">/ ${esc(it.layout)}</small>`:''}</td><td>${esc(it.version||'— (aucune)')}</td><td>${statusBadge}</td></tr>`;
   }).join('');
-  const ini=String(data?.cspContentIni||'').trim();
-  const iniBlock=ini
-    ?`<div style="margin-top:10px"><label style="display:block;font-weight:bold;font-size:12px;margin-bottom:4px">Bloc <code>[CONTENT]</code> pour Content Manager (<code>csp_extra_options.ini</code>) :</label><textarea id="cm-missing-content-ini" class="admin-input" rows="4" readonly style="font-family:monospace;font-size:12px">${esc(ini)}</textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn secondary small" onclick="copyCmMissingContentIni()">📋 Copier le bloc [CONTENT]</button><button type="button" class="btn secondary small" onclick="injectCmMissingContentDraft()">⤵ Insérer dans le brouillon Extra options CSP</button></div><p class="note" style="margin-top:6px">Une fois ce bloc actif dans les Extra options CSP du serveur (ou via <code>cm_content/content.json</code> dans l’onglet Content de CM), tout pilote n’ayant pas le mod verra le bouton <b>Install missing content</b> dans Content Manager et téléchargera directement le ZIP depuis ton PC.</p></div>`
-    :'<p class="note" style="margin-top:8px">Aucun mod tiers publié pour l’instant (ou uniquement du contenu officiel Kunos). Clique sur « Empaqueter &amp; publier les ZIP » pour générer les liens directs.</p>';
-  return `<table style="width:100%;margin-top:8px"><thead><tr><th>Type</th><th>Identifiant</th><th>Version</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table>${iniBlock}`;
+  const det=data?.cmDetails||{};
+  const jsonObj=data?.contentJson||{};
+  const urlList=[];
+  if(jsonObj.track?.url)urlList.push({label:'Circuit',id:items.find(x=>x.kind==='track')?.id||'track',url:jsonObj.track.url});
+  for(const [carId,entry] of Object.entries(jsonObj.cars||{})){
+    if(entry?.url)urlList.push({label:'Voiture',id:carId,url:entry.url});
+  }
+  let detailsBanner='';
+  if(urlList.length){
+    if(det.detailsActiveInServerName){
+      detailsBanner=`<div style="margin-top:10px;padding:10px 12px;background:#e5f2e7;border-left:4px solid #3b6341;font-size:12.5px"><b>✓ Partage des détails Content Manager actif sur ce préréglage</b> (${det.mode==='wrapper'?'mode Wrapper HTTP':'mode Via ID in name'}). Si tu viens de modifier les voitures ou le circuit, ouvre <b>Content Manager → Server → onglet Details</b>, clique sur <b>Save</b> puis relance le serveur pour actualiser l’identifiant partagé aux pilotes.</div>`;
+    }else{
+      detailsBanner=`<div style="margin-top:10px;padding:10px 12px;background:#fff4db;border-left:4px solid #c97a16;font-size:12.5px;line-height:1.55"><b>⚠ Pourquoi le bouton « Install missing content » reste inactif côté pilote (badge <code>Kunos</code>) :</b><br>Un serveur officiel Kunos (<code>acServer.exe</code>) ne transmet pas tout seul les liens de téléchargement aux joueurs avant la connexion (une section <code>[CONTENT]</code> dans les Extra options CSP n’est pas lue dans le navigateur de serveurs de CM).<br><b>Pour activer le bouton « Install missing content » en 3 clics dans Content Manager (version complète) :</b><ol style="margin:6px 0 0 18px;padding:0"><li>Ferme le serveur s’il tourne, puis ouvre <b>Content Manager → Server</b> et sélectionne ce préréglage (${data?.serverId==='local2'?'Serveur 2 / SERVER_01':'Serveur 1 / SERVER_00'}).</li><li>Va dans l’onglet <b>Details</b> : coche <b>Provide extra details about the server…</b> et choisis <b>Via ID in name (recommended)</b>. Les URLs GDSP ci-dessous sont déjà pré-remplies automatiquement dans <code>cm_content/content.json</code> !</li><li>Clique sur <b>Save</b> en bas de Content Manager (CM publie alors la fiche <code>content.json</code> et ajoute un court suffixe <code>x:…</code> au nom du serveur), puis lance le serveur (depuis CM ou ici).</li></ol><small style="display:block;margin-top:4px;color:#5d5b56">Alternative AssettoServer : si tu utilises <code>AssettoServer</code>, active simplement <code>EnableServerDetails: true</code> dans <code>cfg/extra_cfg.yml</code> (le fichier <code>cm_content/content.json</code> est déjà prêt).</small></div>`;
+    }
+  }
+  const urlsHtml=urlList.length
+    ?`<div style="margin-top:10px"><label style="display:block;font-weight:bold;font-size:12px;margin-bottom:4px">Liens directs enregistrés dans <code>cm_content/content.json</code> ${det.cmContentJsonExists?'<span class="tag" style="background:#e5f2e7;color:#2b5430">Fichier écrit sur le PC</span>':''} :</label><div style="display:flex;flex-direction:column;gap:4px">${urlList.map(u=>`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#faf7ef;border:1px solid #d9cdb8;padding:5px 8px;font-size:12px"><b style="min-width:58px">${esc(u.label)}</b> <code>${esc(u.id)}</code> <input type="text" readonly class="admin-input" value="${esc(u.url)}" onclick="this.select()" style="flex:1;min-width:220px;font-family:monospace;font-size:11.5px;padding:3px 6px"></div>`).join('')}</div><details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:bold">Voir le JSON généré (<code>cm_content/content.json</code>)</summary><textarea id="cm-missing-content-json" class="admin-input" rows="7" readonly style="margin-top:6px;font-family:monospace;font-size:12px">${esc(JSON.stringify(jsonObj,null,2))}</textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn secondary small" onclick="copyCmMissingContentJson()">📋 Copier content.json</button></div></details></div>`
+    :'<p class="note" style="margin-top:8px">Aucun mod tiers publié pour l’instant (ou uniquement du contenu officiel Kunos). Clique sur « Empaqueter &amp; publier les ZIP » pour générer les archives et écrire <code>cm_content/content.json</code>.</p>';
+  return `<table style="width:100%;margin-top:8px"><thead><tr><th>Type</th><th>Identifiant</th><th>Version</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table>${detailsBanner}${urlsHtml}`;
 }
 async function inspectCmMissingContent(){
   const id=document.getElementById('cm-server-select')?.value||'local1';
@@ -4227,14 +4241,17 @@ async function inspectCmMissingContent(){
 async function publishCmMissingContent(){
   const id=document.getElementById('cm-server-select')?.value||'local1';
   const out=document.getElementById('cm-missing-content-out');if(!out)return;
-  const writeJson=!!document.getElementById('cm-write-content-json')?.checked;
+  const checkbox=document.getElementById('cm-write-content-json');
+  const writeJson=checkbox?!!checkbox.checked:true;
   out.textContent='Empaquetage ZIP des mods en cours (peut prendre quelques secondes selon la taille du circuit/voiture)…';
   try{
     const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/missing-content/publish',{writeCmContentJson:writeJson});
     const data=await r.json();
     if(!r.ok)throw Error(data.error||'Empaquetage impossible.');
     cmMissingContentState=data;
-    const msg=data.cmContentWritten?'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP publiées et fichier <code>cm_content/content.json</code> mis à jour dans le préréglage CM.</b> Dans Content Manager, clique sur <i>Upload Content</i> ou colle le bloc <code>[CONTENT]</code> ci-dessous dans les Extra options CSP.</p>':'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP générées et publiées sur ton serveur GDSP.</b></p>';
+    const msg=data.cmContentWritten
+      ?'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP publiées et fichier <code>cm_content/content.json</code> écrit dans le préréglage CM.</b> Il ne te reste plus qu’à activer <i>Provide extra details about the server… (Via ID in name)</i> puis cliquer sur <b>Save</b> dans Content Manager (voir encadré ci-dessous).</p>'
+      :'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP générées et publiées sur ton serveur GDSP.</b> (Active <code>GDSP_CM_WRITES_ENABLED=1</code> ou coche la case ci-dessus pour écrire automatiquement <code>cm_content/content.json</code> dans le préréglage.)</p>';
     out.innerHTML=msg+renderCmMissingContentDetails(data);
   }catch(e){out.textContent='Erreur : '+(e.message||'Empaquetage impossible.');}
 }
@@ -4244,7 +4261,8 @@ async function clearCmMissingContent(scope){
   const label=scope==='all'?'les deux serveurs (CM 1 & CM 2)':(selectedId==='local1'?'Serveur CM 1':'Serveur CM 2');
   if(!confirm(`Supprimer toutes les archives ZIP de voitures et circuits enregistrées sur le serveur web pour ${label} ?\n(Tes dossiers d’installation Assetto Corsa content/cars et content/tracks restent évidemment intacts.)`))return;
   const out=document.getElementById('cm-missing-content-out');if(!out)return;
-  const removeCmJson=!!document.getElementById('cm-write-content-json')?.checked;
+  const checkbox=document.getElementById('cm-write-content-json');
+  const removeCmJson=checkbox?!!checkbox.checked:true;
   out.textContent='Suppression des archives ZIP publiées…';
   try{
     const url='/api/server-manager/presets/'+encodeURIComponent(targetId)+'/missing-content'+(removeCmJson?'?removeCmJson=1':'');
@@ -4254,6 +4272,15 @@ async function clearCmMissingContent(scope){
     cmMissingContentState=null;
     out.innerHTML=`<p class="note" style="color:#3b6341"><b>✓ Archives ZIP vidées pour ${esc(label)}</b> (${esc(formatModBytes(data.freedBytes||0))} libérés${data.cmJsonRemoved?`, ${data.cmJsonRemoved} fichier(s) cm_content/content.json nettoyé(s)`:''}). Aucun mod n’est plus proposé en téléchargement.</p>`;
   }catch(e){out.textContent='Erreur : '+(e.message||'Suppression impossible.');}
+}
+async function copyCmMissingContentJson(){
+  const ta=document.getElementById('cm-missing-content-json');
+  if(!ta)return;
+  ta.focus();ta.select();
+  try{
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(ta.value);
+    else if(document.execCommand)document.execCommand('copy');
+  }catch(_){/* ignore */}
 }
 async function copyCmMissingContentIni(){
   const ta=document.getElementById('cm-missing-content-ini');

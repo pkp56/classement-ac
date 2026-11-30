@@ -99,11 +99,15 @@ test('Empaquetage ZIP et filtrage Kunos : crée une archive extractible dans con
   assert.match(published.cspContentIni, /TRACK = https:\/\/gdsp\.duckdns\.org\/api\/public\/cm-mods\/local1\/tracks\/sugo_sportsland\.zip/);
   assert.doesNotMatch(published.cspContentIni, /ks_nissan_skyline_r32/);
 
-  // Vérifier le fichier cm_content/content.json généré pour Content Manager
+  // Vérifier le fichier cm_content/content.json généré pour Content Manager (clé singulière `track` exigée par CM/AssettoServer !)
   const cmJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'presets', 'SERVER_00', 'cm_content', 'content.json'), 'utf8'));
   assert.equal(cmJson.cars.oneweek_porsche_912_r.version, '1.2');
+  assert.equal(cmJson.track.version, '2.0');
+  assert.equal(cmJson.track.url, 'https://gdsp.duckdns.org/api/public/cm-mods/local1/tracks/sugo_sportsland.zip');
   assert.equal(cmJson.tracks.sugo_sportsland.version, '2.0');
   assert.equal(cmJson.cars.ks_nissan_skyline_r32, undefined);
+  assert.equal(published.cmDetails.cmContentJsonExists, true);
+  assert.equal(published.cmDetails.detailsActiveInServerName, false);
 
   // Vérifier l'intégrité du ZIP généré
   const resolved = await missingContent.resolvePublishedModZip({
@@ -482,5 +486,64 @@ test('Voitures et skins avec points ou espaces, suppression/remplacement des pla
   assert.ok(capturedPayload.configChanges.some(c => c.key === 'MAX_CLIENTS' && c.value === '3'));
   assert.equal(capturedPayload.entryChanges.filter(c => c.operation === 'add').length, 3);
 });
+
+test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte Via ID in name (x:...) et écrit aussi dans server/cfg/cm_content', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-details-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+  const serverRoot = path.join(dir, 'server');
+  const contentRoot = path.join(dir, 'content');
+  const cacheDir = path.join(dir, 'cache');
+
+  await fs.mkdir(path.join(serverRoot, 'presets', 'SERVER_01'), { recursive: true });
+  await fs.mkdir(path.join(serverRoot, 'cfg'), { recursive: true });
+  await fs.writeFile(
+    path.join(serverRoot, 'presets', 'SERVER_01', 'server_cfg.ini'),
+    '[SERVER]\nNAME=GDSP test #2 x:lkL6q\nTRACK=loheac\nCARS=b16v_renault_11_turbo_gr.a\n[__CM_SERVER]\nNAME=GDSP test #2\nDETAILS_ID=lkL6\n'
+  );
+  await fs.writeFile(
+    path.join(serverRoot, 'presets', 'SERVER_01', 'entry_list.ini'),
+    '[CAR_0]\nMODEL=b16v_renault_11_turbo_gr.a\nSKIN=01\n'
+  );
+
+  // Voiture sans champ "version" dans ui_car.json
+  const carDir = path.join(contentRoot, 'cars', 'b16v_renault_11_turbo_gr.a', 'ui');
+  await fs.mkdir(carDir, { recursive: true });
+  await fs.writeFile(path.join(carDir, 'ui_car.json'), JSON.stringify({ name: 'Renault 11 Turbo Gr.A', author: 'B16V' }));
+
+  // Circuit avec ui_track.json uniquement dans un sous-dossier layout (ui/asphalte/ui_track.json)
+  const trackLayoutUi = path.join(contentRoot, 'tracks', 'loheac', 'ui', 'asphalte');
+  await fs.mkdir(trackLayoutUi, { recursive: true });
+  await fs.writeFile(path.join(trackLayoutUi, 'ui_track.json'), JSON.stringify({ name: 'Lohéac', author: 'Modder', version: '1.4' }));
+
+  const published = await missingContent.publishServerMods({
+    serverRoot,
+    contentRoots: [contentRoot],
+    cacheDir,
+    serverId: 'local2',
+    publicSiteUrl: 'https://gdsp.duckdns.org',
+    writeCmContentJson: true
+  });
+
+  assert.equal(published.cmContentWritten, true);
+  assert.equal(published.cmCfgContentWritten, true);
+  assert.equal(published.cmDetails.detailsActiveInServerName, true);
+  assert.equal(published.cmDetails.mode, 'name-id');
+
+  const presetJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'presets', 'SERVER_01', 'cm_content', 'content.json'), 'utf8'));
+  const cfgJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'cfg', 'cm_content', 'content.json'), 'utf8'));
+  assert.deepEqual(presetJson, cfgJson);
+
+  // Aucune version inventée ("1.0") pour la Renault 11 qui n'avait pas de champ version
+  assert.equal(Object.hasOwn(presetJson.cars['b16v_renault_11_turbo_gr.a'], 'version'), false);
+  assert.equal(
+    presetJson.cars['b16v_renault_11_turbo_gr.a'].url,
+    'https://gdsp.duckdns.org/api/public/cm-mods/local2/cars/b16v_renault_11_turbo_gr.a.zip'
+  );
+  // Version lue depuis ui/<layout>/ui_track.json pour Lohéac, dans la clé singulière `track`
+  assert.equal(presetJson.track.version, '1.4');
+  assert.equal(presetJson.track.url, 'https://gdsp.duckdns.org/api/public/cm-mods/local2/tracks/loheac.zip');
+});
+
 
 

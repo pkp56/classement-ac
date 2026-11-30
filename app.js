@@ -1228,7 +1228,7 @@ app.post('/api/server-manager/presets/:id/missing-content/publish',async(req,res
   if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
   const contentRoots=cmContentRootsFor(root);
   if(!contentRoots.length)return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
-  const wantCmJson=req.body?.writeCmContentJson===true&&process.env.GDSP_CM_WRITES_ENABLED==='1';
+  const wantCmJson=req.body?.writeCmContentJson!==false&&process.env.GDSP_CM_WRITES_ENABLED==='1';
   try{
     const result=await cmExclusive(()=>require('./tools/server-manager/missing-content').publishServerMods({
       serverRoot:root,contentRoots,cacheDir:cmModCacheDir(),serverId:id,

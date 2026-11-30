@@ -16,7 +16,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { isKunosId, parseLenientJson } = require('../lib/local-mods');
-const { inspectIni, trackParts } = require('./ini');
+const { inspectIni, inspectCmServerDetails, trackParts } = require('./ini');
 const { readFiles } = require('./presets');
 
 const VALID_ID = /^(?!\.+$)(?!.*\.\.)[a-zA-Z0-9_. -]{1,120}$/;
@@ -226,16 +226,25 @@ async function detectOfficialKunosContent(kind, id, modDir) {
 }
 
 async function readModVersion(kind, modDir) {
-  const uiFile = kind === 'car'
-    ? path.join(modDir, 'ui', 'ui_car.json')
-    : path.join(modDir, 'ui', 'ui_track.json');
-  try {
-    const raw = await fs.readFile(uiFile, 'utf8');
-    const parsed = parseLenientJson(raw);
-    const v = String(parsed?.version || '').trim().slice(0, 32);
-    if (v) return v;
-  } catch (_) { /* ignore */ }
-  return '1.0';
+  const uiCandidates = kind === 'car'
+    ? [path.join(modDir, 'ui', 'ui_car.json')]
+    : [path.join(modDir, 'ui', 'ui_track.json')];
+  if (kind === 'track') {
+    const uiDir = path.join(modDir, 'ui');
+    const subs = await fs.readdir(uiDir, { withFileTypes: true }).catch(() => []);
+    for (const s of subs) {
+      if (s.isDirectory() && !s.isSymbolicLink()) uiCandidates.push(path.join(uiDir, s.name, 'ui_track.json'));
+    }
+  }
+  for (const uiFile of uiCandidates) {
+    try {
+      const raw = await fs.readFile(uiFile, 'utf8');
+      const parsed = parseLenientJson(raw);
+      const v = String(parsed?.version || '').trim().slice(0, 32);
+      if (v) return v;
+    } catch (_) { /* ignore */ }
+  }
+  return '';
 }
 
 async function locateModDir(kind, id, roots) {
@@ -296,30 +305,54 @@ async function writeManifest(cacheDir, serverId, manifest) {
 }
 
 /**
- * Construit le bloc INI `[CONTENT]` pour `csp_extra_options.ini` et l'objet JSON
- * compatible `cm_content/content.json` de Content Manager.
+ * Construit l'objet JSON officiel `cm_content/content.json` de Content Manager :
+ *   { "cars": { "<id>": { "url": "...", "version"?: "..." } }, "track"?: { "url": "...", "version"?: "..." } }
+ * Attention : dans Content Manager (`ServerEntry.Extended.cs` / `SelectedPage.Details.cs`)
+ * et AssettoServer, la clé du circuit est `track` (objet singulier, et non `tracks`),
+ * et `version` est optionnel (ne surtout pas inventer `"1.0"` si `ui_car.json`/`ui_track.json`
+ * n'a pas de version, sinon CM compare avec une version locale vide et signale un conflit).
  */
 function buildDistributionFormats(manifest, publicSiteUrl) {
   const base = String(publicSiteUrl || '').replace(/\/+$/, '');
   const carsObj = {};
+  let trackObj = null;
   const tracksObj = {};
   const iniLines = ['; --- Install missing content (Content Manager) généré par GDSP ---', '[CONTENT]'];
 
   for (const item of (manifest?.items || [])) {
     if (!item.downloadable || !item.zipFilename) continue;
     const url = `${base}/api/public/cm-mods/${encodeURIComponent(manifest.serverId)}/${item.kind === 'car' ? 'cars' : 'tracks'}/${encodeURIComponent(item.id)}.zip`;
+    const entry = item.version ? { url, version: item.version } : { url };
     if (item.kind === 'car') {
-      carsObj[item.id] = { url, version: item.version || '1.0' };
+      carsObj[item.id] = entry;
       iniLines.push(`CAR_${item.id} = ${url}`);
     } else if (item.kind === 'track') {
-      tracksObj[item.id] = { url, version: item.version || '1.0' };
+      trackObj = entry;
+      tracksObj[item.id] = entry;
       iniLines.push(`TRACK = ${url}`);
     }
   }
 
+  const contentJson = { cars: carsObj };
+  if (trackObj) {
+    contentJson.track = trackObj;
+    contentJson.tracks = tracksObj;
+  }
+
   return {
-    contentJson: { cars: carsObj, tracks: tracksObj },
+    contentJson,
     cspContentIni: iniLines.length > 2 ? iniLines.join('\n') + '\n' : ''
+  };
+}
+
+function inspectServerDetailsState(configText, presetDir) {
+  const details = inspectCmServerDetails(configText);
+  const cmContentJsonExists = presetDir ? fssync.existsSync(path.join(presetDir, 'cm_content', 'content.json')) : false;
+  const cmWrapperParamsExists = presetDir ? fssync.existsSync(path.join(presetDir, 'cm_wrapper_params.json')) : false;
+  return {
+    cmContentJsonExists,
+    cmWrapperParamsExists,
+    ...details
   };
 }
 
@@ -330,6 +363,9 @@ function buildDistributionFormats(manifest, publicSiteUrl) {
 async function inspectServerMods({ serverRoot, contentRoots, cacheDir, serverId, publicSiteUrl }) {
   if (!['local1', 'local2'].includes(serverId)) throw new Error('Serveur inconnu.');
   const { config } = await readFiles(serverRoot, serverId);
+  const presetName = serverId === 'local1' ? 'SERVER_00' : 'SERVER_01';
+  const realServer = await fs.realpath(serverRoot);
+  const presetDir = path.join(realServer, 'presets', presetName);
   const reqMods = readRequiredFromConfig(config);
   const manifest = await readManifest(cacheDir, serverId);
   const items = [];
@@ -346,7 +382,7 @@ async function inspectServerMods({ serverRoot, contentRoots, cacheDir, serverId,
       layout: reqMods.layout || '',
       installed: Boolean(dir),
       kunosOfficial: official,
-      version: version || '1.0',
+      version,
       published: Boolean(zipExists),
       sizeBytes: zipExists ? cached.sizeBytes : 0
     });
@@ -363,7 +399,7 @@ async function inspectServerMods({ serverRoot, contentRoots, cacheDir, serverId,
       id: carId,
       installed: Boolean(dir),
       kunosOfficial: official,
-      version: version || '1.0',
+      version,
       published: Boolean(zipExists),
       sizeBytes: zipExists ? cached.sizeBytes : 0
     });
@@ -384,6 +420,7 @@ async function inspectServerMods({ serverRoot, contentRoots, cacheDir, serverId,
     serverId,
     updatedAt: manifest?.updatedAt || null,
     items,
+    cmDetails: inspectServerDetailsState(config, presetDir),
     cspContentIni: formats.cspContentIni,
     contentJson: formats.contentJson
   };
@@ -452,11 +489,12 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
   await writeManifest(cacheDir, serverId, manifest);
 
   const formats = buildDistributionFormats(manifest, publicSiteUrl);
+  const presetName = serverId === 'local1' ? 'SERVER_00' : 'SERVER_01';
+  const realServer = await fs.realpath(serverRoot);
+  const presetDir = path.join(realServer, 'presets', presetName);
   let cmContentWritten = false;
+  let cmCfgContentWritten = false;
   if (writeCmContentJson) {
-    const presetName = serverId === 'local1' ? 'SERVER_00' : 'SERVER_01';
-    const realServer = await fs.realpath(serverRoot);
-    const presetDir = path.join(realServer, 'presets', presetName);
     const cmContentDir = path.join(presetDir, 'cm_content');
     await fs.mkdir(cmContentDir, { recursive: true });
     const targetJson = path.join(cmContentDir, 'content.json');
@@ -464,6 +502,21 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
     await fs.writeFile(tmpJson, JSON.stringify(formats.contentJson, null, 2), 'utf8');
     await fs.rename(tmpJson, targetJson);
     cmContentWritten = true;
+
+    // Écrire également dans server/cfg/cm_content/content.json si server/cfg existe (support AssettoServer / ac-server-wrapper)
+    const cfgDir = path.join(realServer, 'cfg');
+    try {
+      const cfgStat = await fs.lstat(cfgDir);
+      if (cfgStat.isDirectory() && !cfgStat.isSymbolicLink()) {
+        const cfgCmDir = path.join(cfgDir, 'cm_content');
+        await fs.mkdir(cfgCmDir, { recursive: true });
+        const cfgTargetJson = path.join(cfgCmDir, 'content.json');
+        const cfgTmpJson = `${cfgTargetJson}.${crypto.randomUUID()}.tmp`;
+        await fs.writeFile(cfgTmpJson, JSON.stringify(formats.contentJson, null, 2), 'utf8');
+        await fs.rename(cfgTmpJson, cfgTargetJson);
+        cmCfgContentWritten = true;
+      }
+    } catch (_) { /* pas de dossier server/cfg */ }
   }
 
   return {
@@ -471,6 +524,8 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
     updatedAt: manifest.updatedAt,
     items: builtItems,
     cmContentWritten,
+    cmCfgContentWritten,
+    cmDetails: inspectServerDetailsState(config, presetDir),
     cspContentIni: formats.cspContentIni,
     contentJson: formats.contentJson
   };
@@ -548,11 +603,14 @@ async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all'
       try {
         const presetName = sid === 'local1' ? 'SERVER_00' : 'SERVER_01';
         const realServer = await fs.realpath(serverRoot);
-        const targetJson = path.join(realServer, 'presets', presetName, 'cm_content', 'content.json');
-        const st = await fs.lstat(targetJson).catch(() => null);
-        if (st && st.isFile() && !st.isSymbolicLink()) {
-          await fs.rm(targetJson, { force: true });
-          cmJsonRemoved++;
+        const candidates = [path.join(realServer, 'presets', presetName, 'cm_content', 'content.json')];
+        if (serverId === 'all') candidates.push(path.join(realServer, 'cfg', 'cm_content', 'content.json'));
+        for (const targetJson of candidates) {
+          const st = await fs.lstat(targetJson).catch(() => null);
+          if (st && st.isFile() && !st.isSymbolicLink()) {
+            await fs.rm(targetJson, { force: true });
+            cmJsonRemoved++;
+          }
         }
       } catch (_) { /* ignore */ }
     }
