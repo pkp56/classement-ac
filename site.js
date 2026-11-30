@@ -5791,25 +5791,59 @@ let ahChampsCache=null;
 // Actualisation explicite d'un événement existant. Aucun export AH brut n'est
 // stocké : l'API renvoie une projection limitée et l'admin choisit les champs.
 let ahCurrentSync=null;
-const AH_CURRENT_SERVER='https://fr2.assettohosting.com:50648';
+const AH_CURRENT_SERVERS=[
+  {url:'https://fr2.assettohosting.com:50648',label:'GDSP #1 (fr2:50648)',short:'GDSP #1'},
+  {url:'https://fr5.assettohosting.com:50145',label:'GDSP #2 (fr5:50145)',short:'GDSP #2'}
+];
+function ahCurrentServerLabel(serverUrl){
+  const norm=String(serverUrl||'').replace(/\/+$/,'');
+  const found=AH_CURRENT_SERVERS.find(s=>s.url===norm);
+  return found?found.label:(norm.replace(/^https?:\/\//,'')||'AssettoHosting');
+}
+function ahCurrentServerShort(serverUrl){
+  const norm=String(serverUrl||'').replace(/\/+$/,'');
+  const found=AH_CURRENT_SERVERS.find(s=>s.url===norm);
+  return found?found.short:(norm.replace(/^https?:\/\//,'')||'AH');
+}
+function renderCurrentEventAHPanel(){
+  const state=ahCurrentSync,out=document.getElementById('ah-current-sync');
+  if(!state||!out||state.slug!==currentSlug)return;
+  const srvFilter=state.serverFilter||'';
+  const filtered=srvFilter?state.items.filter(c=>c.server===srvFilter):state.items;
+  const linkedServer=String(eventContext?.data?.ahServer||'').replace(/\/+$/,'');
+  const linkedUuid=eventContext?.data?.ahUuid||'';
+  const serverTitle=srvFilter?ahCurrentServerShort(srvFilter):'GDSP #1 & GDSP #2';
+  const warning=state.hasErrors?'<p class="note" style="color:#9c3021">Liste peut-être incomplète : certains championnats ou l’un des serveurs sont indisponibles. Réessaie si le tien manque.</p>':'';
+  const serverOptions=`<option value="" ${srvFilter===''?'selected':''}>Tous les serveurs (GDSP #1 &amp; GDSP #2)</option>`
+    +AH_CURRENT_SERVERS.map(s=>`<option value="${esc(s.url)}" ${srvFilter===s.url?'selected':''}>${esc(s.label)}</option>`).join('');
+  out.innerHTML=`<div class="panel" style="margin:12px 0"><h4>Actualiser « ${esc(eventContext.name)} » depuis ${esc(serverTitle)}</h4>${warning}`
+    +`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label for="ah-current-server">Serveur AssettoHosting</label><select id="ah-current-server" onchange="changeCurrentEventAHServer(this.value)">${serverOptions}</select></div>`
+    +(filtered.length?`<label for="ah-current-choice">Championnat AssettoHosting à utiliser</label><select id="ah-current-choice"><option value="">— Choisir le championnat source —</option>${filtered.map(c=>{const idx=state.items.indexOf(c);const isLinked=linkedServer===c.server&&linkedUuid===c.uuid;return `<option value="${idx}" ${isLinked?'selected':''}>[${esc(ahCurrentServerShort(c.server))}] ${esc(c.name)} · progression ${esc(String(c.progress??'—'))} %</option>`;}).join('')}</select> <button type="button" class="btn secondary small" onclick="previewCurrentEventAH()">Comparer les informations</button><p class="note">Choisis le serveur et le championnat source ; l’événement GDSP sélectionné reste la destination. Rien n’est enregistré avant confirmation.</p>`:'<p class="note">Aucun championnat trouvé sur ce serveur.</p>')
+    +`<div id="ah-current-preview"></div></div>`;
+}
+function changeCurrentEventAHServer(serverUrl){
+  if(!ahCurrentSync||ahCurrentSync.slug!==currentSlug)return;
+  ahCurrentSync.serverFilter=String(serverUrl||'').replace(/\/+$/,'');
+  ahCurrentSync.preview=null;
+  ahCurrentSync.index=-1;
+  renderCurrentEventAHPanel();
+}
 async function scanCurrentEventAH(){
   if(!adminAuth||!currentSlug)return;
   const slug=currentSlug,out=document.getElementById('ah-current-sync');
   if(!out)return;
   ahCurrentSync=null;
-  out.innerHTML='<p class="note">Lecture des championnats GDSP #1…</p>';
+  out.innerHTML='<p class="note">Lecture des championnats GDSP #1 et GDSP #2…</p>';
   try{
-    const r=await apiGet('/api/ah-championships?server='+encodeURIComponent(AH_CURRENT_SERVER)+'&refresh=1');
+    const r=await apiGet('/api/ah-championships?refresh=1');
     const j=await r.json();if(!r.ok)throw Error(j.error||'HTTP '+r.status);
     if(!Array.isArray(j.items))throw Error('Réponse de la liste invalide.');
     if(currentSlug!==slug)return;
-    const items=j.items.filter(c=>c&&c.server===AH_CURRENT_SERVER&&/^[0-9a-f-]{36}$/i.test(c.uuid)&&c.name);
-    ahCurrentSync={slug,items};
-    const linked=eventContext?.data?.ahServer===AH_CURRENT_SERVER?eventContext?.data?.ahUuid:'';
-    const warning=Array.isArray(j.errors)&&j.errors.length?'<p class="note" style="color:#9c3021">Liste peut-être incomplète : certains championnats sont indisponibles. Réessaie si le tien manque.</p>':'';
-    out.innerHTML=`<div class="panel" style="margin:12px 0"><h4>Actualiser « ${esc(eventContext.name)} » depuis GDSP #1</h4>${warning}`
-      +(items.length?`<label for="ah-current-choice">Championnat AssettoHosting à utiliser</label><select id="ah-current-choice"><option value="">— Choisir le championnat source —</option>${items.map((c,i)=>`<option value="${i}" ${linked===c.uuid?'selected':''}>${esc(c.name)} · progression ${esc(String(c.progress??'—'))} %</option>`).join('')}</select> <button type="button" class="btn secondary small" onclick="previewCurrentEventAH()">Comparer les informations</button><p class="note">Choisis le championnat source ; l’événement GDSP sélectionné reste la destination. Rien n’est enregistré avant confirmation.</p>`:'<p class="note">Aucun championnat trouvé sur ce serveur.</p>')
-      +`<div id="ah-current-preview"></div></div>`;
+    const allowed=new Set(AH_CURRENT_SERVERS.map(s=>s.url));
+    const items=j.items.filter(c=>c&&allowed.has(String(c.server||'').replace(/\/+$/,''))&&/^[0-9a-f-]{36}$/i.test(c.uuid)&&c.name)
+      .map(c=>({...c,server:String(c.server).replace(/\/+$/,'')}));
+    ahCurrentSync={slug,items,serverFilter:'',hasErrors:Array.isArray(j.errors)&&j.errors.length>0};
+    renderCurrentEventAHPanel();
   }catch(e){if(currentSlug===slug)out.innerHTML=`<p class="note" style="color:#9c3021">Impossible de lire AssettoHosting : ${esc(e.message)}</p>`;}
 }
 async function previewCurrentEventAH(){
@@ -5834,7 +5868,8 @@ async function previewCurrentEventAH(){
     const dated=p.rounds.filter(r=>r.date&&r.track);
     const list=p.rounds.map(r=>[r.name,r.track+(r.layout?' / '+r.layout:''),r.date||'date non renseignée',r.format].filter(Boolean).join(' · ')).join(' | ');
     let html='<p class="note">Coche uniquement les données à appliquer. Les autres, les affiches, les pénalités et les résultats restent inchangés.</p>';
-    html+=itemRow('link','Lier la source pour les prochains imports',ev.data?.ahUuid||'Aucune',p.name);
+    const currentLinkLabel=ev.data?.ahUuid?`${ahCurrentServerShort(ev.data?.ahServer)} · ${ev.data.ahUuid}`:'Aucune';
+    html+=itemRow('link','Lier la source pour les prochains imports',currentLinkLabel,`${ahCurrentServerShort(p.server)} · ${p.name}`);
     if(p.name)html+=itemRow('name','Nom de l’événement',ev.name,p.name);
     if(p.briefing)html+=itemRow('briefing','Présentation',info.briefing,p.briefing);
     if(p.car)html+=itemRow('car','Voiture / catégorie (identifiant du mod)',info.car,p.car);

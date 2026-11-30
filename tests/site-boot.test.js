@@ -2440,3 +2440,56 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
   assert.match(backupHtml,/Archive JSON complète du portail \(1 clic\)/);
   assert.match(backupHtml,/downloadFullPortalBackup\(\)/);
 });
+
+test('Actualiser événement AH : scanne GDSP #1 et GDSP #2, filtre par serveur et actualise depuis GDSP #2',async()=>{
+  const srv1='https://fr2.assettohosting.com:50648';
+  const srv2='https://fr5.assettohosting.com:50145';
+  const uuid1='11111111-1111-1111-1111-111111111111';
+  const uuid2='22222222-2222-2222-2222-222222222222';
+  let remote={slug:'open-r32',name:'Open #7 GDSP - Nissan R32 Sugo Sportsland',kind:'open',updated_at:'2026-11-30T10:00:00Z',points_config:{},data:{sessions:[],penMap:{},eventInfo:{}}};
+  const listed=[
+    {server:srv1,uuid:uuid1,name:'Champ GDSP #1',progress:50},
+    {server:srv2,uuid:uuid2,name:'Open #7 R32 Sugo',progress:0}
+  ];
+  const summary2={server:srv2,uuid:uuid2,name:'Open #7 R32 Sugo',briefing:'Briefing depuis GDSP #2',car:'ks_nissan_skyline_r32',formatText:'Course : 45 min',registrationUrl:srv2+'/championship/'+uuid2,entrantsAvailable:true,entrants:[{name:'Pilote R32',team:'JECS',car:'ks_nissan_skyline_r32',skin:'calsonic'}],rounds:[],points:null,note:''};
+  const {sandbox,getElementById}=makeBrowser([remote],(url,opts)=>{
+    if(url.startsWith('/api/ah-championships?'))return response({items:listed,errors:[]});
+    if(url.startsWith('/api/admin/ah-championship-preview?')){
+      assert.match(url,/fr5\.assettohosting\.com%3A50145/);
+      return response(summary2);
+    }
+    if(url==='/api/events/open-r32'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(remote)));
+    if(url==='/api/events/open-r32'&&opts.method==='PUT'){
+      const body=JSON.parse(opts.body);
+      remote={...remote,data:body.data,updated_at:'2026-11-30T10:05:00Z'};
+      return response({event:remote});
+    }
+    return null;
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext("loadEvent('open-r32')",sandbox);
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  await vm.runInContext('scanCurrentEventAH()',sandbox);
+  const syncBox=getElementById('ah-current-sync');
+  assert.match(syncBox.innerHTML,/GDSP #1 &amp; GDSP #2/);
+  assert.match(syncBox.innerHTML,/\[GDSP #1\] Champ GDSP #1/);
+  assert.match(syncBox.innerHTML,/\[GDSP #2\] Open #7 R32 Sugo/);
+
+  // Filtrer uniquement GDSP #2
+  vm.runInContext(`changeCurrentEventAHServer(${JSON.stringify(srv2)})`,sandbox);
+  assert.doesNotMatch(syncBox.innerHTML,/\[GDSP #1\] Champ GDSP #1/);
+  assert.match(syncBox.innerHTML,/\[GDSP #2\] Open #7 R32 Sugo/);
+
+  // Choisir l'événement de GDSP #2 (index 1 dans state.items) et appliquer
+  getElementById('ah-current-choice').value='1';
+  await vm.runInContext('previewCurrentEventAH()',sandbox);
+  assert.match(getElementById('ah-current-preview').innerHTML,/Briefing depuis GDSP #2/);
+  getElementById('ah-sync-link').checked=true;
+  getElementById('ah-sync-briefing').checked=true;
+  getElementById('ah-sync-entrants').checked=true;
+  await vm.runInContext('applyCurrentEventAH()',sandbox);
+  assert.equal(remote.data.ahServer,srv2);
+  assert.equal(remote.data.ahUuid,uuid2);
+  assert.equal(remote.data.ahEntrantsServer,srv2);
+  assert.equal(remote.data.eventInfo.briefing,'Briefing depuis GDSP #2');
+});
