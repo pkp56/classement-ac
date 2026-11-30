@@ -1611,7 +1611,7 @@ function getEventInfo(evCtx){
   const defaultCar=isLola?'Lola T290 · Prototypes historiques':(detectedModel||`${eventKindMeta(ctx.kind).label} · Assetto Corsa`);
   const defaultSchedule='Mercredi soir · Informations & briefing sur le Discord GDSP';
   const defaultBriefing=isLola
-    ?"Six manches historiques, l'esprit Gentleman Driver et tout le suivi du championnat réunis au même endroit : affiche officielle, calendrier, podium provisoire, classements, résultats et fiches pilotes."
+    ?`Six manches historiques, l'esprit Gentleman Driver et tout le suivi du championnat réunis au même endroit : affiche officielle, calendrier, ${ctx.kind==='archive'?'podium':'podium provisoire'}, classements, résultats et fiches pilotes.`
     :"Retrouvez sur cette page l'affiche officielle, les informations pratiques, le calendrier des manches et l'accès direct aux classements, résultats et fiches pilotes de l'événement.";
   const defaultFormat=`${cfg.doubleLongRaces!==false?'Manches à course unique (1h) à points doublés · ':''}${cfg.polePoints?'+'+cfg.polePoints+' pt pole en qualification · ':''}${Math.round((cfg.minPercentDistance||0.75)*100)} % de distance minimale pour marquer des points.`;
   return {
@@ -1764,15 +1764,18 @@ function eventHome(){
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
 
+  const isArchived=ev.kind==='archive';
   let podiumPanel='';
   if(rs.length>0&&ds.length>0){
     const standings=calculate().slice().sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
     const top3=standings.slice(0,3);
     const meritLeader=standings.slice().sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name))[0];
-    podiumPanel=`<div class="panel"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><div class="eyebrow">Situation au championnat</div><h2 style="margin-top:4px">Podium provisoire</h2></div><button type="button" class="btn small" onclick="setEventSubTab('classement')">Classement complet →</button></div>`
+    podiumPanel=`<div class="panel"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><div class="eyebrow">Situation au championnat</div><h2 style="margin-top:4px">${isArchived?'Podium':'Podium provisoire'}</h2></div><button type="button" class="btn small" onclick="setEventSubTab('classement')">Classement complet →</button></div>`
       +`<div style="margin-top:12px">${top3.map((p,i)=>`<div class="ev-podium-row" data-did="${esc(p.id)}" onclick="openEventDriver(this.dataset.did)"><div style="display:flex;align-items:center;gap:12px"><span class="podium-pill p${i+1}">P${i+1}</span><div><b>${esc(p.name)}</b>${number(p.name)!=='—'?' &nbsp;'+number(p.name):''}<div class="muted">${esc(p.team||'Pilote indépendant')} · Joker : ${p.joker} pts</div></div></div><div style="text-align:right"><strong style="font-family:Impact,sans-serif;font-size:24px;color:var(--ink)">${p.total} <small style="font-family:Arial;font-size:11px;color:#6d726c">PTS</small></strong></div></div>`).join('')}</div>`
       +(meritLeader&&meritLeader.meritTotal>0?`<div style="margin-top:14px;padding:11px 14px;background:#efe6d0;border-left:4px solid #d7a347;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎖 <b>Leader Trophée du mérite :</b> ${esc(meritLeader.name)} (${meritLeader.meritTotal} pts)</span><a style="color:var(--red);font-weight:700;cursor:pointer" onclick="ranktab='merite';setEventSubTab('classement')">Voir →</a></div>`:'')
       +`</div>`;
+  }else if(isArchived){
+    podiumPanel=`<div class="panel"><div class="eyebrow">Saison clôturée</div><h2 style="margin-top:4px">Podium</h2><p class="note">Aucune session enregistrée sur cet événement archivé.</p></div>`;
   }else{
     podiumPanel=`<div class="panel"><div class="eyebrow">Inscriptions &amp; Départ</div><h2 style="margin-top:4px">Événement à venir</h2><p class="note">Aucune session n'a encore été disputée sur cet événement. Dès que la première manche sera importée, le podium provisoire, les résultats et les fiches pilotes apparaîtront automatiquement ici.</p><div style="margin-top:16px"><a class="btn" href="${esc(infoObj.discordUrl||'https://discord.gg/kDZXwRgRS')}" target="_blank" rel="noopener">Rejoindre sur Discord ↗</a></div></div>`;
   }
