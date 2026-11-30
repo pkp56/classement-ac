@@ -2383,30 +2383,88 @@ test('Analyse après-course : graphique SVG tour par tour tracé uniquement quan
   assert.match(html,/Leader/);
 });
 
-test('Carte Podium / Top 10 Discord : extraction fidèle du podium, meilleur tour et bouton visible sur la manche',async()=>{
-  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
-  const race={
-    type:'RACE',date:'2026-11-12T21:00:00Z',track:'monza',
-    results:[
-      {id:'p1',name:'Vainqueur',team:'Team Or',laps:10,time:900000,best:89500},
-      {id:'p2',name:'Second',team:'Team Argent',laps:10,time:902500,best:88900},
-      {id:'p3',name:'Troisième',team:'Team Bronze',laps:9,time:850000,best:91000}
-    ],
-    laps:[]
+test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /assets/logo.png et résultat complet au-delà de 10 pilotes',async()=>{
+  let loadedLogoSrc=null;
+  let drawnLogo=false;
+  let downloadedName=null;
+  let canvasHeight=0;
+  class FakeImage{
+    constructor(){this.naturalWidth=138;this.naturalHeight=161;}
+    set src(v){loadedLogoSrc=v;setImmediate(()=>this.onload&&this.onload());}
+    get src(){return loadedLogoSrc;}
+  }
+  const {sandbox}=makeBrowser([],null,{Image:FakeImage});
+  sandbox.document.createElement=tag=>{
+    if(tag==='canvas'){
+      const c={
+        width:0,height:0,
+        getContext(){
+          return {
+            fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',
+            fillRect(){},strokeRect(){},fillText(){},
+            drawImage(img){if(img&&img.src==='/assets/logo.png')drawnLogo=true;}
+          };
+        },
+        toDataURL(){canvasHeight=c.height;return 'data:image/png;base64,AAAA';}
+      };
+      return c;
+    }
+    if(tag==='a'){
+      return {href:'',download:'',click(){downloadedName=this.download;}};
+    }
+    return {style:{}};
   };
-  vm.runInContext(`currentSlug='open-monza';eventContext={slug:'open-monza',name:'Open Monza',kind:'open',data:{}};backendMulti=true;sessions=${JSON.stringify([race])};round=0;sessionIndex=0;eventtab='resultats';penMap={}`,sandbox);
-  const pageHtml=vm.runInContext('manche()',sandbox);
-  assert.match(pageHtml,/downloadSessionPodiumCard\(\)/);
-  assert.match(pageHtml,/Carte Podium \/ Top 10/);
-  const card=JSON.parse(vm.runInContext('JSON.stringify(buildSessionPodiumCardData())',sandbox));
-  assert.equal(card.eventTitle,'Open Monza');
-  assert.equal(card.top.length,3);
-  assert.equal(card.top[0].name,'Vainqueur');
-  assert.equal(card.top[0].gap,'Vainqueur');
-  assert.equal(card.top[1].gap,'+2.500 s');
-  assert.equal(card.top[2].gap,'+1 t');
-  assert.deepEqual(card.bestLap,{name:'Second',time:'1:28.900'});
-  assert.equal(card.filename,'open-monza-m1-c1.png');
+  await new Promise(resolve=>setImmediate(resolve));
+
+  // 14 pilotes pour vérifier que le Top 10 est bien remplacé par le résultat complet (14 lignes)
+  const results=Array.from({length:14},(_,i)=>({
+    id:'p'+(i+1),name:'Pilote '+(i+1),team:i%2===0?'Team Or':'Team Argent',
+    laps:i===13?9:10,time:900000+i*1500,best:i===1?88900:89500+i*100
+  }));
+  const race1={type:'RACE',date:'2026-11-05T21:00:00Z',track:'monza',results,laps:[]};
+  const race2={type:'RACE',date:'2026-11-12T21:00:00Z',track:'spa',results,laps:[]};
+  const race3={type:'RACE',date:'2026-11-19T21:00:00Z',track:'imola',results,laps:[]};
+  const race4={type:'RACE',date:'2026-11-26T21:00:00Z',track:'mugello',results,laps:[]};
+  const race5={type:'RACE',date:'2026-12-03T21:00:00Z',track:'silverstone',results,laps:[]};
+  const fiveRaces=[race1,race2,race3,race4,race5];
+  vm.runInContext(`currentSlug='open-monza';eventContext={slug:'open-monza',name:'Open Monza',kind:'championship',data:{sessions:${JSON.stringify(fiveRaces)},penMap:{}}};events=[{slug:'open-monza',name:'Open Monza',kind:'championship',__loaded:true,data:eventContext.data}];backendMulti=true;sessions=${JSON.stringify(fiveRaces)};round=0;sessionIndex=0;eventtab='resultats';penMap={}`,sandbox);
+
+  // 1) Manche : bouton et résultat complet (14 pilotes) + vrai logo GDSP dessiné
+  const mancheHtml=vm.runInContext('manche()',sandbox);
+  assert.match(mancheHtml,/downloadSessionPodiumCard\(\)/);
+  assert.match(mancheHtml,/Fiche Résultat complet \(Discord PNG\)/);
+  const sessionCard=JSON.parse(vm.runInContext('JSON.stringify(buildSessionPodiumCardData())',sandbox));
+  assert.equal(sessionCard.eventTitle,'Open Monza');
+  assert.equal(sessionCard.rows.length,14);
+  assert.equal(sessionCard.rows[0].gap,'Vainqueur');
+  assert.equal(sessionCard.rows[1].gap,'+1.500 s');
+  assert.equal(sessionCard.rows[13].gap,'+1 t');
+  assert.deepEqual(sessionCard.bestLap,{name:'Pilote 2',time:'1:28.900'});
+  assert.equal(sessionCard.filename,'open-monza-m1-c1.png');
+  await vm.runInContext('downloadSessionPodiumCard()',sandbox);
+  assert.equal(loadedLogoSrc,'/assets/logo.png');
+  assert.equal(drawnLogo,true);
+  assert.equal(downloadedName,'open-monza-m1-c1.png');
+  assert.ok(canvasHeight>675,'La hauteur du canvas s’adapte aux 14 pilotes');
+
+  // 2) Classement (pilotes et équipes)
+  vm.runInContext("ranktab='pilotes'",sandbox);
+  const rankHtml=vm.runInContext('ranking()',sandbox);
+  assert.match(rankHtml,/downloadRankingDiscordCard\(\)/);
+  const rankCard=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
+  assert.equal(rankCard.rows.length,14);
+  assert.equal(rankCard.filename,'open-monza-classement-pilotes.png');
+  vm.runInContext("ranktab='equipes'",sandbox);
+  const teamCard=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
+  assert.equal(teamCard.rows.length,2);
+  assert.equal(teamCard.filename,'open-monza-classement-equipes.png');
+
+  // 3) Global
+  const globalHtml=vm.runInContext('globalRankingSync()',sandbox);
+  assert.match(globalHtml,/downloadGlobalDiscordCard\(\)/);
+  const globalCard=JSON.parse(vm.runInContext('JSON.stringify(buildGlobalDiscordCardData())',sandbox));
+  assert.equal(globalCard.rows.length,14);
+  assert.match(globalCard.filename,/^gdsp-global-\d{4}-\d{2}-\d{2}\.png$/);
 });
 
 test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 clic et message 429 anti brute-force',async()=>{
