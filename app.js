@@ -1219,6 +1219,22 @@ app.post('/api/server-manager/presets/:id/missing-content/publish',async(req,res
     res.status(400).json({error:/^(Une opération serveur est déjà en cours\.|Ce mod dépasse|Ce mod contient trop|Dossier du mod)/.test(msg)?msg:'Préparation des archives ZIP impossible.'});
   }
 });
+app.delete('/api/server-manager/presets/:id/missing-content',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2','all'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  const removeCmJson=req.query.removeCmJson==='1'&&process.env.GDSP_CM_WRITES_ENABLED==='1';
+  try{
+    const result=await cmExclusive(()=>require('./tools/server-manager/missing-content').clearPublishedServerMods({
+      serverRoot:root,cacheDir:cmModCacheDir(),serverId:id,removeCmContentJson:removeCmJson
+    }));
+    res.json(result);
+  }catch(e){
+    const msg=String(e&&e.message||'');
+    res.status(400).json({error:/^(Une opération serveur est déjà en cours\.)/.test(msg)?msg:'Impossible de vider les archives ZIP publiées.'});
+  }
+});
 app.get('/api/public/cm-mods/:serverId/:kind(cars|tracks)/:modFile',async(req,res)=>{
   const serverId=String(req.params.serverId||'');
   const kind=req.params.kind==='cars'?'car':'track';

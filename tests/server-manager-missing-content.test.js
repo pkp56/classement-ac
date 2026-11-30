@@ -263,4 +263,99 @@ test('Routes HTTP missing-content : auth admin pour publier, téléchargement ZI
   const zipBytes = Buffer.from(await dlCar.arrayBuffer());
   const parsed = parseZipEntries(zipBytes);
   assert.ok(parsed.some(e => e.name === 'content/cars/lola_t290/ui/ui_car.json'));
+
+  // Suppression des archives publiées : refusée sans auth (401), acceptée pour l'admin (200)
+  assert.equal((await fetch(`${base}/api/server-manager/presets/local1/missing-content`, { method: 'DELETE' })).status, 401);
+  const delRes = await fetch(`${base}/api/server-manager/presets/local1/missing-content`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${token}` }
+  });
+  assert.equal(delRes.status, 200);
+  const delData = await delRes.json();
+  assert.equal(delData.ok, true);
+  assert.ok(delData.deletedFiles >= 2);
+  // Après vidage : le ZIP n'est plus distribué (404), mais le mod local dans contentRoot est intact !
+  assert.equal((await fetch(`${base}/api/public/cm-mods/local1/cars/lola_t290.zip`)).status, 404);
+  const stillExists = await fs.stat(path.join(contentRoot, 'cars', 'lola_t290', 'ui', 'ui_car.json'));
+  assert.ok(stillExists.isFile());
 });
+
+test('Bouton Vider voitures, circuit & places (brouillon) dans server-manager-editor.js', async () => {
+  const vm = require('node:vm');
+  const code = await fs.readFile(path.join(root, 'assets/server-manager-editor.js'), 'utf8');
+  const sandbox = { window: {}, confirm: () => true, Event: class { constructor(type) { this.type = type; } } };
+  vm.runInNewContext(code, sandbox);
+  const editor = sandbox.window.gdspServerEditor;
+
+  const initialInv = {
+    cars: [{ id: 'car_a', skins: ['red'] }, { id: 'car_b', skins: ['blue'] }],
+    tracks: [{ id: 'sugo', layouts: ['gp'] }]
+  };
+  const data = {
+    settings: { SERVER: { NAME: 'Srv', TRACK: 'sugo', CONFIG_TRACK: 'gp', CARS: 'car_a;car_b' } },
+    extra: { csp: { trackId: 'sugo' } },
+    slots: [
+      { id: 0, model: 'car_a', skin: 'red', reserved: true },
+      { id: 1, model: 'car_b', skin: 'blue', reserved: false }
+    ],
+    cspWelcome: { available: true, config: '[SCRIPT_2]\nSCRIPT=x\n\n; --- Install missing content (GDSP) ---\n[CONTENT]\nCAR_car_a = https://x/car_a.zip, 1.0\n' }
+  };
+
+  const html = editor.render(data, initialInv);
+  assert.match(html, /id="cm-clear-vehicles-btn"/);
+
+  let clearClick = null;
+  const optA = { value: 'car_a', selected: true };
+  const optB = { value: 'car_b', selected: true };
+  const allowedSel = { options: [optA, optB], selectedOptions: [optA, optB], dispatchEvent() {} };
+  const hiddenCars = { value: 'car_a;car_b' };
+  let trackHtml = '<option value="sugo" selected>sugo</option>';
+  const trackSel = {
+    tagName: 'SELECT',
+    disabled: false,
+    value: 'sugo',
+    options: [{ value: 'sugo' }],
+    insertAdjacentHTML(_pos, h) { trackHtml = h + trackHtml; this.options.unshift({ value: '' }); },
+    dispatchEvent() {}
+  };
+  const layoutSel = { disabled: false, value: 'gp' };
+  const chkReserved = { disabled: true, checked: false, dataset: { cmRemove: '0' } };
+  const chkFree = { disabled: false, checked: false, dataset: { cmRemove: '1' } };
+  const cspInput = { value: data.cspWelcome.config };
+  const addedView = { innerHTML: '' };
+  const clearBtn = { addEventListener(ev, fn) { if (ev === 'click') clearClick = fn; } };
+
+  const container = {
+    addEventListener() {},
+    querySelector(sel) {
+      if (sel === '#cm-clear-vehicles-btn') return clearBtn;
+      if (sel === '[data-cm-allowed]') return allowedSel;
+      if (sel === '[data-cm-cars]') return hiddenCars;
+      if (sel === '[data-cm-track]') return trackSel;
+      if (sel === '[data-cm-layout]') return layoutSel;
+      if (sel === '[data-cm-csp]') return cspInput;
+      if (sel === '#cm-added-slots') return addedView;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '[data-cm-remove]') return [chkReserved, chkFree];
+      return [];
+    }
+  };
+
+  editor.attach(container, initialInv, data, async () => ({}), async () => ({}), 'local1', null, async () => initialInv);
+  assert.equal(typeof clearClick, 'function');
+
+  clearClick();
+  assert.equal(optA.selected, false);
+  assert.equal(optB.selected, false);
+  assert.equal(hiddenCars.value, '');
+  assert.equal(trackSel.value, '');
+  assert.equal(layoutSel.value, '');
+  assert.equal(chkReserved.checked, false, 'la place réservée protégée ne doit pas être cochée');
+  assert.equal(chkFree.checked, true, 'la place libre doit être cochée pour suppression');
+  assert.doesNotMatch(cspInput.value, /\[CONTENT\]/, 'le bloc [CONTENT] obsolète est nettoyé du brouillon CSP');
+  assert.match(cspInput.value, /\[SCRIPT_2\]/, 'les scripts CSP existants sont préservés');
+  assert.match(addedView.innerHTML, /Sélection vidée dans le brouillon/);
+});
+
