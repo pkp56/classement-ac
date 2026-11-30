@@ -29,9 +29,16 @@ function prepare({config,entry,configRevision,entryRevision,configChanges=[],ent
     if(!found)throw new Error('Circuit introuvable dans le contenu installé');
     if(layout&&(!Array.isArray(found.layouts)||!found.layouts.includes(layout)))throw new Error('Configuration de circuit introuvable');
   }
+  const removedSet=new Set(entryChanges.filter(c=>c&&c.operation==='remove').map(c=>c.id));
+  const newIdMap=new Map();
+  let nextSeqId=0;
+  for(const oldSlot of currentEntries){
+    if(!removedSet.has(oldSlot.id))newIdMap.set(oldSlot.id,nextSeqId++);
+  }
   for(const change of entryChanges){
     if(change.operation==='remove')continue;
-    const slot=slots.find(x=>x.id===change.id),car=inventory.cars.find(x=>x.id===slot.model);
+    const mappedId=change.operation==='add'?change.id:newIdMap.get(change.id);
+    const slot=slots.find(x=>x.id===mappedId),car=slot&&inventory.cars.find(x=>x.id===slot.model);
     if(!car)throw new Error('Voiture introuvable dans le contenu installé');
     if(slot.skin&&(!Array.isArray(car.skins)||!car.skins.includes(slot.skin)))throw new Error('Skin introuvable pour cette voiture');
   }
@@ -44,7 +51,16 @@ function prepare({config,entry,configRevision,entryRevision,configChanges=[],ent
     const max=configPlan.settings.SERVER?.MAX_CLIENTS;
     if(max!=null && (!/^\d+$/.test(max)||Number(max)>slots.length))throw new Error('Le nombre de places est insuffisant');
   }
-  const slotChanges=entryChanges.flatMap(change=>{const old=currentEntries.find(x=>x.id===change.id),slot=slots.find(x=>x.id===change.id);
+  const slotChanges=entryChanges.flatMap(change=>{
+    if(change.operation==='remove'){
+      const old=currentEntries.find(x=>x.id===change.id);
+      return old?[{id:change.id,before:{model:old.model,skin:old.skin},after:null}]:[];
+    }
+    if(change.operation==='add'){
+      const slot=slots.find(x=>x.id===change.id);
+      return slot?[{id:change.id,before:null,after:{model:slot.model,skin:slot.skin}}]:[];
+    }
+    const old=currentEntries.find(x=>x.id===change.id),slot=slots.find(x=>x.id===newIdMap.get(change.id));
     const before=old?{model:old.model,skin:old.skin}:null,after=slot?{model:slot.model,skin:slot.skin}:null;
     return !before||!after||before.model!==after.model||before.skin!==after.skin?[{id:change.id,before,after}]:[];
   });

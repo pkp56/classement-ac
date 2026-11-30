@@ -359,3 +359,73 @@ test('Bouton Vider voitures, circuit & places (brouillon) dans server-manager-ed
   assert.match(addedView.innerHTML, /Sélection vidée dans le brouillon/);
 });
 
+test('Voitures et skins avec points ou espaces, suppression/remplacement des places avec options CM/CSP et racines AC_CONTENT_ROOTS', async t => {
+  const { inventory } = require('../tools/server-manager/inventory');
+  const { inspectEntries, patchEntries } = require('../tools/server-manager/entry-list');
+  const { prepare } = require('../tools/server-manager/plan');
+  const crypto = require('node:crypto');
+  const h = s => crypto.createHash('sha256').update(s).digest('hex');
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-dots-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+  const primaryRoot = path.join(dir, 'primary');
+  const secondaryRoot = path.join(dir, 'secondary');
+  await fs.mkdir(path.join(primaryRoot, 'cars', 'ksk_peugeot_205_gti', 'skins', '01.blanc'), { recursive: true });
+  await fs.mkdir(path.join(primaryRoot, 'tracks', 'charade_spc'), { recursive: true });
+  // Voiture nouvellement installée avec un point dans le nom et dans un 2e dossier (AC_CONTENT_ROOTS)
+  await fs.mkdir(path.join(secondaryRoot, 'cars', 'b16v_peugeot_405_mi16_gr.a', 'skins', '01 red'), { recursive: true });
+
+  const inv = await inventory(primaryRoot, '', [secondaryRoot, path.join(dir, 'missing-drive')]);
+  assert.deepEqual(inv.cars.map(c => c.id), ['b16v_peugeot_405_mi16_gr.a', 'ksk_peugeot_205_gti']);
+  assert.deepEqual(inv.cars[0].skins, ['01 red']);
+  assert.deepEqual(inv.cars[1].skins, ['01.blanc']);
+
+  // Places 1 et 2 avec skins contenant espaces/points ou options CM inconnues (sans GUID) + places 3 et 4 avec voiture à point
+  const entry = [
+    '[CAR_0]', 'MODEL=ksk_peugeot_205_gti', 'SKIN=01.blanc/ext?paint=1', 'GUID=', 'DRIVERNAME=Ancien Pilote',
+    '[CAR_1]', 'MODEL=ksk_peugeot_205_gti', 'SKIN=01.blanc', 'GUID=',
+    '[CAR_2]', 'MODEL=b16v_peugeot_405_mi16_gr.a', 'SKIN=01 red', 'GUID=',
+    '[CAR_3]', 'MODEL=b16v_peugeot_405_mi16_gr.a', 'SKIN=01 red', 'GUID='
+  ].join('\r\n') + '\r\n';
+
+  const inspected = inspectEntries(entry);
+  assert.equal(inspected[1].skin, '01.blanc');
+  assert.equal(inspected[1].skinEditable, true);
+  assert.equal(inspected[2].skin, '01 red');
+  assert.equal(inspected[2].skinEditable, true);
+
+  // Vider toutes les 4 places existantes (y compris CAR_0 avec options CM spéciales) et ajouter 2 nouvelles places en une seule opération !
+  const cfg = '[SERVER]\nNAME=GDSP\nTRACK=charade_spc\nCONFIG_TRACK=\nCARS=ksk_peugeot_205_gti;b16v_peugeot_405_mi16_gr.a\nMAX_CLIENTS=2\n';
+  const plan = prepare({
+    config: cfg,
+    entry,
+    configRevision: h(cfg),
+    entryRevision: h(entry),
+    inventory: inv,
+    configChanges: [{ section: 'SERVER', key: 'CARS', value: 'b16v_peugeot_405_mi16_gr.a' }],
+    entryChanges: [
+      { id: 0, operation: 'remove', force: true },
+      { id: 1, operation: 'remove', force: true },
+      { id: 2, operation: 'remove', force: true },
+      { id: 3, operation: 'remove', force: true },
+      { id: 0, operation: 'add', model: 'b16v_peugeot_405_mi16_gr.a', skin: '01 red' },
+      { id: 1, operation: 'add', model: 'b16v_peugeot_405_mi16_gr.a', skin: '01 red' }
+    ]
+  });
+  assert.equal(plan.configChanges[0].after, 'b16v_peugeot_405_mi16_gr.a');
+  assert.equal(plan.slotChanges.length, 6);
+
+  // Et si on supprime uniquement les places 0 et 1 en gardant les places 2 et 3 : elles sont renumérotées CAR_0 et CAR_1 !
+  const patchedKeep23 = patchEntries(entry, [
+    { id: 0, operation: 'remove', force: true },
+    { id: 1, operation: 'remove', force: true }
+  ]);
+  const remaining = inspectEntries(patchedKeep23);
+  assert.equal(remaining.length, 2);
+  assert.equal(remaining[0].id, 0);
+  assert.equal(remaining[0].model, 'b16v_peugeot_405_mi16_gr.a');
+  assert.equal(remaining[1].id, 1);
+});
+
+

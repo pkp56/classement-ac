@@ -49,18 +49,20 @@
   }
   // Seules les données structurées de la Cup sont reprises. Les durées et le
   // nombre de places restent saisis explicitement par l'administrateur.
+  const SAFE_ID_RE=/^(?!\.+$)(?!.*\.\.)[a-zA-Z0-9_. -]{1,120}$/;
+  const SAFE_SKIN_RE=/^(?!\.+$)(?!.*\.\.)[a-zA-Z0-9_. -]{0,120}$/;
   function cupOptions(event){
     if(event?.kind!=='cup')return {rounds:[],cars:[]};
     const rounds=[];
     for(const [date,raw] of Object.entries(event.data?.customCalendar||{})){
       const list=Array.isArray(raw)?raw:(Array.isArray(raw?.tracks)?raw.tracks:[raw]);
       for(const item of list){
-        const track=String(item?.track||item?.trackId||''),layout=String(item?.layout||item?.layoutId||'');
-        if(/^[a-zA-Z0-9_-]{1,120}$/.test(track)&&(!layout||/^[a-zA-Z0-9_-]{1,120}$/.test(layout)))rounds.push({date,track,layout,name:String(item.trackName||item.name||track)});
+        const track=String(item?.track||item?.trackId||'').trim(),layout=String(item?.layout||item?.layoutId||'').trim();
+        if(SAFE_ID_RE.test(track)&&(!layout||SAFE_ID_RE.test(layout)))rounds.push({date,track,layout,name:String(item.trackName||item.name||track)});
       }
     }
     const seen=new Set();const cars=[];
-    for(const c of event.data?.carSheets||[]){const id=String(c?.id||'');if(/^[a-zA-Z0-9_-]{1,120}$/.test(id)&&!seen.has(id)){seen.add(id);cars.push({id,name:String(c.name||id)});}}
+    for(const c of event.data?.carSheets||[]){const id=String(c?.id||'').trim();if(SAFE_ID_RE.test(id)&&!seen.has(id)){seen.add(id);cars.push({id,name:String(c.name||id)});}}
     return {rounds,cars};
   }
   function cupDraft(data,inventory,event,roundIndex,carId,places,qualify,race){
@@ -95,10 +97,10 @@
     const weather=Object.entries(extra.weather||{}).map(([section,values])=>`<section class="panel"><h3>${esc(section)} · Météo</h3><label><input type="checkbox" data-cm-weather-remove="${Number(section.slice(8))}"> Supprimer cette météo</label><div class="cm-editor-grid">${Object.entries(values).map(([key,value])=>`<label>${esc(weatherLabels[key]||key)} <input class="admin-input" data-cm-section="${esc(section)}" data-cm-key="${esc(key)}" data-cm-original="${esc(value)}" value="${esc(value)}" maxlength="500"></label>`).join('')}</div></section>`).join('')||'<section class="panel"><h3>Météo</h3><p class="note">Aucune météo détectée dans le préréglage.</p></section>';
     const cars=(data?.slots||[]).map(slot=>{
       const car=inventory?.cars?.find(x=>x.id===slot.model),ids=(settings.SERVER?.CARS||'').split(';').filter(Boolean);
-      const models=ids.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" ${slot.cspSkin||slot.skinEditable===false?'disabled':''}>${modelOptions(ids,slot.model)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" value="${esc(slot.model)}" ${slot.cspSkin||slot.skinEditable===false?'disabled':''}>`;
+      const models=ids.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" ${slot.cspSkin?'disabled':''}>${modelOptions(ids,slot.model)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" value="${esc(slot.model)}" ${slot.cspSkin?'disabled':''}>`;
       const skins=car?.skins||[];
-      const skin=skins.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" ${slot.skinEditable===false?'disabled':''}><option value="">—</option>${options(skins,slot.skin)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" value="${esc(slot.skin)}" ${slot.skinEditable===false?'disabled':''}>`;
-      return `<div class="cm-slot"><b>Place ${Number(slot.id)+1}${slot.reserved?' · réservée':''}${slot.cspSkin?' · options CSP conservées':''}${slot.skinEditable===false?' · options inconnues, modification bloquée':''}</b><label>Voiture ${models}</label><label>Skin ${skin}</label><label><input type="checkbox" data-cm-remove="${Number(slot.id)}" ${slot.reserved||slot.cspSkin||slot.skinEditable===false?'disabled':''}> Supprimer</label></div>`;
+      const skin=skins.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" ${slot.skinEditable===false?'data-cm-force="1"':''}><option value="">—</option>${options(skins,slot.skin)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" value="${esc(slot.skin)}" ${slot.skinEditable===false?'data-cm-force="1"':''}>`;
+      return `<div class="cm-slot"><b>Place ${Number(slot.id)+1}${slot.reserved?' · réservée':''}${slot.cspSkin?' · options CSP conservées':''}${slot.skinEditable===false?' · options CM/CSP spéciales (modifiable / supprimable si non réservée)':''}</b><label>Voiture ${models}</label><label>Skin ${skin}</label><label><input type="checkbox" data-cm-remove="${Number(slot.id)}" ${slot.cspSkin||slot.skinEditable===false?'data-cm-force-remove="1"':''} ${slot.reserved?'disabled':''}> Supprimer</label></div>`;
     }).join('');
     const cup=cupOptions(event);
     const cupPanel=event?.kind==='cup'?`<section class="panel"><h3>Préparer une manche de ${esc(event.name||'la Cup')}</h3>
@@ -113,7 +115,7 @@
     const invBanner=inventory
       ?`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span><b>Inventaire détecté :</b> ${Array.isArray(inventory.cars)?inventory.cars.length:0} voiture(s) · ${Array.isArray(inventory.tracks)?inventory.tracks.length:0} circuit(s).</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button><button type="button" class="btn secondary small" id="cm-clear-vehicles-btn">🧹 Vider voitures, circuit &amp; places (brouillon)</button></div>`
       :`<div id="cm-inventory-banner" class="note" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>Inventaire indisponible : les identifiants sont à vérifier dans Content Manager.</span><button type="button" class="btn secondary small" id="cm-refresh-inventory-btn">⟳ Actualiser la liste des voitures et circuits</button><button type="button" class="btn secondary small" id="cm-clear-vehicles-btn">🧹 Vider voitures, circuit &amp; places (brouillon)</button></div>`;
-    return `<div class="cm-editor">${cupPanel}<p class="note"><b>Brouillon :</b> rien n’est enregistré tant que tu ne confirmes pas l’enregistrement. Les champs absents ne sont pas inventés, sauf la variante du circuit et la deuxième course si tu les choisis explicitement. Vérifie les valeurs avec Content Manager.</p>${invBanner}${sections}<section class="panel"><h3>Voitures et places existantes</h3><p class="note">Les réservations pilotes sont conservées. Seules les dernières places sans données protégées peuvent être supprimées.</p>${cars||'<p class="note">Aucune place détectée.</p>'}<div class="cm-slot"><b>Ajouter une place</b><label>Voiture <select class="admin-input" data-cm-add-model><option value="">— Choisir —</option>${options((settings.SERVER?.CARS||'').split(';').filter(Boolean),'')}</select></label><label>Skin <input class="admin-input" data-cm-add-skin placeholder="Facultatif"></label></div><button type="button" class="btn secondary" id="cm-add-slot-btn">+ Ajouter la place au brouillon</button><div id="cm-added-slots" aria-live="polite"></div><p class="note">Clique sur le bouton pour ajouter chaque place au brouillon : elle ne sera enregistrée qu’après vérification et confirmation.</p><p class="note">Ajuste aussi le nombre maximum de pilotes et la liste des voitures autorisées si nécessaire.</p></section>${weather}<section class="panel"><h3>Ajouter une météo</h3><label>Identifiant météo Assetto Corsa <input class="admin-input" data-cm-weather-add placeholder="Ex. 3_clear"></label><p class="note">Valeurs initiales : 18 °C, piste +6 °C, vent nul ; recharge après ajout pour les modifier. Seule la dernière météo peut être supprimée et il faut en conserver au moins une.</p></section><section class="panel"><h3>Options CSP et scripts</h3><p class="note">CSP ${extra.csp?.encodedInTrack?'détecté dans la configuration du circuit':'non identifié dans le circuit'}. Les scripts Race Control et télémétrie existants sont compris dans ces options : ne les efface pas si tu veux les garder.</p>${data.cspWelcome?.available?`<label>Extra options CSP (INI)<textarea class="admin-input" data-cm-csp rows="10" maxlength="65536">${esc(data.cspWelcome.config)}</textarea></label><p class="note">Le message d’accueil reste inchangé. La configuration complète ci-dessus remplacera les options CSP actuelles après confirmation.</p>`:'<p class="note">Fichier CSP indisponible ou chemin non pris en charge : utilise Content Manager.</p>'}<a class="btn secondary" href="/race-control.html" target="_blank" rel="noopener">Ouvrir Race Control</a></section><button type="button" class="btn" id="cm-preview-btn">Voir les changements du brouillon</button><button type="button" class="btn secondary" id="cm-check-btn">Vérifier le brouillon sur le serveur</button><button type="button" class="btn" id="cm-save-btn">Enregistrer après confirmation</button><p class="note">Enregistrement expérimental, désactivé par défaut : nécessite une sauvegarde privée configurée, Content Manager fermé et le serveur sélectionné arrêté. Une interruption peut nécessiter une restauration manuelle.</p><pre class="note" id="cm-preview" style="white-space:pre-wrap"></pre></div>`;
+    return `<div class="cm-editor">${cupPanel}<p class="note"><b>Brouillon :</b> rien n’est enregistré tant que tu ne confirmes pas l’enregistrement. Les champs absents ne sont pas inventés, sauf la variante du circuit et la deuxième course si tu les choisis explicitement. Vérifie les valeurs avec Content Manager.</p>${invBanner}${sections}<section class="panel"><h3>Voitures et places existantes</h3><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><p class="note" style="margin:0">Les réservations pilotes (identifiant Steam) sont conservées. Toutes les places non réservées peuvent être cochées pour suppression ou remplacées.</p><button type="button" class="btn secondary small" id="cm-check-all-remove-btn">☑ Cocher toutes les places supprimables</button></div>${cars||'<p class="note">Aucune place détectée.</p>'}<div class="cm-slot"><b>Ajouter des places</b><label>Voiture <select class="admin-input" data-cm-add-model><option value="">— Choisir —</option>${options((settings.SERVER?.CARS||'').split(';').filter(Boolean),'')}</select></label><label>Skin <input class="admin-input" data-cm-add-skin placeholder="Facultatif (ou auto si vide)"></label><label>Nombre <input class="admin-input" type="number" min="1" max="100" value="1" data-cm-add-count style="max-width:90px"></label></div><button type="button" class="btn secondary" id="cm-add-slot-btn">+ Ajouter au brouillon</button><div id="cm-added-slots" aria-live="polite"></div><p class="note">Tu peux supprimer les anciennes places et ajouter tes nouvelles places dans le même enregistrement. Ajuste aussi le nombre maximum de pilotes et les voitures autorisées si nécessaire.</p></section>${weather}<section class="panel"><h3>Ajouter une météo</h3><label>Identifiant météo Assetto Corsa <input class="admin-input" data-cm-weather-add placeholder="Ex. 3_clear"></label><p class="note">Valeurs initiales : 18 °C, piste +6 °C, vent nul ; recharge après ajout pour les modifier. Seule la dernière météo peut être supprimée et il faut en conserver au moins une.</p></section><section class="panel"><h3>Options CSP et scripts</h3><p class="note">CSP ${extra.csp?.encodedInTrack?'détecté dans la configuration du circuit':'non identifié dans le circuit'}. Les scripts Race Control et télémétrie existants sont compris dans ces options : ne les efface pas si tu veux les garder.</p>${data.cspWelcome?.available?`<label>Extra options CSP (INI)<textarea class="admin-input" data-cm-csp rows="10" maxlength="65536">${esc(data.cspWelcome.config)}</textarea></label><p class="note">Le message d’accueil reste inchangé. La configuration complète ci-dessus remplacera les options CSP actuelles après confirmation.</p>`:'<p class="note">Fichier CSP indisponible ou chemin non pris en charge : utilise Content Manager.</p>'}<a class="btn secondary" href="/race-control.html" target="_blank" rel="noopener">Ouvrir Race Control</a></section><button type="button" class="btn" id="cm-preview-btn">Voir les changements du brouillon</button><button type="button" class="btn secondary" id="cm-check-btn">Vérifier le brouillon sur le serveur</button><button type="button" class="btn" id="cm-save-btn">Enregistrer après confirmation</button><p class="note">Enregistrement expérimental, désactivé par défaut : nécessite une sauvegarde privée configurée, Content Manager fermé et le serveur sélectionné arrêté. Une interruption peut nécessiter une restauration manuelle.</p><pre class="note" id="cm-preview" style="white-space:pre-wrap"></pre></div>`;
   }
   function collect(container){
     const changes=[];
@@ -246,13 +248,26 @@
         showAdded();out.textContent='Brouillon préparé, aucun fichier modifié. Vérifie les places et les skins, puis utilise Vérifier le brouillon. Setup fixe et course 2 non configurés.';
       }catch(error){out.textContent=error.message||'Préparation impossible. Aucun fichier modifié.';}
     });
+    container.querySelector('#cm-check-all-remove-btn')?.addEventListener('click',()=>{
+      const boxes=[...container.querySelectorAll('[data-cm-remove]')].filter(chk=>!chk.disabled);
+      const shouldCheck=boxes.some(chk=>!chk.checked);
+      for(const chk of boxes)chk.checked=shouldCheck;
+      showAdded(shouldCheck?`${boxes.length} place(s) existante(s) cochée(s) pour suppression.`:'Suppression des places existantes décochée.');
+    });
     container.querySelector('#cm-add-slot-btn')?.addEventListener('click',()=>{
       const model=container.querySelector('[data-cm-add-model]')?.value.trim()||'',skin=container.querySelector('[data-cm-add-skin]')?.value.trim()||'';
+      const rawCount=container.querySelector('[data-cm-add-count]')?.value;
+      const count=rawCount==null||rawCount===''?1:Math.max(1,Math.min(100,Number.parseInt(rawCount,10)||1));
       const allowed=(container.querySelector('[data-cm-cars]')?.value??container.querySelector('[data-cm-section="SERVER"][data-cm-key="CARS"]')?.value??data.settings?.SERVER?.CARS??'').split(';').map(x=>x.trim()).filter(Boolean);
       if(!model||!allowed.includes(model)){showAdded('Choisis une voiture autorisée avant d’ajouter une place.');return;}
-      if(!/^[a-zA-Z0-9_-]{1,120}$/.test(model)||! /^[a-zA-Z0-9_-]{0,120}$/.test(skin)){showAdded('Identifiant de voiture ou skin invalide.');return;}
-      if(additions.length>=200){showAdded('Limite de 200 modifications de places par enregistrement.');return;}
-      additions.push({model,skin});showAdded('Place ajoutée au brouillon, aucun fichier modifié.');
+      if(!SAFE_ID_RE.test(model)||!SAFE_SKIN_RE.test(skin)){showAdded('Identifiant de voiture ou skin invalide.');return;}
+      if(additions.length+count>200){showAdded('Limite de 200 modifications de places par enregistrement.');return;}
+      const carSkins=currentInventory?.cars?.find(c=>c.id===model)?.skins||[];
+      for(let i=0;i<count;i++){
+        const chosenSkin=skin||(carSkins.length?carSkins[(additions.length)%carSkins.length]:'');
+        additions.push({model,skin:chosenSkin});
+      }
+      showAdded(count>1?`${count} places ajoutées au brouillon, aucun fichier modifié.`:'Place ajoutée au brouillon, aucun fichier modifié.');
     });
     container.addEventListener('click',event=>{
       const button=event.target.closest?.('[data-cm-undo-add]');
@@ -288,7 +303,9 @@
     });
     async function send(event,saving){
       const out=container.querySelector('#cm-preview'),changes=collect(container);
-      const removed=[...container.querySelectorAll('[data-cm-remove]:checked')].map(el=>Number(el.dataset.cmRemove));
+      const removedEls=[...container.querySelectorAll('[data-cm-remove]:checked')];
+      const removed=removedEls.map(el=>Number(el.dataset.cmRemove));
+      const forceRemovedSet=new Set(removedEls.filter(el=>el.dataset.cmForceRemove==='1').map(el=>Number(el.dataset.cmRemove)));
       const weatherRemoved=[...container.querySelectorAll('[data-cm-weather-remove]:checked')].map(el=>Number(el.dataset.cmWeatherRemove)).sort((a,b)=>b-a);
       const weatherAdd=container.querySelector('[data-cm-weather-add]')?.value.trim()||'';
       const cspValue=container.querySelector('[data-cm-csp]')?.value;
@@ -296,20 +313,28 @@
       const raceModeEl=container.querySelector('[data-race-mode]'),raceValueEl=container.querySelector('[data-race-value]');
       const raceChanged=!!raceModeEl&&(raceModeEl.value!==raceModeEl.dataset.original||raceValueEl.value!==raceValueEl.dataset.original);
       if(!changes.length&&!removed.length&&!additions.length&&!weatherRemoved.length&&!weatherAdd&&!cspIsChanged&&!raceChanged){out.textContent='Aucun changement dans le brouillon.';return;}
-      const configChanges=[],slots=new Map();
+      const configChanges=[],slots=new Map(),entryAdditions=[];
       for(const c of changes){
         if(c.section){
           configChanges.push({section:c.section,key:c.key,value:c.after});
         }else{
+          // Ignorer automatiquement une modification sur une place qu'on supprime
+          if(removed.includes(c.slot))continue;
           if(!slots.has(c.slot))slots.set(c.slot,{id:c.slot});
           slots.get(c.slot)[c.key]=c.after;
+          const fieldEl=container.querySelector(`[data-cm-slot="${c.slot}"][data-cm-slot-field="${c.key}"]`);
+          if(fieldEl?.dataset?.cmForce==='1')slots.get(c.slot).force=true;
         }
       }
-      for(const slot of removed){if(slots.has(slot)){out.textContent='Annule les modifications des places à supprimer avant de continuer.';return;}slots.set(slot,{id:slot,operation:'remove'});}
+      const totalExisting=(data.slots||[]).length;
+      const sortedRemovedDesc=[...removed].sort((a,b)=>b-a);
+      const isNonContiguousTail=sortedRemovedDesc.some((slotId,idx)=>slotId!==totalExisting-1-idx);
+      for(const slot of removed){
+        slots.set(slot,{id:slot,operation:'remove',...(forceRemovedSet.has(slot)||isNonContiguousTail?{force:true}:{})});
+      }
       if(additions.length){
-        if(removed.length){out.textContent='Enregistre les suppressions avant d’ajouter une place.';return;}
-        const next=data.slots.length?Math.max(...data.slots.map(x=>x.id))+1:0;
-        additions.forEach((slot,i)=>slots.set(next+i,{id:next+i,operation:'add',...slot}));
+        const remainingCount=totalExisting-removed.length;
+        additions.forEach((slot,i)=>entryAdditions.push({id:remainingCount+i,operation:'add',...slot}));
       }
       if(weatherRemoved.length&&weatherAdd){out.textContent='Enregistre les suppressions avant d’ajouter une météo.';return;}
       const weatherChanges=weatherRemoved.map(id=>({id,operation:'remove'}));
@@ -318,7 +343,7 @@
       if(saving&&!global.confirm(`Enregistrer sur ${id==='local1'?'Serveur CM 1':'Serveur CM 2'} ? Content Manager doit être fermé et le serveur arrêté. Une sauvegarde sera créée ; une interruption peut nécessiter une restauration manuelle.`))return;
       event.target.disabled=true;out.textContent='Vérification…';
       try{
-        const payload={configRevision:data.revision,entryRevision:data.entryRevision,configChanges,entryChanges:[...slots.values()],weatherChanges,...(raceChanged?{raceMode:{mode:raceModeEl.value,value:raceValueEl.value}}:{}),...(cspIsChanged?{cspConfig:cspValue,welcomeRevision:data.cspWelcome.revision}:{})};
+        const payload={configRevision:data.revision,entryRevision:data.entryRevision,configChanges,entryChanges:[...slots.values(),...entryAdditions],weatherChanges,...(raceChanged?{raceMode:{mode:raceModeEl.value,value:raceValueEl.value}}:{}),...(cspIsChanged?{cspConfig:cspValue,welcomeRevision:data.cspWelcome.revision}:{})};
         const result=await (saving?save({...payload,confirmation:id,cmClosed:true}):check(payload));
         const plan=saving?result.plan:result;
         const lines=[...plan.configChanges.map(c=>`${c.section} · ${c.key} : ${c.before||'(vide)'} → ${c.after||'(vide)'}`),...plan.slotChanges.map(c=>`Place ${c.id+1} : ${c.before?c.before.model+' / '+c.before.skin:'(nouvelle)'} → ${c.after?c.after.model+' / '+c.after.skin:'(supprimée)'}`),...(plan.weatherChanges||[]).map(c=>`Météo ${c.id+1} : ${c.before?'existante':'(nouvelle)'} → ${c.after?(c.after.__CM_GRAPHICS||c.after.GRAPHICS||'existante'):'(supprimée)'}`)];

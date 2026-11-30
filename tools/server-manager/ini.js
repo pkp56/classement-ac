@@ -34,13 +34,16 @@ function keyAllowed(section,key){
   if(Object.hasOwn(ALLOWED,base)&&ALLOWED[base].has(key))return true;
   return /^WEATHER_\d{1,3}$/.test(section)&&WEATHER_FIELDS.has(key);
 }
+function isSafeIdentifier(v){
+  return typeof v==='string'&&v.length>=1&&v.length<=120&&v!=='.'&&v!=='..'&&!v.includes('..')&&v===v.trim()&&/^[a-zA-Z0-9_. -]+$/.test(v);
+}
 function validate(section,key,value){
   if(value.length>500 || /[\r\n\x00-\x1f]/.test(value))throw new Error('Valeur invalide');
   if((BOOLS.has(key)||key==='ENABLED')&&!['0','1'].includes(value))throw new Error('Valeur booléenne invalide');
   if(key==='REVERSED_GRID_RACE_POSITIONS'&&(!/^(?:-1|0|[1-9]\d*)$/.test(value)||Number(value)>200))throw new Error('Grille inversée invalide');
   if(key==='IS_OPEN' && !(baseSession(section)==='RACE'?['0','1','2']:['0','1']).includes(value))throw new Error('État de session invalide');
-  if(IDS.has(key)&&((key==='TRACK'&&!value)||(value&&!/^[a-zA-Z0-9_-]+$/.test(value))))throw new Error('Identifiant invalide');
-  if(key==='CARS'&&(!value||!value.split(';').every(v=>/^[a-zA-Z0-9_-]+$/.test(v))))throw new Error('Liste de voitures invalide');
+  if(IDS.has(key)&&((key==='TRACK'&&!value)||(value&&!isSafeIdentifier(value))))throw new Error('Identifiant invalide');
+  if(key==='CARS'&&(!value||!value.split(';').every(v=>isSafeIdentifier(v))))throw new Error('Liste de voitures invalide');
   if(/^WEATHER_\d{1,3}$/.test(section)){
     if(key==='GRAPHICS'||key==='__CM_GRAPHICS'){
       if(!/^[a-zA-Z0-9_-]{1,120}$/.test(value))throw new Error('Identifiant météo invalide');
@@ -98,9 +101,10 @@ function inspectPluginTest(text,{listenPort,pluginPort,host}={}){
  return true;
 }
 function trackParts(raw){
-  if(/^[a-zA-Z0-9_-]+$/.test(raw))return {prefix:'',id:raw};
-  const match=raw.match(/^(csp\/\d+\/\.\.\/(?:[a-zA-Z0-9_-]+\/\.\.\/)?)([a-zA-Z0-9_-]+)$/);
-  return match?{prefix:match[1],id:match[2]}:null;
+  if(isSafeIdentifier(raw))return {prefix:'',id:raw};
+  const match=raw.match(/^(csp\/\d+\/\.\.\/(?:[a-zA-Z0-9_-]+\/\.\.\/)?)([a-zA-Z0-9_. -]+)$/);
+  if(match&&isSafeIdentifier(match[2]))return {prefix:match[1],id:match[2]};
+  return null;
 }
 function inspectExtra(text){
   const {sections,entries}=parse(text), sessions={},inactiveSessions={};

@@ -19,7 +19,7 @@ const { isKunosId, parseLenientJson } = require('../lib/local-mods');
 const { inspectIni, trackParts } = require('./ini');
 const { readFiles } = require('./presets');
 
-const VALID_ID = /^[a-zA-Z0-9_-]{1,120}$/;
+const VALID_ID = /^(?!\.+$)(?!.*\.\.)[a-zA-Z0-9_. -]{1,120}$/;
 const MAX_MOD_BYTES = 1024 * 1024 * 1024; // 1 Gio max par archive mod
 const MAX_MOD_FILES = 15000;
 
