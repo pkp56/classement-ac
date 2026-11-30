@@ -34,7 +34,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|live-history|mobile-updates)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1164,6 +1164,82 @@ app.get('/api/server-manager/presets/:id',async(req,res)=>{
     const result=await require('./tools/server-manager/presets').readPreset(root,req.params.id);
     res.json(result);
   }catch(e){res.status(503).json({error:'Préréglage indisponible ou illisible. Aucun fichier modifié.'});}
+});
+
+// --- DISTRIBUTION DES MODS MANQUANTS POUR CONTENT MANAGER ("Install missing content") ---
+function cmContentRootsFor(serverRoot){
+  const primary=String(process.env.GDSP_AC_CONTENT_ROOT||(serverRoot&&path.join(serverRoot,'..','content'))||'').trim();
+  const extra=String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim();
+  return [primary,extra].filter(p=>p&&path.isAbsolute(p));
+}
+function cmModCacheDir(){
+  return process.env.GDSP_CM_MODS_CACHE_DIR
+    ?path.resolve(process.env.GDSP_CM_MODS_CACHE_DIR)
+    :require('./tools/server-manager/missing-content').defaultCacheDir(ROOT);
+}
+function resolvePublicBaseUrl(req){
+  const cfg=String(process.env.PUBLIC_SITE_URL||'').trim().replace(/\/+$/,'');
+  if(cfg)return cfg;
+  const host=(req.get('x-forwarded-host')||req.get('host')||'').split(',')[0].trim();
+  const proto=String(req.get('x-forwarded-proto')||req.protocol||'https').split(',')[0].trim()||'https';
+  return host?`${proto}://${host}`:'https://gdsp.duckdns.org';
+}
+app.get('/api/server-manager/presets/:id/missing-content',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const contentRoots=cmContentRootsFor(root);
+  if(!contentRoots.length)return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
+  try{
+    const status=await require('./tools/server-manager/missing-content').inspectServerMods({
+      serverRoot:root,contentRoots,cacheDir:cmModCacheDir(),serverId:id,publicSiteUrl:resolvePublicBaseUrl(req)
+    });
+    res.json(status);
+  }catch(e){res.status(503).json({error:'Inspection des mods du serveur indisponible.'});}
+});
+app.post('/api/server-manager/presets/:id/missing-content/publish',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const contentRoots=cmContentRootsFor(root);
+  if(!contentRoots.length)return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
+  const wantCmJson=req.body?.writeCmContentJson===true&&process.env.GDSP_CM_WRITES_ENABLED==='1';
+  try{
+    const result=await cmExclusive(()=>require('./tools/server-manager/missing-content').publishServerMods({
+      serverRoot:root,contentRoots,cacheDir:cmModCacheDir(),serverId:id,
+      publicSiteUrl:resolvePublicBaseUrl(req),writeCmContentJson:wantCmJson
+    }));
+    res.json(result);
+  }catch(e){
+    const msg=String(e&&e.message||'');
+    res.status(400).json({error:/^(Une opération serveur est déjà en cours\.|Ce mod dépasse|Ce mod contient trop|Dossier du mod)/.test(msg)?msg:'Préparation des archives ZIP impossible.'});
+  }
+});
+app.get('/api/public/cm-mods/:serverId/:kind(cars|tracks)/:modFile',async(req,res)=>{
+  const serverId=String(req.params.serverId||'');
+  const kind=req.params.kind==='cars'?'car':'track';
+  const rawFile=String(req.params.modFile||'');
+  if(!rawFile.toLowerCase().endsWith('.zip'))return res.status(404).end();
+  const modId=rawFile.slice(0,-4);
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!root||!path.isAbsolute(root))return res.status(404).end();
+  try{
+    const found=await require('./tools/server-manager/missing-content').resolvePublishedModZip({
+      serverRoot:root,cacheDir:cmModCacheDir(),serverId,kind,id:modId
+    });
+    if(!found)return res.status(404).end();
+    res.set({
+      'Content-Type':'application/zip',
+      'Content-Disposition':`attachment; filename="${found.filename}"`,
+      'Cache-Control':'public, max-age=300',
+      'X-Content-Type-Options':'nosniff'
+    });
+    return res.sendFile(found.path);
+  }catch(_){return res.status(404).end();}
 });
 
 // --- TÉLÉMÉTRIE & BoP (application séparée, schéma `telemetry`) --------------
