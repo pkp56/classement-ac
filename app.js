@@ -1061,6 +1061,13 @@ function cmOptionalContentRoots(){
   if(!raw)return [];
   return String(raw).split(';').map(s=>s.trim()).filter(p=>p&&path.isAbsolute(p));
 }
+// Messages métier non sensibles (aucun chemin disque, secret, port ou GUID)
+// renvoyés lisiblement à l'administrateur lors d'un aperçu ou d'un enregistrement.
+function isSafeServerManagerError(msg){
+  if(typeof msg!=='string'||!msg||msg.length>300)return false;
+  if(/[\\/]|\b[A-Za-z]:/.test(msg))return false;
+  return /^(Confirmation du serveur nécessaire\.|Ferme Content Manager et arrête le serveur avant toute modification\.|Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Le message CSP a changé : recharge avant de modifier|Les messages CM et serveur diffèrent : vérifier dans CM|Message CM non configuré|Message CM indisponible ou non sûr|Message CM invalide|Chemin du message CM non pris en charge|Message CSP trop long|Configuration CSP invalide|Configuration CSP illisible|Séparateur CSP ambigu|Message d’accueil invalide ou trop long|Une opération est en cours ou nécessite une restauration manuelle\.|Un lancement précédent n’a pas encore été vérifié\.|Aucune modification effective\.|Aucune modification à préparer|Chemins non configurés\.?|Dossier de sauvegarde non sûr\.?|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places .*|Le nombre de places .*|Liste des voitures du serveur indisponible.*|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP.*|Nom géré par Content Manager : modification non prise en charge|Météo WeatherFX : changement du type non pris en charge|Durée inactive pour une course en tours : utiliser Content Manager|Changement de mode de course : utiliser Content Manager|Mode de course ambigu|Modifications de course contradictoires|Annule les modifications de la météo à supprimer|Paramètre non autorisé|Paramètre absent.*|Paramètre demandé plusieurs fois|Valeur invalide|Valeur booléenne invalide|Valeur entière attendue|Valeur météo invalide|Identifiant météo invalide|Grille inversée invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Nouvelle place invalide|Identifiant de voiture ou skin invalide|Place contenant des données à conserver.*|Seules les dernières places peuvent être supprimées|Numérotation des places non continue|Numérotation de nouvelle place invalide|Options CSP de place ambiguës|Voiture avec options CSP : changement non pris en charge)/.test(msg);
+}
 app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
@@ -1078,8 +1085,8 @@ app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
     result.cspChanged=hasCsp&&next!==welcome.local;
     res.json(result);
   }catch(e){
-    const safe=/^(Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Aucune modification à préparer|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places ne figure pas dans la liste serveur|Le nombre de places est insuffisant|Liste des voitures du serveur indisponible|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP : modification non prise en charge|Nom géré par Content Manager : modification non prise en charge|Paramètre non autorisé|Valeur invalide|Valeur booléenne invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Identifiant de voiture ou skin invalide|Place contenant des données à conserver.*|Seules les dernières places peuvent être supprimées|Numérotation de nouvelle place invalide|Options CSP de place ambiguës|Voiture avec options CSP : changement non pris en charge)$/;
-    res.status(400).json({error:safe.test(e.message)?e.message:'Aperçu impossible : paramètres invalides ou fichiers indisponibles. Aucun fichier modifié.'});
+    const msg=String(e&&e.message||'');
+    res.status(400).json({error:isSafeServerManagerError(msg)?msg:'Aperçu impossible : paramètres invalides ou fichiers indisponibles. Aucun fichier modifié.'});
   }
 });
 let cmOperationBusy=false,cmController=null;
@@ -1098,9 +1105,12 @@ app.post('/api/server-manager/presets/:id/:action(start|stop)',async(req,res)=>{
   if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
   if(process.env.GDSP_CM_CONTROL_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Contrôle désactivé : essais Windows requis.'});
   if(req.body?.confirmation!==id)return res.status(400).json({error:'Confirmation du serveur nécessaire.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||'').trim();
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
+  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
   if(!path.isAbsolute(root)||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Configuration du contrôle incomplète.'});
   try{
+    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
     const result=await cmExclusive(async()=>{
       const controller=getCmController(root,backupRoot);
       if(action==='start'){
@@ -1131,16 +1141,19 @@ app.post('/api/server-manager/presets/:id/save',async(req,res)=>{
   if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Enregistrement désactivé : configuration et essais Windows requis.'});
   const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
   const contentRoot=String(process.env.GDSP_AC_CONTENT_ROOT||(root&&path.join(root,'..','content'))||'').trim();
-  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||'').trim();
+  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
+  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
+  if(!backupRoot||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Dossier de sauvegarde non configuré : renseigne GDSP_AC_BACKUP_ROOT dans .env.'});
   const body=req.body||{};
   if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
   try{
+    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
     const result=await cmExclusive(()=>require('./tools/server-manager/save').save({root,contentRoot,extraContentRoot:String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim(),optionalContentRoots:cmOptionalContentRoots(),backupRoot,publicRoot:ROOT,id,confirmation:body.confirmation,configRevision:body.configRevision,entryRevision:body.entryRevision,configChanges:body.configChanges,entryChanges:body.entryChanges,weatherChanges:body.weatherChanges,raceMode:body.raceMode,cspConfig:body.cspConfig,welcomeRevision:body.welcomeRevision},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
     res.json(result);
   }catch(e){
     if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:'Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.',code:e.code});
-    const safe=/^(Confirmation du serveur nécessaire\.|Ferme Content Manager et arrête le serveur avant toute modification\.|Les fichiers ont changé : recharge avant de modifier\.|Une opération est en cours ou nécessite une restauration manuelle\.|Aucune modification effective\.)$/;
-    res.status(400).json({error:safe.test(e.message)?e.message:'Enregistrement refusé : vérifie la configuration et le brouillon. Aucun fichier modifié.'});
+    const msg=String(e&&e.message||'');
+    res.status(400).json({error:isSafeServerManagerError(msg)?msg:'Enregistrement refusé : vérifie la configuration et le brouillon. Aucun fichier modifié.'});
   }
 });
 app.get('/api/server-manager/inventory',async(req,res)=>{

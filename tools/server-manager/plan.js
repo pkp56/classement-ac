@@ -44,12 +44,13 @@ function prepare({config,entry,configRevision,entryRevision,configChanges=[],ent
   }
   if(entryChanges.length||configChanges.some(x=>String(x.section).toUpperCase()==='SERVER'&&['CARS','MAX_CLIENTS'].includes(String(x.key).toUpperCase()))){
     const declared=configPlan.settings.SERVER?.CARS;
-    if(!declared)throw new Error('Liste des voitures du serveur indisponible');
+    if(!declared)throw new Error('Liste des voitures du serveur indisponible (sélectionne au moins une voiture autorisée)');
     const permitted=new Set(declared.split(';').map(x=>x.trim()).filter(Boolean));
     if(configChanges.some(x=>String(x.section).toUpperCase()==='SERVER'&&String(x.key).toUpperCase()==='CARS')&&[...permitted].some(id=>!inventory.cars.some(car=>car.id===id)))throw new Error('Voiture autorisée introuvable dans le contenu installé');
-    if(slots.some(slot=>!permitted.has(slot.model)))throw new Error('Une voiture des places ne figure pas dans la liste serveur');
+    const unauthorizedSlot=slots.find(slot=>!permitted.has(slot.model));
+    if(unauthorizedSlot)throw new Error(`Une voiture des places (${unauthorizedSlot.model}) ne figure pas dans les voitures autorisées du serveur`);
     const max=configPlan.settings.SERVER?.MAX_CLIENTS;
-    if(max!=null && (!/^\d+$/.test(max)||Number(max)>slots.length))throw new Error('Le nombre de places est insuffisant');
+    if(max!=null && (!/^\d+$/.test(max)||Number(max)>slots.length))throw new Error(`Le nombre de places est insuffisant (${slots.length} place(s) pour ${max} pilotes maximum : ajoute des places ou baisse le nombre maximum de pilotes)`);
   }
   const slotChanges=entryChanges.flatMap(change=>{
     if(change.operation==='remove'){

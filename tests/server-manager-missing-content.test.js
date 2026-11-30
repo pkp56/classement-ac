@@ -426,6 +426,61 @@ test('Voitures et skins avec points ou espaces, suppression/remplacement des pla
   assert.equal(remaining[0].id, 0);
   assert.equal(remaining[0].model, 'b16v_peugeot_405_mi16_gr.a');
   assert.equal(remaining[1].id, 1);
+
+  // Et si MAX_CLIENTS (ex: 24) dépasse le nombre de nouvelles places ajoutées (ex: 3),
+  // l'éditeur ajuste automatiquement MAX_CLIENTS pour éviter un refus d'enregistrement !
+  const vm = require('node:vm');
+  const editorCode = await fs.readFile(path.join(root, 'assets/server-manager-editor.js'), 'utf8');
+  const sb = { window: {}, confirm: () => true, Event: class { constructor(type) { this.type = type; } } };
+  vm.runInNewContext(editorCode, sb);
+  const editor = sb.window.gdspServerEditor;
+
+  let capturedPayload = null;
+  let checkBtnClick = null;
+  let addSlotClick = null;
+  const maxField = { disabled: false, value: '24', dataset: { cmOriginal: '24', cmSection: 'SERVER', cmKey: 'MAX_CLIENTS' } };
+  const addModel = { value: 'b16v_peugeot_405_mi16_gr.a' };
+  const addSkin = { value: '' };
+  const addCount = { value: '3' };
+  const previewOut = { textContent: '' };
+  const checkBtn = { disabled: false, addEventListener(ev, fn) { if (ev === 'click') checkBtnClick = fn; } };
+  const addSlotBtn = { addEventListener(ev, fn) { if (ev === 'click') addSlotClick = fn; } };
+  const rmBoxes = [0, 1, 2, 3].map(id => ({ checked: true, disabled: false, dataset: { cmRemove: String(id), cmForceRemove: '1' } }));
+
+  const mockContainer = {
+    addEventListener() {},
+    querySelector(sel) {
+      if (sel === '#cm-check-btn') return checkBtn;
+      if (sel === '#cm-add-slot-btn') return addSlotBtn;
+      if (sel === '[data-cm-add-model]') return addModel;
+      if (sel === '[data-cm-add-skin]') return addSkin;
+      if (sel === '[data-cm-add-count]') return addCount;
+      if (sel === '[data-cm-section="SERVER"][data-cm-key="MAX_CLIENTS"]') return maxField;
+      if (sel === '#cm-preview') return previewOut;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === '[data-cm-original]') return [maxField];
+      if (sel === '[data-cm-remove]:checked') return rmBoxes;
+      return [];
+    }
+  };
+
+  editor.attach(
+    mockContainer,
+    inv,
+    { revision: 'r1', entryRevision: 'e1', slots: inspected, settings: { SERVER: { CARS: 'b16v_peugeot_405_mi16_gr.a', MAX_CLIENTS: '24' } } },
+    async body => { capturedPayload = body; return { configChanges: [], slotChanges: [], weatherChanges: [] }; },
+    async () => ({}),
+    'local2'
+  );
+
+  addSlotClick();
+  await checkBtnClick({ target: checkBtn });
+  assert.ok(capturedPayload);
+  assert.equal(maxField.value, '3', 'MAX_CLIENTS a été abaissé automatiquement au nombre réel de places (3)');
+  assert.ok(capturedPayload.configChanges.some(c => c.key === 'MAX_CLIENTS' && c.value === '3'));
+  assert.equal(capturedPayload.entryChanges.filter(c => c.operation === 'add').length, 3);
 });
 
 
