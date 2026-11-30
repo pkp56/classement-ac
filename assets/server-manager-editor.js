@@ -336,6 +336,21 @@
         const remainingCount=totalExisting-removed.length;
         additions.forEach((slot,i)=>entryAdditions.push({id:remainingCount+i,operation:'add',...slot}));
       }
+      // Si des places ont été ajoutées ou supprimées et que MAX_CLIENTS n'a pas été ajusté manuellement :
+      // si MAX_CLIENTS dépasse le nouveau total de places (ce que plan.js refuserait), on l'ajuste automatiquement au nombre de places !
+      const maxField=container.querySelector('[data-cm-section="SERVER"][data-cm-key="MAX_CLIENTS"]');
+      const finalSlotsCount=totalExisting-removed.length+additions.length;
+      if(maxField&&!maxField.disabled&&(removed.length>0||additions.length>0)&&finalSlotsCount>=1){
+        const curMax=Number.parseInt(String(maxField.value||'').trim(),10);
+        if(Number.isInteger(curMax)&&curMax>finalSlotsCount){
+          maxField.value=String(finalSlotsCount);
+          const idx=configChanges.findIndex(c=>c.section==='SERVER'&&c.key==='MAX_CLIENTS');
+          if(idx>=0)configChanges.splice(idx,1);
+          if(String(finalSlotsCount)!==maxField.dataset.cmOriginal){
+            configChanges.push({section:'SERVER',key:'MAX_CLIENTS',value:String(finalSlotsCount)});
+          }
+        }
+      }
       if(weatherRemoved.length&&weatherAdd){out.textContent='Enregistre les suppressions avant d’ajouter une météo.';return;}
       const weatherChanges=weatherRemoved.map(id=>({id,operation:'remove'}));
       if(weatherAdd){const ids=Object.keys(data.extra?.weather||{}).map(x=>Number(x.slice(8)));weatherChanges.push({id:ids.length?Math.max(...ids)+1:0,operation:'add',graphics:weatherAdd});}
