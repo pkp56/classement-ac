@@ -2261,16 +2261,22 @@ test('Refuser la seconde confirmation ne lance pas le serveur',async()=>{
  assert.equal(getElementById('cm-server-status').textContent,'Lancement annulé.');
 });
 
-test('Événement clôturé : nombre de pilotes sans lien d’inscription, même sans résultat',async()=>{
+test('Événement clôturé : nombre de pilotes sans lien d’inscription et titre « Podium » sans « provisoire »',async()=>{
   const {sandbox}=makeBrowser();await new Promise(r=>setImmediate(r));
   const run=src=>vm.runInContext(src,sandbox);
   run("eventContext={slug:'test',name:'Test',kind:'archive',data:{eventInfo:{registrationUrl:'https://example.org/inscription'}}}; rounds=()=>[]; allDrivers=()=>[{id:'a'},{id:'b'}]");
+  const homeEmpty=run('eventHome()');
   const card=()=>run('eventHome()').match(/<div class="ev-kpi gold">[\s\S]*?<\/div>/)[0];
   assert.match(card(),/Pilotes engagés<\/span><strong>2<\/strong>/);
   assert.doesNotMatch(card(),/ev-register|Inscriptions|<svg/);
-  run('allDrivers=()=>[]');
-  assert.match(card(),/<strong>0<\/strong>/);assert.doesNotMatch(card(),/ev-register|Inscriptions|<svg/);
-  run("eventContext.kind='championship'");
+  assert.doesNotMatch(homeEmpty,/Podium provisoire/i);
+  assert.match(homeEmpty,/<h2[^>]*>Podium<\/h2>/);
+  // Avec manches et résultats, l'événement archivé affiche « Podium » (sans « provisoire »), alors qu'un événement actif affiche « Podium provisoire »
+  run("sessions=[{type:'RACE',date:'2026-08-19T21:00:00Z',track:'nurburgring1967',results:[{id:'p1',name:'Alexou33',team:'APR',laps:5,time:500000,best:98000}],laps:[]}]; rounds=()=>{const m=groupSessionsByDate(sessions);return m.map((g,i)=>({date:g.date,sessions:g.sessions,track:g.sessions[0].track,number:i+1}));}; allDrivers=()=>[{id:'p1',name:'Alexou33',team:'APR'}]");
+  const archivedWithResults=run('eventHome()');
+  assert.match(archivedWithResults,/<h2[^>]*>Podium<\/h2>/);
+  assert.doesNotMatch(archivedWithResults,/Podium provisoire/i);
+  run("eventContext.kind='championship'; rounds=()=>[]; allDrivers=()=>[]");
   assert.match(card(),/ev-register/);
   run("allDrivers=()=>[{id:'a'}]");assert.match(card(),/<strong>1<\/strong>[\s\S]*ev-register/);
 });
