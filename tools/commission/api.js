@@ -14,6 +14,7 @@ const {
   cleanText,
   cleanSingleLine,
   cleanSafeHttpUrl,
+  eventCommissionMode,
   groupEventRounds,
   sessionDisplayLabel,
   buildDriverDirectory,
@@ -182,8 +183,10 @@ function createIpLimiter({ windowMs = 15 * 60 * 1000, max = 12, now = () => Date
 function buildEventsCatalogForCommission(fullEvents = []) {
   return fullEvents
     .filter(ev => ev && ev.slug && !ev._deleted && ev.name !== '[DELETED]' && !ev.points_config?._deleted && !ev.data?._deleted)
+    .filter(ev => eventCommissionMode(ev) !== 'none')
     .map(ev => {
       const data = ev.data || {};
+      const mode = eventCommissionMode(ev);
       const manual = (data.manualDrivers && typeof data.manualDrivers === 'object') ? data.manualDrivers : {};
       const rounds = groupEventRounds(data.sessions);
       const driversMap = new Map();
@@ -221,6 +224,7 @@ function buildEventsCatalogForCommission(fullEvents = []) {
         slug: ev.slug,
         name: ev.name || ev.slug,
         kind: ev.kind || 'championship',
+        commissionMode: mode,
         drivers: [...driversMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')),
         rounds: roundsOut
       };
@@ -449,6 +453,7 @@ function mountCommissionRoutes(app, deps = {}) {
           global: summary.global,
           byEvent: summary.byEvent
         },
+        legacyDecisionsByEvent: summary.legacyDecisionsByEvent,
         cases: visibleCases,
         catalog
       });
@@ -514,6 +519,13 @@ function mountCommissionRoutes(app, deps = {}) {
       const eventSlug = cleanSingleLine(req.body?.eventSlug, 80);
       const ev = fullEvents.find(x => x && x.slug === eventSlug && !x._deleted && x.name !== '[DELETED]');
       if (!ev) return res.status(400).json({ error: 'Sélectionne un événement valide.' });
+      const commMode = eventCommissionMode(ev);
+      if (commMode === 'none') {
+        return res.status(400).json({ error: 'Cet événement (Open / Fiesta / sans Commission) ne dispose pas de Commission de course.' });
+      }
+      if (commMode === 'archive' && actorRole !== 'steward') {
+        return res.status(400).json({ error: 'Cet événement est clôturé et archivé : le dépôt de nouvelles réclamations est fermé.' });
+      }
 
       const rounds = groupEventRounds(ev.data?.sessions);
       const directory = buildDriverDirectory(fullEvents);

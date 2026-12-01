@@ -51,6 +51,27 @@ function formatGlobalCoef(val){
   if(!Number.isFinite(n))return '1.0';
   return Number.isInteger(n*10)?n.toFixed(1):String(n);
 }
+const NO_COMMISSION_KINDS=new Set(['open','fiesta','trackday']);
+function eventCommissionMode(ev){
+  const ctx=ev||eventContext;
+  if(!ctx||typeof ctx!=='object')return 'none';
+  const kind=String(ctx.kind||'championship').toLowerCase();
+  if(NO_COMMISSION_KINDS.has(kind))return 'none';
+  if(ctx.data&&ctx.data.eventInfo&&ctx.data.eventInfo.noCommission===true)return 'none';
+  if(kind==='archive')return 'archive';
+  return 'active';
+}
+function countEventDecisions(pm){
+  if(!pm||typeof pm!=='object')return 0;
+  let n=0;
+  for(const k in pm){
+    const a=pm[k];
+    if(!a||typeof a!=='object')continue;
+    if(k.startsWith('champ:')){if(Number(a.pointsDelta))n++;continue;}
+    if(a.warning||a.dq||a.dnf||a.dns||(typeof a.timeAdd==='number'&&a.timeAdd!==0)||a.conduct)n++;
+  }
+  return n;
+}
 function eventGlobalWeight(ev){
   const raw=ev&&ev.points_config&&ev.points_config.globalCoef;
   if(raw!==undefined&&raw!==null&&raw!==''){
@@ -136,7 +157,7 @@ const PROFILE_TIPS={
 };
 function gdspTip(html,mod=''){return `<span class="gdsp-tip${mod?' '+mod:''}" tabindex="0"><i class="gdsp-i">?</i><span class="gdsp-bubble">${html}</span></span>`}
 
-function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'}
+function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='decisions'}
 function nav(){
   const activeTop=(page==='gpilote'||page==='global')?'global'
     :(page==='hub'||page==='accueil')?'accueil'
@@ -148,12 +169,13 @@ function nav(){
     ||events.find(e=>e.kind!=='archive')
     ||events[0];
   const evTabName=(evObj&&evObj.name)?evObj.name:'International Series Lola T290';
+  const navCommSlug=currentSlug&&eventCommissionMode(eventContext||evObj)==='active'?currentSlug:'';
   document.getElementById('nav').innerHTML=
     `<button class="${activeTop==='accueil'?'active':''}" onclick="go('accueil')">ACCUEIL</button>`
     +(backendMulti?`<button class="${activeTop==='global'?'active':''}" onclick="go('global')">GLOBAL</button>`:'')
     +`<button class="nav-event-tab ${activeTop==='event'?'active':''}" onclick="go('event')"><span class="nav-ev-kicker">Événement</span><span class="nav-ev-title">${esc(navEventTitle(evTabName))}</span></button>`
     +(hasLiveTiming?`<a class="nav-link nav-live" href="/live-timing" title="Suivi en direct d'un serveur Assetto Corsa"><span class="nav-live-dot"></span>LIVE</a>`:'')
-    +`<a class="nav-link" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug):''}" title="Commission de course : suivi des avertissements, décisions et réclamations">COMMISSION</a>`
+    +`<a class="nav-link" href="/commission${navCommSlug?'?event='+encodeURIComponent(navCommSlug):''}" title="Commission de course : suivi des avertissements, décisions et réclamations">COMMISSION</a>`
     +`<button class="${activeTop==='admin'?'active':''}" onclick="go('admin')">ADMINISTRATION</button>`;
   renderEventSwitcher();
 }
@@ -1725,16 +1747,19 @@ function eventHome(){
     +`</div>`;
 
   const linksArr=[];
-  if(infoObj.rulesUrl)linksArr.push({icon:'📘',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl});
-  if(infoObj.skinsUrl)linksArr.push({icon:'🎨',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl});
-  if(infoObj.discordUrl)linksArr.push({icon:'💬',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl});
+  if(infoObj.rulesUrl)linksArr.push({icon:'📘',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl,ext:true});
+  if(infoObj.skinsUrl)linksArr.push({icon:'🎨',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
+  if(infoObj.discordUrl)linksArr.push({icon:'💬',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl,ext:true});
+  if(eventCommissionMode(ev)==='active'){
+    linksArr.push({icon:'⚖️',label:'Commission de course',hint:'Suivi & réclamations',url:'/commission?event='+encodeURIComponent(ev.slug||currentSlug||''),ext:false});
+  }
 
   const sportingRows=eventSportingRules(ev,infoObj,cfg);
   const infoGridHtml=`<div class="ev-two-col">`
     +`<div class="panel"><div class="eyebrow">Présentation de l'événement</div><h2 style="margin-top:4px">Briefing &amp; Infos pratiques</h2>`
     +`<p class="note" style="font-size:14px;color:#3d4745">${renderEventRichText(infoObj.briefing)}</p>`
     +`<p class="note" style="margin-top:10px"><b>📅 Rendez-vous :</b> ${renderEventRichText(infoObj.schedule)}</p>`
-    +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}" target="_blank" rel="noopener"><span>${l.icon} &nbsp; ${esc(l.label)}</span><small>${esc(l.hint)} ↗</small></a>`).join('')}</div>`:'')
+    +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span>${l.icon} &nbsp; ${esc(l.label)}</span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div>`:'')
     +`</div>`
     +`<div class="panel"><div class="eyebrow">Règlement sportif</div><h2 style="margin-top:4px">Format &amp; Barème</h2>`
     +`<p class="note">${renderEventRichText(infoObj.formatText)}</p>`
@@ -1930,6 +1955,16 @@ function renderEventShell(){
     ?'<span class="tag" style="background:#d7a347;color:#102a32">CHAMPIONNAT À VENIR</span>'
     :eventKindTagHtml(ev.kind,{banner:true,upcoming:rs.length===0});
 
+  const commMode=eventCommissionMode(ev);
+  const evSlugEnc=encodeURIComponent(ev.slug||currentSlug||'');
+  let commTabHtml='';
+  if(commMode==='archive'){
+    const decCount=countEventDecisions(penMap);
+    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}&amp;view=decisions">⚖️ Commission <span class="ev-subtab-badge">${decCount?`${decCount} décision${decCount>1?'s':''}`:'Décisions'}</span></a>`;
+  }else if(commMode==='active'){
+    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}">⚖️ Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`;
+  }
+
   const activeSub=page==='classement'?'classement':page==='manches'?'manches':page==='pilotes'?'pilotes':page==='circuit'?'circuit':page==='voiture'?'voiture':'event';
   const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():eventHome();
 
@@ -1943,7 +1978,7 @@ function renderEventShell(){
     +`<button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button>`
-    +`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${encodeURIComponent(ev.slug||currentSlug||'')}">⚖️ Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`
+    +commTabHtml
     +`</div></div>`
     +`<div class="ev-subcontent">${subBody}</div>`;
 }
@@ -5091,6 +5126,7 @@ async function saveEventInfoForm(){
     const ok=await setEventKind(slug,selectedKind,{skipConfirm:true});
     if(!ok)return;
   }
+  const noCommEl=document.getElementById('evinfo-no-commission');
   const info={
     car:val('evinfo-car'),
     schedule:val('evinfo-schedule'),
@@ -5099,7 +5135,8 @@ async function saveEventInfoForm(){
     rulesUrl:val('evinfo-rules'),
     skinsUrl:val('evinfo-skins'),
     registrationUrl:val('evinfo-registration'),
-    discordUrl:val('evinfo-discord')
+    discordUrl:val('evinfo-discord'),
+    ...(noCommEl&&noCommEl.checked?{noCommission:true}:{})
   };
   const ruleDraft=readEventSportingRulesEditor();
   const oldRules=eventContext?.data?.eventInfo?.sportingRules;
@@ -5784,6 +5821,10 @@ function renderEventsAdmin(){
           ${EVENT_KINDS.map(k=>`<option value="${k.id}" ${(eventContext.kind||'championship')===k.id?'selected':''}>${esc(k.label)}${k.id==='archive'?' (saison terminée)':` — poids Global ×${formatGlobalCoef(k.coef)}`}</option>`).join('')}
         </select>
         <small>Modifie immédiatement le type affiché et le coefficient dans le classement Global (actuel : ×${formatGlobalCoef(pointsConfig().globalCoef??eventKindMeta(eventContext.kind).coef)}).</small>
+      </label>
+      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer">
+        <input id="evinfo-no-commission" type="checkbox" ${rawInfo.noCommission||NO_COMMISSION_KINDS.has(eventContext.kind)?'checked':''} ${NO_COMMISSION_KINDS.has(eventContext.kind)?'disabled':''} style="width:auto;margin:0">
+        <span><b>Sans Commission de course</b> <small class="muted">(${NO_COMMISSION_KINDS.has(eventContext.kind)?'automatique pour les Opens, Fiestas et Trackdays':'masque Commission sur l’événement et désactive les réclamations'})</small></span>
       </label>
       <label>Voiture / Catégorie<input id="evinfo-car" type="text" value="${esc(rawInfo.car||'')}" placeholder="Ex : Lola T290 · Prototypes historiques"></label>
       <label>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
