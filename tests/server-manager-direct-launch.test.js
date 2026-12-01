@@ -8,6 +8,13 @@ test('Refuse un lancement direct en présence de plugin ou wrapper Content Manag
  await assert.rejects(assertDirectLaunchSafe(root,'local1'),/plugin CM/);
  await fs.writeFile(cfg,'[SERVER]\nTRACK=sugo\n[__CM_PLUGIN]\nACTIVE=0\n');await assertDirectLaunchSafe(root,'local1');
  await fs.writeFile(path.join(dir,'cm_wrapper_params.json'),'{}');await assert.rejects(assertDirectLaunchSafe(root,'local1'),/wrapper CM/);
+ await fs.writeFile(path.join(dir,'cm_wrapper_params.json'),JSON.stringify({enabled:true,detailsMode:2,port:8083}));
+ await assert.rejects(assertDirectLaunchSafe(root,'local1'),/wrapper CM/);
+ // En mode "Via ID in name" (detailsMode: 1) ou désactivé (enabled: false), acServer.exe tourne seul sans wrapper HTTP
+ await fs.writeFile(path.join(dir,'cm_wrapper_params.json'),JSON.stringify({enabled:true,detailsMode:1}));
+ await assertDirectLaunchSafe(root,'local1');
+ await fs.writeFile(path.join(dir,'cm_wrapper_params.json'),JSON.stringify({enabled:false,detailsMode:2}));
+ await assertDirectLaunchSafe(root,'local1');
 });
 
 test('Essai sur serveur 1 demande une confirmation et ne change aucun fichier',async t=>{
