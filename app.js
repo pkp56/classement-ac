@@ -34,7 +34,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1662,6 +1662,66 @@ app.delete('/api/admin/cleanliness-advisory', async(req,res)=>{
   res.json(cleanlinessAdvisory.clear());
 });
 
+// --- Commission de course (suivi Championnat & Global, portails Commissaire & Pilote) ---
+const commissionStoreLib = require('./tools/commission/store');
+const commissionApi = require('./tools/commission/api');
+let commissionStorePromise = null;
+function getCommissionStore(){
+  if(!commissionStorePromise){
+    commissionStorePromise = commissionStoreLib.openCommissionStore().catch(err=>{
+      console.error('commission: stockage indisponible —', err.message);
+      commissionStorePromise = null;
+      throw err;
+    });
+  }
+  return commissionStorePromise;
+}
+async function loadCommissionFullEvents(){
+  if(eventsSource()==='backend'){
+    const catRes=await fetch(new URL('/api/events',BACKEND_URL),{signal:AbortSignal.timeout(15000),redirect:'error'});
+    if(!catRes.ok)throw Error('Impossible de lister les événements distants.');
+    const cat=await catRes.json();
+    const items=Array.isArray(cat.events)?cat.events:[];
+    return Promise.all(items.map(async it=>{
+      const evRes=await fetch(new URL('/api/events/'+encodeURIComponent(it.slug),BACKEND_URL),{signal:AbortSignal.timeout(20000),redirect:'error'});
+      if(!evRes.ok)throw Error('Impossible de lire '+it.slug);
+      return evRes.json();
+    }));
+  }
+  const store=await getEventsStore();
+  if(!store)throw Error('Base PostgreSQL des événements non configurée.');
+  const items=await store.list();
+  const loaded=await Promise.all(items.map(it=>store.get(it.slug)));
+  return loaded.filter(Boolean);
+}
+async function saveCommissionEventData(slug, evData, user){
+  if(eventsSource()==='backend'){
+    const token=eventsApi.signAdminToken(user||'commission');
+    const upRes=await fetch(new URL('/api/events/'+encodeURIComponent(slug)+'/data',BACKEND_URL),{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body:JSON.stringify(evData),
+      signal:AbortSignal.timeout(25000),
+      redirect:'error'
+    });
+    if(!upRes.ok)throw Error('Sauvegarde événement distante refusée (HTTP '+upRes.status+').');
+    return upRes.json().catch(()=>({ok:true}));
+  }
+  const store=await getEventsStore();
+  if(!store)throw Error('Base PostgreSQL des événements non configurée.');
+  const saved=await store.saveData(slug, evData, user||'commission');
+  if(!saved)throw Error('Événement introuvable lors de la synchronisation du classement.');
+  return saved;
+}
+commissionApi.mountCommissionRoutes(app, {
+  getCommissionStore,
+  loadFullEvents: loadCommissionFullEvents,
+  saveEventData: saveCommissionEventData,
+  checkAdminAuth
+});
+app.get('/commission',(_req,res)=>{res.set('Cache-Control','no-cache');res.sendFile(path.join(ROOT,'commission.html'));});
+app.get('/commission.html',(req,res)=>res.redirect(301,'/commission'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
+
 // Sauvegarde complète en 1 clic depuis /admin (tous les événements + exclusions Global).
 app.get('/api/admin/full-backup', async(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -1689,6 +1749,8 @@ app.get('/api/admin/full-backup', async(req,res)=>{
       }));
     }
     const exclusions=readGlobalExc();
+    let commissionBackup=null;
+    try{const cs=await getCommissionStore();if(cs)commissionBackup=await cs.exportBackup();}catch(_){}
     const createdAt=new Date().toISOString();
     const stamp=createdAt.slice(0,10);
     const archive={
@@ -1698,7 +1760,8 @@ app.get('/api/admin/full-backup', async(req,res)=>{
       eventsCount:fullEvents.length,
       events:fullEvents,
       globalExclusions:{ids:exclusions},
-      cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500})
+      cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500}),
+      commission:commissionBackup
     };
     res.set('Content-Disposition',`attachment; filename="gdsp-sauvegarde-complete-${stamp}.json"`);
     res.type('application/json; charset=utf-8').send(JSON.stringify(archive,null,2));

@@ -191,6 +191,8 @@ reports/
 data/telemetry-store.json
 data/cleanliness-advisory.json
 data/cleanliness-advisory.json.*
+data/commission-store.json
+data/commission-store.json.*
 # Jeu de démonstration, régénérable par `node tools/telemetry/demo-seed.js --write`
 data/telemetry/demo-store.json
 
