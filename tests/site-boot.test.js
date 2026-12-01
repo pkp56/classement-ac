@@ -2569,3 +2569,41 @@ test('Actualiser événement AH : scanne GDSP #1 et GDSP #2, filtre par serveur 
   assert.equal(remote.data.modSelection.track.layoutId,'sudschleife');
   assert.equal(remote.data.circuitRounds[0].name,'Nürburgring 1967 Sudschleife');
 });
+
+test('Commission sur les pages événement : absente sur Open et Fiesta, absente de l’accueil sur Archive et bouton Décisions uniquement', async () => {
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  await new Promise(resolve=>setImmediate(resolve));
+
+  // 1) Championnat actif : Commission présente dans les sous-onglets ET sur l'accueil événement
+  vm.runInContext("eventContext={slug:'champ-1',name:'Champ Actif',kind:'championship',data:{}};currentSlug='champ-1';penMap={};page='event'",sandbox);
+  const champShell=vm.runInContext('renderEventShell()',sandbox);
+  const champHome=vm.runInContext('eventHome()',sandbox);
+  assert.match(champShell,/href="\/commission\?event=champ-1"/);
+  assert.match(champShell,/Suivi &amp; Réclamations/);
+  assert.match(champHome,/Commission de course/);
+
+  // 2) Open et Fiesta : aucun bouton Commission ni dans les sous-onglets, ni sur l'accueil
+  for(const kind of ['open','fiesta','trackday']){
+    vm.runInContext(`eventContext={slug:'ev-${kind}',name:'Ev ${kind}',kind:${JSON.stringify(kind)},data:{}};currentSlug='ev-${kind}';penMap={};page='event'`,sandbox);
+    const shell=vm.runInContext('renderEventShell()',sandbox);
+    const homeHtml=vm.runInContext('eventHome()',sandbox);
+    assert.doesNotMatch(shell,/\/commission/);
+    assert.doesNotMatch(homeHtml,/Commission de course/);
+  }
+
+  // 3) Championnat avec option noCommission cochée : aucun bouton Commission
+  vm.runInContext("eventContext={slug:'champ-nocomm',name:'Champ Sans Comm',kind:'championship',data:{eventInfo:{noCommission:true}}};currentSlug='champ-nocomm';penMap={};page='event'",sandbox);
+  assert.doesNotMatch(vm.runInContext('renderEventShell()',sandbox),/\/commission/);
+  assert.doesNotMatch(vm.runInContext('eventHome()',sandbox),/Commission de course/);
+
+  // 4) Événement archivé / clôturé : PAS de Commission sur l'accueil événement, et le bouton sous-onglet pointe vers view=decisions
+  vm.runInContext("eventContext={slug:'arch-2025',name:'Saison 2025',kind:'archive',data:{}};currentSlug='arch-2025';penMap={'0:0:drv1':{timeAdd:10,warning:true}};page='event'",sandbox);
+  const archHome=vm.runInContext('eventHome()',sandbox);
+  const archShell=vm.runInContext('renderEventShell()',sandbox);
+  assert.doesNotMatch(archHome,/Commission de course/);
+  assert.doesNotMatch(archHome,/\/commission/);
+  assert.match(archShell,/href="\/commission\?event=arch-2025&amp;view=decisions"/);
+  assert.match(archShell,/1 décision/);
+});
+

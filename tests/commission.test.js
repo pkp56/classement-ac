@@ -13,6 +13,7 @@ const bcrypt = require('bcryptjs');
 
 const {
   pseudonymizeGuid,
+  eventCommissionMode,
   verifyPilotIdentity,
   computeWarningSummary,
   filterCasesForViewer,
@@ -77,10 +78,10 @@ function sampleEvents() {
       }
     },
     {
-      slug: 'open-vintage-2026',
-      name: 'Open Vintage Automne',
-      kind: 'open',
-      points_config: { pointsScale: [25, 18, 15], globalCoef: 0.5 },
+      slug: 'cup-alfa-2026',
+      name: 'Cup Alfa GTA',
+      kind: 'cup',
+      points_config: { pointsScale: [25, 18, 15], globalCoef: 0.75 },
       data: {
         sessions: [
           {
@@ -95,6 +96,56 @@ function sampleEvents() {
         ],
         penMap: {
           [`0:0:${ID_BOB}`]: { timeAdd: 0, dq: false, warning: true, note: 'Rentrée en piste imprudente' }
+        }
+      }
+    },
+    {
+      slug: 'open-vintage-2026',
+      name: 'Open Vintage Automne',
+      kind: 'open',
+      points_config: { pointsScale: [25, 18, 15], globalCoef: 0.5 },
+      data: {
+        sessions: [
+          {
+            date: '2026-11-08T21:00:00Z',
+            track: 'imola',
+            type: 'RACE',
+            results: [
+              { id: ID_BOB, name: 'Bob Dupont', team: 'Team B', grid: 1, laps: 10, best: 99000, time: 999000 }
+            ]
+          }
+        ],
+        penMap: {
+          [`0:0:${ID_BOB}`]: { timeAdd: 0, dq: false, warning: true, note: 'Ne doit pas compter en Commission' }
+        }
+      }
+    },
+    {
+      slug: 'fiesta-fun-2026',
+      name: 'Fiesta Fun GDSP',
+      kind: 'fiesta',
+      points_config: { pointsScale: [25, 18], globalCoef: 0 },
+      data: { sessions: [], penMap: {} }
+    },
+    {
+      slug: 'archive-saison-2025',
+      name: 'Saison Archivée 2025',
+      kind: 'archive',
+      points_config: { pointsScale: [25, 18, 15], globalCoef: 1 },
+      data: {
+        sessions: [
+          {
+            date: '2025-06-10T21:00:00Z',
+            track: 'le_mans_1967',
+            type: 'RACE',
+            results: [
+              { id: ID_ALICE, name: 'Alice Martin', team: 'Team A', grid: 1, laps: 12, best: 210000, time: 2550000 },
+              { id: ID_BOB, name: 'Bob Dupont', team: 'Team B', grid: 2, laps: 12, best: 210500, time: 2560000 }
+            ]
+          }
+        ],
+        penMap: {
+          [`0:0:${ID_ALICE}`]: { timeAdd: 15, dq: false, warning: false, note: 'Dépassement sous drapeau jaune' }
         }
       }
     }
@@ -126,10 +177,21 @@ test('Commission : vérification cryptographique Nom + SteamID64 contre les iden
   assert.match(unknownSteam.error, /Aucun pilote/i);
 });
 
-test('Commission : compteurs d’avertissements Championnat & Global avec seuils d’alerte visuels configurables', () => {
+test('Commission : compteurs d’avertissements Championnat & Global (Opens et Fiestas exclus, archives exposant leurs décisions)', () => {
   const evs = sampleEvents();
-  // Bob a 2 avertissements sur champ-lola-2026 et 1 sur open-vintage-2026 => 3 au Global.
+  assert.equal(eventCommissionMode({ kind: 'open' }), 'none');
+  assert.equal(eventCommissionMode({ kind: 'fiesta' }), 'none');
+  assert.equal(eventCommissionMode({ kind: 'trackday' }), 'none');
+  assert.equal(eventCommissionMode({ kind: 'championship', data: { eventInfo: { noCommission: true } } }), 'none');
+  assert.equal(eventCommissionMode({ kind: 'archive' }), 'archive');
+  assert.equal(eventCommissionMode({ kind: 'championship' }), 'active');
+
+  // Bob a 2 avertissements sur champ-lola-2026 et 1 sur cup-alfa-2026 => 3 au Global.
+  // L'Open (open-vintage-2026) et la Fiesta sont exclus de la Commission.
   const s1 = computeWarningSummary(evs, { championshipWarningThreshold: 3, globalWarningThreshold: 3 }, []);
+  assert.equal(s1.byEvent['open-vintage-2026'], undefined);
+  assert.equal(s1.byEvent['fiesta-fun-2026'], undefined);
+
   const bobChamp1 = s1.byEvent['champ-lola-2026'].drivers.find(d => d.driverId === ID_BOB);
   assert.equal(bobChamp1.warnings, 2);
   assert.equal(bobChamp1.alertReached, false);
@@ -139,6 +201,11 @@ test('Commission : compteurs d’avertissements Championnat & Global avec seuils
   assert.equal(bobGlobal1.eventsCount, 2);
   assert.equal(bobGlobal1.alertReached, true);
   assert.equal(s1.global.alertsCount, 1);
+
+  // L'événement archivé expose bien ses décisions historiques dans legacyDecisionsByEvent
+  assert.equal(s1.legacyDecisionsByEvent['archive-saison-2025'].length, 1);
+  assert.equal(s1.legacyDecisionsByEvent['archive-saison-2025'][0].timeAdd, 15);
+  assert.match(s1.legacyDecisionsByEvent['archive-saison-2025'][0].note, /drapeau jaune/);
 
   // Abaissement du seuil Championnat à 2 => alerte Championnat déclenchée aussi
   const s2 = computeWarningSummary(evs, { championshipWarningThreshold: 2, globalWarningThreshold: 5 }, []);
@@ -331,6 +398,42 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   });
   assert.equal(noCsrfProtest.status, 403);
 
+  // Dépôt sur un Open ou une Fiesta -> refusé (400, pas de Commission sur ces événements)
+  const openProtest = await fetch(`${base}/api/commission/cases`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: aliceCookie,
+      'X-GDSP-Commission-CSRF': aliceJson.csrfToken
+    },
+    body: JSON.stringify({
+      eventSlug: 'open-vintage-2026',
+      roundIndex: 0,
+      sessionIndex: 0,
+      respondentId: ID_BOB,
+      description: 'Tentative de réclamation sur un Open sans Commission.'
+    })
+  });
+  assert.equal(openProtest.status, 400);
+
+  // Dépôt par un pilote sur un événement archivé / clôturé -> refusé (400)
+  const archiveProtest = await fetch(`${base}/api/commission/cases`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: aliceCookie,
+      'X-GDSP-Commission-CSRF': aliceJson.csrfToken
+    },
+    body: JSON.stringify({
+      eventSlug: 'archive-saison-2025',
+      roundIndex: 0,
+      sessionIndex: 0,
+      respondentId: ID_BOB,
+      description: 'Tentative de réclamation sur un événement clôturé.'
+    })
+  });
+  assert.equal(archiveProtest.status, 400);
+
   const createRes = await fetch(`${base}/api/commission/cases`, {
     method: 'POST',
     headers: {
@@ -356,11 +459,18 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   // Le store JSON sur disque n'est jamais exposé publiquement
   assert.equal((await fetch(`${base}/data/commission-store.json`)).status, 404);
 
-  // 4. Visiteur non connecté : overview ne renvoie PAS la réclamation en attente
+  // 4. Visiteur non connecté : overview ne renvoie PAS la réclamation en attente,
+  // exclut les Opens/Fiestas du catalogue, et expose les décisions d'archive
   const publicOv = await (await fetch(`${base}/api/commission/overview`)).json();
   assert.equal(publicOv.viewer.role, 'public');
   assert.equal(publicOv.cases.length, 0);
   assert.equal(publicOv.stats.pendingTotal, 1);
+  assert.equal(publicOv.catalog.some(e => e.slug === 'open-vintage-2026'), false);
+  assert.equal(publicOv.catalog.some(e => e.slug === 'fiesta-fun-2026'), false);
+  const archCat = publicOv.catalog.find(e => e.slug === 'archive-saison-2025');
+  assert.ok(archCat);
+  assert.equal(archCat.commissionMode, 'archive');
+  assert.equal(publicOv.legacyDecisionsByEvent['archive-saison-2025'].length, 1);
 
   // 5. Carol (autre pilote non impliqué) : ne voit PAS la réclamation entre Alice et Bob
   const carolLogin = await fetch(`${base}/api/commission/pilot/login`, {

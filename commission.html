@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commission de course — Suivi Championnats &amp; Global | GDSP</title>
+  <title>Commission de course | GDSP</title>
   <link rel="icon" href="/assets/logo.png" />
   <style>
     :root {
@@ -29,7 +29,7 @@
       line-height: 1.5;
     }
     .heritage-stripe {
-      height: 5px;
+      height: 4px;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
     }
@@ -41,35 +41,33 @@
     header {
       background: var(--ink);
       color: var(--cream);
-      border-bottom: 5px solid var(--red);
-      padding: 16px 24px;
-      box-shadow: 0 10px 28px rgba(16, 42, 50, 0.16);
+      border-bottom: 4px solid var(--red);
+      padding: 12px 20px;
     }
     .header-inner {
-      max-width: 1320px;
+      max-width: 1120px;
       margin: 0 auto;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       text-decoration: none;
       color: inherit;
     }
     .brand-logo {
-      width: 46px;
-      height: 54px;
+      width: 38px;
+      height: 44px;
       object-fit: contain;
-      filter: drop-shadow(0 3px 6px rgba(0,0,0,.35));
     }
     .brand-eyebrow {
       font-size: 10px;
-      letter-spacing: 2.2px;
+      letter-spacing: 1.8px;
       text-transform: uppercase;
       color: var(--gold);
       font-weight: 700;
@@ -78,15 +76,10 @@
       margin: 0;
       font-family: Impact, 'Arial Narrow', sans-serif;
       font-weight: normal;
-      font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+      font-size: 1.4rem;
       color: var(--cream);
-      letter-spacing: 0.9px;
+      letter-spacing: 0.7px;
       text-transform: uppercase;
-    }
-    .brand p {
-      margin: 2px 0 0;
-      color: #cbd5cb;
-      font-size: 0.85rem;
     }
     .top-links {
       display: flex;
@@ -95,9 +88,9 @@
       align-items: center;
     }
     .wrap {
-      max-width: 1320px;
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 22px 20px 64px;
+      padding: 18px 18px 56px;
     }
 
     .btn {
@@ -105,14 +98,14 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 8px 14px;
+      padding: 7px 13px;
       border-radius: 5px;
       border: 1px solid var(--ink);
       background: var(--ink);
       color: var(--cream);
       cursor: pointer;
       font-weight: 700;
-      font-size: 0.83rem;
+      font-size: 0.82rem;
       text-decoration: none;
       transition: 0.14s;
     }
@@ -122,18 +115,39 @@
     .btn-red:hover { background: #b13928; }
     .btn-ghost { background: #fbf7ec; color: var(--ink); border-color: var(--border); }
     .btn-ghost:hover { background: #efe4cc; border-color: var(--ink); }
-    .btn-header { background: #163942; border-color: rgba(215,163,71,0.5); color: var(--cream); }
+    .btn-header { background: #163942; border-color: rgba(215,163,71,0.45); color: var(--cream); }
     .btn-header:hover { border-color: var(--gold); background: #1d4a56; }
     .btn-sm { padding: 5px 10px; font-size: 0.76rem; }
 
-    .auth-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-bottom: 20px;
+    .session-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
     }
-    @media (max-width: 900px) {
-      .auth-grid { grid-template-columns: 1fr; }
+    .session-bar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+    }
+    .auth-drawer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--gold);
+      border-radius: 6px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .auth-drawer.steward {
+      border-left-color: var(--red);
     }
 
     .card {
@@ -142,17 +156,15 @@
       border-top: 3px solid var(--ink);
       border-radius: 6px;
       padding: 16px 18px;
-      margin-bottom: 18px;
-      box-shadow: 0 5px 16px rgba(16, 42, 50, 0.05);
+      margin-bottom: 16px;
     }
     .card.steward-card { border-top-color: var(--red); }
-    .card.pilot-card { border-top-color: var(--gold); }
     .card h2 {
       margin: 0 0 10px;
       font-family: Impact, 'Arial Narrow', sans-serif;
       font-weight: normal;
-      font-size: 1.18rem;
-      letter-spacing: 0.7px;
+      font-size: 1.15rem;
+      letter-spacing: 0.6px;
       text-transform: uppercase;
       color: var(--ink);
       display: flex;
@@ -165,65 +177,32 @@
     }
     .card h3 {
       margin: 12px 0 6px;
-      font-size: 0.96rem;
+      font-size: 0.94rem;
       color: var(--ink);
     }
     .note {
       color: var(--muted);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       margin: 4px 0 10px;
     }
-
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .kpi {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--ink);
-      border-radius: 5px;
-      padding: 12px 15px;
-    }
-    .kpi.alert { border-left-color: var(--red); background: #faece8; }
-    .kpi.gold { border-left-color: var(--gold); }
-    .kpi.green { border-left-color: var(--green); }
-    .kpi span {
-      display: block;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 1.3px;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-    .kpi strong {
-      display: block;
-      font-family: Impact, 'Arial Narrow', sans-serif;
-      font-weight: normal;
-      font-size: 1.65rem;
-      margin-top: 2px;
-      color: var(--ink);
-    }
-    .kpi small { font-size: 0.78rem; color: var(--muted); }
+    .muted { color: var(--muted); }
 
     .tabs {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 18px;
+      margin-bottom: 14px;
       border-bottom: 2px solid var(--border);
       padding-bottom: 10px;
     }
     .tab-btn {
-      padding: 9px 15px;
+      padding: 8px 14px;
       border: 1px solid var(--border);
       border-radius: 5px;
       background: #fbf7ec;
       color: var(--ink);
       font-weight: 700;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       cursor: pointer;
     }
     .tab-btn.active {
@@ -236,7 +215,7 @@
       margin-left: 6px;
       padding: 1px 7px;
       border-radius: 99px;
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       background: rgba(215,163,71,0.28);
       color: inherit;
     }
@@ -245,23 +224,44 @@
       color: #fff;
     }
 
+    .scope-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      overflow: hidden;
+      background: #fbf7ec;
+    }
+    .scope-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .scope-toggle button.active {
+      background: var(--ink);
+      color: var(--cream);
+    }
+
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
     }
     label.field {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       font-weight: 700;
       color: var(--ink);
     }
     label.field small {
       font-weight: 400;
       color: var(--muted);
-      font-size: 0.75rem;
+      font-size: 0.74rem;
     }
     input[type="text"],
     input[type="password"],
@@ -270,42 +270,40 @@
     select,
     textarea {
       width: 100%;
-      padding: 8px 10px;
+      padding: 7px 10px;
       border: 1px solid var(--border);
       border-radius: 4px;
       background: #fff;
       color: var(--ink);
       font: inherit;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
-    textarea { resize: vertical; min-height: 82px; }
+    textarea { resize: vertical; min-height: 76px; }
 
     .table-wrap { overflow-x: auto; }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.87rem;
+      font-size: 0.86rem;
       background: #fff;
     }
     thead th {
       background: var(--ink);
       color: var(--cream);
       text-align: left;
-      padding: 9px 11px;
-      font-size: 0.74rem;
-      letter-spacing: 0.9px;
+      padding: 8px 10px;
+      font-size: 0.73rem;
+      letter-spacing: 0.8px;
       text-transform: uppercase;
       white-space: nowrap;
     }
     tbody td {
-      padding: 9px 11px;
+      padding: 8px 10px;
       border-bottom: 1px solid #e7decb;
       vertical-align: top;
     }
     tbody tr:nth-child(even) td { background: #fdfbf6; }
-    tbody tr.row-alert td {
-      background: #fcebe6;
-    }
+    tbody tr.row-alert td { background: #fcebe6; }
 
     .pill {
       display: inline-flex;
@@ -313,10 +311,10 @@
       gap: 4px;
       padding: 2px 8px;
       border-radius: 4px;
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.4px;
       white-space: nowrap;
     }
     .pill-pending { background: #f5e2ba; color: #7a4c07; }
@@ -337,8 +335,8 @@
       gap: 3px;
     }
     .warn-dot {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
       border: 1px solid #8c6b2f;
       background: #efe6d2;
@@ -351,8 +349,8 @@
       border: 1px solid var(--border);
       border-left: 4px solid var(--ink);
       border-radius: 5px;
-      padding: 14px 16px;
-      margin-bottom: 12px;
+      padding: 12px 15px;
+      margin-bottom: 10px;
     }
     .case-box.pending { border-left-color: var(--amber); }
     .case-box.decided { border-left-color: var(--green); }
@@ -363,32 +361,32 @@
       align-items: flex-start;
       gap: 10px;
       flex-wrap: wrap;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .case-meta {
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       color: var(--muted);
     }
     .verdict-banner {
-      margin-top: 10px;
-      padding: 10px 12px;
+      margin-top: 8px;
+      padding: 8px 11px;
       border-radius: 4px;
       background: #f4ecd8;
       border-left: 3px solid var(--red);
-      font-size: 0.86rem;
+      font-size: 0.85rem;
     }
     .status-msg {
-      padding: 9px 12px;
+      padding: 8px 12px;
       border-radius: 4px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-weight: 600;
       margin: 8px 0;
     }
     .status-msg.err { background: #faece8; color: var(--red); border-left: 4px solid var(--red); }
     .status-msg.ok { background: #e3f2e7; color: var(--green); border-left: 4px solid var(--green); }
     .judge-drawer {
-      margin-top: 12px;
-      padding: 14px;
+      margin-top: 10px;
+      padding: 12px;
       background: var(--panel-2);
       border: 1px dashed var(--border);
       border-radius: 5px;
@@ -402,15 +400,12 @@
       <a class="brand" href="/">
         <img class="brand-logo" src="/assets/logo.png" alt="Logo GDSP" />
         <div>
-          <div class="brand-eyebrow">Gentleman Drivers Project · Direction Sportive</div>
+          <div class="brand-eyebrow">Gentleman Drivers Project</div>
           <h1>Commission de Course</h1>
-          <p>Suivi des avertissements (Championnat &amp; Global), réclamations pilotes &amp; décisions officielles</p>
         </div>
       </a>
-      <div class="top-links">
-        <a class="btn btn-header" href="/">← Retour aux classements</a>
-        <a class="btn btn-header" href="/live-timing">Live Timing</a>
-        <a class="btn btn-header" href="/admin">Administration</a>
+      <div class="top-links" id="header-links">
+        <a class="btn btn-header" href="/">← Retour au portail</a>
       </div>
     </div>
   </header>
@@ -418,14 +413,9 @@
   <main class="wrap">
     <div id="global-feedback" role="status" aria-live="polite"></div>
 
-    <!-- Espaces de connexion Pilote & Commissaire -->
-    <section class="auth-grid" aria-label="Connexions Pilote et Commissaire">
-      <div class="card pilot-card" id="pilot-auth-box"></div>
-      <div class="card steward-card" id="steward-auth-box"></div>
-    </section>
-
-    <!-- Résumé KPI -->
-    <section class="kpis" id="kpi-bar" aria-label="Indicateurs de la Commission"></section>
+    <!-- Barre compacte Pilote / Commissaire (masquée en mode archive décisions seules) -->
+    <section id="session-bar-wrap"></section>
+    <section id="auth-drawer-wrap"></section>
 
     <!-- Navigation onglets -->
     <nav class="tabs" id="main-tabs" aria-label="Sections de la Commission"></nav>
@@ -435,6 +425,6 @@
   </main>
 
   <script src="/assets/admin-session.js?v=1"></script>
-  <script src="/assets/commission-portal.js?v=1"></script>
+  <script src="/assets/commission-portal.js?v=2"></script>
 </body>
 </html>

@@ -104,6 +104,24 @@ function normalizePilotName(name) {
     .toLowerCase();
 }
 
+const NO_COMMISSION_KINDS = new Set(['open', 'fiesta', 'trackday']);
+
+/**
+ * Indique si un événement dispose d'une Commission de course active :
+ * - Opens, Fiestas et Trackdays n'ont pas de Commission.
+ * - Un événement peut explicitement désactiver la Commission via `eventInfo.noCommission === true`.
+ * - Une archive (`kind === 'archive'`) n'a plus de Commission active (réclamations closes),
+ *   mais conserve ses décisions passées s'il y en a eu.
+ */
+function eventCommissionMode(ev) {
+  if (!ev || typeof ev !== 'object') return 'none';
+  const kind = String(ev.kind || 'championship').toLowerCase();
+  if (NO_COMMISSION_KINDS.has(kind)) return 'none';
+  if (ev.data && ev.data.eventInfo && ev.data.eventInfo.noCommission === true) return 'none';
+  if (kind === 'archive') return 'archive';
+  return 'active';
+}
+
 /**
  * Regroupe les sessions d'un événement par date exactement comme `rounds()` /
  * `groupSessionsByDate()` de `site.js`.
@@ -220,6 +238,7 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
   const directory = buildDriverDirectory(fullEvents);
   const globalByDriver = new Map();
   const byEvent = {};
+  const legacyDecisionsByEvent = {};
 
   // Index des dossiers décidés pour relier chaque entrée penMap à sa décision motivée si disponible
   const decidedByPenKey = new Map();
@@ -231,10 +250,13 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
 
   for (const ev of fullEvents) {
     if (!ev || !ev.slug || ev._deleted || ev.name === '[DELETED]' || ev.points_config?._deleted || ev.data?._deleted) continue;
+    const mode = eventCommissionMode(ev);
+    if (mode === 'none') continue;
     const data = ev.data || {};
     const pm = (data.penMap && typeof data.penMap === 'object') ? data.penMap : {};
     const rounds = groupEventRounds(data.sessions);
     const evDrivers = new Map();
+    const evLegacyDecisions = [];
 
     const touchEventDriver = (driverId, fallbackName = '') => {
       let row = evDrivers.get(driverId);
@@ -294,6 +316,24 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
         eRow.decisionsCount += 1;
         gRow.pointsDelta += delta;
         gRow.decisionsCount += 1;
+        if (!decidedByPenKey.has(`${ev.slug}|${key}`)) {
+          evLegacyDecisions.push({
+            penKey: key,
+            eventSlug: ev.slug,
+            eventName: ev.name || ev.slug,
+            sessionLabel: 'Classement championnat',
+            date: '',
+            driverId: did,
+            driverName: eRow.name,
+            pointsDelta: delta,
+            timeAdd: 0,
+            warning: false,
+            dq: false,
+            dnf: false,
+            dns: false,
+            note: String(adj.note || '').trim()
+          });
+        }
         continue;
       }
 
@@ -317,6 +357,27 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
       eRow.decisionsCount += 1;
       gRow.decisionsCount += 1;
 
+      const linkedCase = decidedByPenKey.get(`${ev.slug}|${key}`);
+      if (!linkedCase) {
+        evLegacyDecisions.push({
+          penKey: key,
+          eventSlug: ev.slug,
+          eventName: ev.name || ev.slug,
+          sessionLabel: sessionDisplayLabel(rounds, rIdx, sIdx),
+          date: (sObj && sObj.date) || (rObj && rObj.date) || '',
+          driverId: did,
+          driverName: eRow.name,
+          pointsDelta: 0,
+          timeAdd: typeof adj.timeAdd === 'number' && Number.isFinite(adj.timeAdd) ? adj.timeAdd : 0,
+          warning: Boolean(adj.warning),
+          dq: Boolean(adj.dq),
+          dnf: Boolean(adj.dnf),
+          dns: Boolean(adj.dns),
+          conduct: adj.conduct && adj.conduct.reviewed ? adj.conduct : null,
+          note: String(adj.note || (adj.conduct && adj.conduct.reason) || '').trim()
+        });
+      }
+
       if (typeof adj.timeAdd === 'number' && Number.isFinite(adj.timeAdd) && adj.timeAdd > 0) {
         eRow.timePenaltiesSec += adj.timeAdd;
         gRow.timePenaltiesSec += adj.timeAdd;
@@ -326,7 +387,6 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
         gRow.dqCount += 1;
       }
       if (adj.warning) {
-        const linkedCase = decidedByPenKey.get(`${ev.slug}|${key}`);
         const detail = {
           eventSlug: ev.slug,
           eventName: ev.name || ev.slug,
@@ -343,6 +403,8 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
         gRow.warningDetails.push(detail);
       }
     }
+
+    legacyDecisionsByEvent[ev.slug] = evLegacyDecisions;
 
     const driversArr = [...evDrivers.values()]
       .map(d => ({
@@ -390,7 +452,8 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
       totalWarnings: globalDrivers.reduce((sum, d) => sum + d.warnings, 0),
       drivers: globalDrivers
     },
-    byEvent
+    byEvent,
+    legacyDecisionsByEvent
   };
 }
 
@@ -760,6 +823,8 @@ module.exports = {
   cleanSafeHttpUrl,
   pseudonymizeGuid,
   normalizePilotName,
+  NO_COMMISSION_KINDS,
+  eventCommissionMode,
   groupEventRounds,
   sessionDisplayLabel,
   buildDriverDirectory,
