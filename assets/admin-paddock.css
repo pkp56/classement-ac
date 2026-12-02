@@ -388,17 +388,14 @@
 .cm-settings-panel>summary,
 .cm-card.cm-settings-panel>summary{
   cursor:pointer;
-  position:relative;
-  display:flex;
-  flex-direction:column;
-  gap:4px;
-  padding:15px 18px 15px 40px;
+  display:list-item;
+  list-style-position:inside;
+  padding:15px 18px;
   color:#182b31;
   font-size:14px;
   font-weight:800;
   letter-spacing:.06em;
   text-transform:uppercase;
-  list-style-position:inside;
   border-left:3px solid #ad3529;
   background:#faf7ef;
 }
@@ -411,18 +408,6 @@
 .cm-settings-panel>summary::marker,
 .cm-settings-panel>summary::-webkit-details-marker{
   color:#ad3529;
-}
-.cm-settings-panel>summary::before{
-  content:'▸';
-  position:absolute;
-  left:16px;
-  top:15px;
-  width:1.2em;
-  color:#ad3529;
-  font-size:15px;
-}
-.cm-settings-panel[open]>summary::before{
-  content:'▾';
 }
 .cm-settings-panel[open]>summary{
   border-bottom:1px solid #d9cdb8;
@@ -443,6 +428,63 @@
 }
 .cm-settings-content{
   padding:16px 18px;
+}
+.cm-time-weather-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:14px;
+  align-items:stretch;
+}
+.cm-settings-content .cm-settings-subpanel{
+  margin:0;
+  padding:16px;
+  background:#fbf7ec;
+  border:1px solid #d9cdb8;
+  border-left:3px solid #ad3529;
+}
+.cm-time-subpanel{grid-column:1;grid-row:1}
+.cm-add-weather-subpanel{grid-column:2;grid-row:1}
+.cm-weather-subpanel{grid-column:1/-1;grid-row:2}
+.cm-settings-subpanel h3{
+  margin:0 0 12px!important;
+  font-size:16px;
+}
+.cm-field-group{
+  padding:4px 0 14px;
+}
+.cm-field-group+.cm-field-group{
+  margin-top:4px;
+  padding-top:14px;
+  border-top:1px solid #d9cdb8;
+}
+.cm-field-group h4{
+  margin:0 0 10px;
+  color:#a9392d;
+  font-size:11px;
+  font-weight:850;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+}
+.cm-field-group[data-cm-field-group="Voitures et capacité"] .cm-editor-grid{
+  grid-template-columns:repeat(2,minmax(180px,1fr));
+}
+.cm-field-group[data-cm-field-group="Sessions et accès"] .cm-editor-grid{
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+}
+@media(max-width:560px){
+  .cm-field-group[data-cm-field-group="Voitures et capacité"] .cm-editor-grid{grid-template-columns:1fr}
+}
+.cm-add-weather-subpanel label{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
+  font-weight:700;
+}
+.cm-add-weather-subpanel input{max-width:320px}
+@media(max-width:760px){
+  .cm-time-weather-grid{grid-template-columns:1fr}
+  .cm-time-subpanel,.cm-add-weather-subpanel,.cm-weather-subpanel{grid-column:1;grid-row:auto}
 }
 .cm-settings-content>.panel{
   margin:0 0 14px;
