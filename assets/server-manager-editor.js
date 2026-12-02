@@ -141,7 +141,12 @@
       const skins=currentInventory?.cars?.find(c=>c.id===model)?.skins||[];
       return skins.length?skins[Math.floor(Math.random()*skins.length)]:'';
     }
+    function allowedCarIds(){
+      const raw=container.querySelector('[data-cm-cars]')?.value??container.querySelector('[data-cm-section="SERVER"][data-cm-key="CARS"]')?.value??data?.settings?.SERVER?.CARS??'';
+      return [...new Set(String(raw).split(';').map(v=>v.trim()).filter(Boolean))];
+    }
     function refreshAddSkinOptions(){
+
       const skin=container.querySelector('[data-cm-add-skin]'),model=container.querySelector('[data-cm-add-model]')?.value||'';
       if(!skin||skin.tagName!=='SELECT')return;
       const old=skin.value,skins=currentInventory?.cars?.find(c=>c.id===model)?.skins||[];
@@ -149,20 +154,27 @@
       skin.value=skins.includes(old)?old:'';
     }
     function resetUnreservedSlotChoices(){
-      let count=0;
+      let count=0;const allowed=allowedCarIds();
       for(const slot of existingSlots){
         if(slot.reserved||slot.cspSkin)continue;
         const model=container.querySelector(`[data-cm-slot="${Number(slot.id)}"][data-cm-slot-field="model"]`);
         const skin=container.querySelector(`[data-cm-slot="${Number(slot.id)}"][data-cm-slot-field="skin"]`);
-        if(model&&!model.disabled){model.value='';count++;}
-        if(skin&&!skin.disabled)skin.value='';
+        if(model&&!model.disabled){
+          const chosen=allowed.length?allowed[Math.floor(Math.random()*allowed.length)]:'';
+          model.value=chosen;count++;
+          const car=currentInventory?.cars?.find(c=>c.id===chosen),pickedSkin=randomSkin(chosen);
+          if(skin&&!skin.disabled){
+            if(skin.tagName==='SELECT')skin.innerHTML='<option value="">— Choisir un skin —</option>'+options(car?.skins||[],pickedSkin);
+            skin.value=pickedSkin;
+          }
+        }
       }
       return count;
     }
     container.querySelector('#cm-reset-slot-cars-btn')?.addEventListener('click',()=>{
       if(global.confirm&&!global.confirm('Réinitialiser dans le brouillon les voitures et skins des places non réservées et sans options CSP ? Tu pourras choisir une voiture autorisée pour chaque place. Aucun fichier ne sera modifié avant l’enregistrement.'))return;
       const count=resetUnreservedSlotChoices();
-      showAdded(`${count} place(s) réinitialisée(s) dans le brouillon. Choisis les voitures autorisées et un skin pour chaque place.`);
+      showAdded(`${count} place(s) réinitialisée(s) dans le brouillon : une voiture autorisée et un skin aléatoires sont affectés à chaque place. Tu peux les modifier dans leurs listes.`);
     });
     container.querySelector('#cm-sync-capacity-btn')?.addEventListener('click',()=>{
       const maxField=container.querySelector('[data-cm-section="SERVER"][data-cm-key="MAX_CLIENTS"]');
@@ -171,12 +183,11 @@
       if(additions.length||container.querySelector('[data-cm-remove]:checked')){showAdded('Finalise ou annule d’abord les ajouts/suppressions déjà cochés, puis relance l’ajustement.');return;}
       if(target===slots){showAdded(`Capacité alignée : ${slots} place(s) pour ${target} pilote(s).`);return;}
       if(target>slots){
-        const model=container.querySelector('[data-cm-add-model]')?.value||'';
-        const allowed=(container.querySelector('[data-cm-cars]')?.value||'').split(';').filter(Boolean);
-        if(!model||!allowed.includes(model)){showAdded('Choisis d’abord une voiture autorisée pour créer les places manquantes.');return;}
+        const allowed=allowedCarIds();
+        if(!allowed.length){showAdded('Ajoute au moins une voiture dans « Voitures autorisées » avant de créer les places manquantes.');return;}
         if(target-slots>200){showAdded('Ajustement trop important : maximum 200 places par modification.');return;}
-        for(let i=0;i<target-slots;i++)additions.push({model,skin:randomSkin(model)});
-        showAdded(`${target-slots} place(s) ajoutée(s) en brouillon pour atteindre ${target} pilotes. Vérifie les voitures et skins avant de sauvegarder.`);return;
+        for(let i=0;i<target-slots;i++){const model=allowed[Math.floor(Math.random()*allowed.length)];additions.push({model,skin:randomSkin(model)});}
+        showAdded(`${target-slots} place(s) ajoutée(s) en brouillon. Chaque place reçoit une voiture autorisée et un skin aléatoires, modifiables avant sauvegarde.`);return;
       }
       const removeCount=slots-target,tail=existingSlots.slice(target);
       if(tail.length!==removeCount||tail.some(s=>s.reserved||s.cspSkin||s.skinEditable===false)){
