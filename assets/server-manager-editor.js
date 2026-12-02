@@ -394,9 +394,11 @@
       const weatherAdd=container.querySelector('[data-cm-weather-add]')?.value.trim()||'';
       const cspValue=container.querySelector('[data-cm-csp]')?.value;
       const cspIsChanged=cspValue!==undefined&&cspChanged(cspValue,data.cspWelcome?.config);
+      const cspDraftEl=container.querySelector('[data-cm-csp-draft]');
+      const cspDraftPrepared=!!cspDraftEl&&!!cspDraftEl.value.trim();
       const raceModeEl=container.querySelector('[data-race-mode]'),raceValueEl=container.querySelector('[data-race-value]');
       const raceChanged=!!raceModeEl&&(raceModeEl.value!==raceModeEl.dataset.original||raceValueEl.value!==raceValueEl.dataset.original);
-      if(!changes.length&&!removed.length&&!additions.length&&!weatherRemoved.length&&!weatherAdd&&!cspIsChanged&&!raceChanged){out.textContent='Aucun changement dans le brouillon.';return;}
+      if(!changes.length&&!removed.length&&!additions.length&&!weatherRemoved.length&&!weatherAdd&&!cspIsChanged&&!raceChanged){out.textContent=cspDraftPrepared?'Options CSP préparées dans la zone locale, mais non envoyées : copie-les dans Content Manager.':'Aucun changement dans le brouillon.';return;}
       const configChanges=[],slots=new Map(),entryAdditions=[];
       for(const c of changes){
         if(c.section){
@@ -448,6 +450,7 @@
         const lines=[...plan.configChanges.map(c=>`${c.section} · ${c.key} : ${c.before||'(vide)'} → ${c.after||'(vide)'}`),...plan.slotChanges.map(c=>`Place ${c.id+1} : ${c.before?c.before.model+' / '+c.before.skin:'(nouvelle)'} → ${c.after?c.after.model+' / '+c.after.skin:'(supprimée)'}`),...(plan.weatherChanges||[]).map(c=>`Météo ${c.id+1} : ${c.before?'existante':'(nouvelle)'} → ${c.after?(c.after.__CM_GRAPHICS||c.after.GRAPHICS||'existante'):'(supprimée)'}`)];
         if(plan.raceChange)lines.push(`Course : ${plan.raceChange.value} ${plan.raceChange.mode==='time'?'minutes':'tours'}.`);
         if(plan.cspChanged)lines.push('Extra options CSP modifiées ; message d’accueil conservé.');
+        if(cspDraftPrepared)lines.push('Brouillon CSP local présent : il ne sera pas transmis à GDSP, copie-le manuellement dans Content Manager.');
         out.textContent=(lines.length?lines.join('\n'):'Aucun changement effectif.')+(saving?'\n\nEnregistrement confirmé et sauvegarde créée. Recharge le serveur avant une autre modification.':'\n\nVérifié en lecture seule : aucun fichier enregistré.');
         if(saving){container.querySelector('#cm-save-btn').disabled=true;container.querySelector('#cm-check-btn').disabled=true;const addButton=container.querySelector('#cm-add-slot-btn');if(addButton)addButton.disabled=true;}
       }catch(error){out.textContent=(error.message||'Opération non confirmée.')+(saving?' Vérifie les fichiers avant de réessayer.':' Aucun fichier modifié.');}
@@ -464,6 +467,7 @@
       for(const slot of additions)lines.push(`Nouvelle place : ${slot.model}${slot.skin?' / '+slot.skin:''}`);if(weather)lines.push(`Nouvelle météo : ${weather}`);
       const mode=container.querySelector('[data-race-mode]'),rv=container.querySelector('[data-race-value]');if(mode&&(mode.value!==mode.dataset.original||rv.value!==rv.dataset.original))lines.push(`Course : ${rv.value} ${mode.value==='time'?'minutes':'tours'}.`);
       const csp=container.querySelector('[data-cm-csp]');if(csp&&cspChanged(csp.value,data.cspWelcome?.config))lines.push('Extra options CSP modifiées.');
+      if(container.querySelector('[data-cm-csp-draft]')?.value.trim())lines.push('Zone CSP locale remplie : copie le contenu dans Content Manager, il ne sera pas enregistré par GDSP.');
       out.textContent=lines.length?lines.join('\n')+'\n\nAucun changement n’a été enregistré.':'Aucun changement dans le brouillon.';
     });
   }
