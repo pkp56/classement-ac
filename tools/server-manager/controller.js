@@ -66,7 +66,7 @@ class ServerController{
    // L'adaptateur doit ouvrir le processus et revalider son PID, sa date,
    // son exécutable et l'empreinte avant l'arrêt ; refuser au moindre doute.
    const stopMode=await this.adapter.stopVerified({pid:current.pid,creationTime:current.creationTime,executablePath:path.win32.join(this.root,'acServer.exe'),commandHash:fingerprint});
-   return {accepted:true,stopMode,message:stopMode==='STOPPED_GRACEFULLY'?'Arrêt propre confirmé. Vérifie l’état du serveur.':'Aucune fermeture propre détectée : le processus identifié a été arrêté de force. Vérifie l’état avant de relancer.'};
+   return {accepted:true,stopMode,message:'Arrêt confirmé. Vérifie l’état du serveur avant de le relancer.'};
   });
  }
 }
