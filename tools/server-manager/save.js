@@ -18,6 +18,14 @@ async function writeTemp(dir,name,text,mode){
  try{await h.writeFile(text,'utf8');await h.sync();}catch(e){await h.close();await fs.rm(file,{force:true}).catch(()=>{});throw e;}
  await h.close();return file;
 }
+async function stageReplacement(target,name,original,next){
+ const stat=await fs.lstat(target),dir=path.dirname(target),mode=stat.mode&0o777;
+ const file=await writeTemp(dir,name,next,mode);
+ try{
+  const rollbackFile=await writeTemp(dir,name+'-rollback',original,mode);
+  return {file,rollbackFile,target,original,next};
+ }catch(e){await fs.rm(file,{force:true}).catch(()=>{});throw e;}
+}
 async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}={}){
  const {root,contentRoot,extraContentRoot,optionalContentRoots,backupRoot,publicRoot,id,confirmation,configRevision,entryRevision,configChanges=[],entryChanges=[],weatherChanges=[],raceMode,cspConfig,welcomeRevision}=args;
  if(!Object.hasOwn(IDS,id)||confirmation!==id)throw Error('Confirmation du serveur nécessaire.');
@@ -29,16 +37,16 @@ async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}=
  if(inside(realPublic,realBackup)||inside(realServer,realBackup)||inside(realBackup,realServer)||inside(realPublic,realServer))throw Error('Dossier de sauvegarde non sûr.');
  const marker=path.join(realBackup,`${id}.pending`);
  try{await fs.mkdir(marker,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw Error('Une opération est en cours ou nécessite une restauration manuelle.');throw e;}
- let changed=false,temps=[];
+ let changed=false,temps=[],files=null,plan=null,welcome=null;
  try{
   if(await require('./pending-store').store(realBackup).has(id))throw Error('Un lancement précédent n’a pas encore été vérifié.');
   const state=await checkState(id);
   if(!state)throw Error('Ferme Content Manager et arrête le serveur avant toute modification.');
-  const files=await readFiles(root,id),inv=await loadInventory(contentRoot,extraContentRoot,optionalContentRoots);
+  files=await readFiles(root,id);const inv=await loadInventory(contentRoot,extraContentRoot,optionalContentRoots);
   const hasCsp=cspConfig!==undefined;
-  const welcome=hasCsp?await require('./welcome-store').readWelcome(root,id,files.config):null;
+  welcome=hasCsp?await require('./welcome-store').readWelcome(root,id,files.config):null;
   const nextWelcome=hasCsp?require('./welcome-store').prepareWelcome(welcome,welcomeRevision,cspConfig):null;
-  const plan=prepare({...files,inventory:inv,configRevision,entryRevision,configChanges,entryChanges,weatherChanges,raceMode,hasCsp});
+  plan=prepare({...files,inventory:inv,configRevision,entryRevision,configChanges,entryChanges,weatherChanges,raceMode,hasCsp});
   plan.cspChanged=hasCsp&&nextWelcome!==welcome.local;
   if(!plan.configChanges.length&&!plan.slotChanges.length&&!plan.weatherChanges.length&&!plan.raceChange&&!plan.cspChanged)throw Error('Aucune modification effective.');
   const configAfterFields=configChanges.length?patchIni(files.config,configChanges):files.config;
@@ -50,10 +58,10 @@ async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}=
   const manifest=await fs.open(path.join(marker,'backup.txt'),'wx',0o600);
   try{await manifest.writeFile(backup.name+'\n','utf8');await manifest.sync();}finally{await manifest.close();}
   const dir=path.join(realServer,'presets',IDS[id]);
-  if(nextConfig!==files.config){const stat=await fs.lstat(path.join(dir,'server_cfg.ini'));temps.push({file:await writeTemp(dir,'config',nextConfig,stat.mode&0o777),target:path.join(dir,'server_cfg.ini')});}
-  if(nextEntry!==files.entry){const stat=await fs.lstat(path.join(dir,'entry_list.ini'));temps.push({file:await writeTemp(dir,'entry',nextEntry,stat.mode&0o777),target:path.join(dir,'entry_list.ini')});}
+  if(nextConfig!==files.config)temps.push(await stageReplacement(path.join(dir,'server_cfg.ini'),'config',files.config,nextConfig));
+  if(nextEntry!==files.entry)temps.push(await stageReplacement(path.join(dir,'entry_list.ini'),'entry',files.entry,nextEntry));
   if(plan.cspChanged){
-    for(const target of [welcome.localPath,welcome.livePath]){const stat=await fs.lstat(target);temps.push({file:await writeTemp(path.dirname(target),'welcome',nextWelcome,stat.mode&0o777),target});}
+    for(const target of [welcome.localPath,welcome.livePath])temps.push(await stageReplacement(target,'welcome',welcome.local,nextWelcome));
   }
   if(!(await checkState(id)))throw Error('Ferme Content Manager et arrête le serveur avant toute modification.');
   const fresh=await readFiles(root,id);
@@ -69,10 +77,30 @@ async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}=
   await fs.rm(marker,{recursive:true});changed=false;
   return {ok:true,backupCreated:true,plan};
  }catch(e){
-  if(changed){const failure=Error('Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.');failure.code='RECOVERY_REQUIRED';throw failure;}
+  if(changed){
+   let restored=true;
+   try{
+    // Restaurer uniquement les cibles dont le contenu est celui écrit par cette
+    // opération. Une modification externe inattendue reste intacte et exige un
+    // arbitrage manuel plutôt que d'être écrasée.
+    for(const item of temps){
+     const current=await fs.readFile(item.target,'utf8');
+     if(current===item.original)continue;
+     if(current!==item.next){restored=false;break;}
+     await replace(item.rollbackFile,item.target);item.rollbackFile='';
+    }
+    if(restored){
+     const verify=await readFiles(root,id);
+     restored=verify.config===files.config&&verify.entry===files.entry;
+     if(restored&&plan.cspChanged){const welcomeRestored=await require('./welcome-store').readWelcome(root,id,verify.config);restored=welcomeRestored.local===welcome.local;}
+    }
+   }catch(_){restored=false;}
+   if(restored){changed=false;await fs.rm(marker,{recursive:true,force:true}).catch(()=>{});throw e;}
+   const failure=Error('Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.');failure.code='RECOVERY_REQUIRED';throw failure;
+  }
   throw e;
  }finally{
-  for(const temp of temps)await fs.rm(temp.file,{force:true}).catch(()=>{});
+  for(const temp of temps){await fs.rm(temp.file,{force:true}).catch(()=>{});if(temp.rollbackFile)await fs.rm(temp.rollbackFile,{force:true}).catch(()=>{});}
   if(!changed)await fs.rm(marker,{recursive:true,force:true}).catch(()=>{});
  }
 }

@@ -1,6 +1,6 @@
 'use strict';
-// Contrôleur expérimental : aucune implémentation système n'est branchée à une
-// API. L'adaptateur doit prouver l'identité du processus lors de l'arrêt.
+// Contrôle limité aux deux instances configurées. L'adaptateur vérifie
+// l'identité du processus avant l'arrêt et applique un verrou d'opération local.
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {identify}=require('./process-identity');
@@ -65,8 +65,8 @@ class ServerController{
    const fingerprint=crypto.createHash('sha256').update(current.commandLine,'utf8').digest('hex');
    // L'adaptateur doit ouvrir le processus et revalider son PID, sa date,
    // son exécutable et l'empreinte avant l'arrêt ; refuser au moindre doute.
-   await this.adapter.stopVerified({pid:current.pid,creationTime:current.creationTime,executablePath:path.win32.join(this.root,'acServer.exe'),commandHash:fingerprint});
-   return {accepted:true,message:'Arrêt demandé : vérifier que le serveur est bien arrêté.'};
+   const stopMode=await this.adapter.stopVerified({pid:current.pid,creationTime:current.creationTime,executablePath:path.win32.join(this.root,'acServer.exe'),commandHash:fingerprint});
+   return {accepted:true,stopMode,message:stopMode==='STOPPED_GRACEFULLY'?'Arrêt propre confirmé. Vérifie l’état du serveur.':'Aucune fermeture propre détectée : le processus identifié a été arrêté de force. Vérifie l’état avant de relancer.'};
   });
  }
 }

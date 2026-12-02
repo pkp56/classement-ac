@@ -1038,10 +1038,9 @@ app.post('/api/live/command',async(req,res)=>{
 app.get('/live-timing',(req,res)=>res.sendFile(path.join(ROOT,'live-timing.html')));
 app.get('/live-timing.html',(req,res)=>res.redirect(301,'/live-timing'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
 
-// Gestion des serveurs : consultation expérimentale en lecture seule. L'accès
-// nécessite un chemin configuré sur le PC et une session administrateur.
-// Aucune route d'écriture ou de pilotage n'est exposée ici.
-// Aperçu côté serveur uniquement : aucune écriture de préréglage ni sauvegarde.
+// Gestion des deux serveurs CM : lecture, aperçu, contrôle de processus et
+// écriture ciblée des préréglages. Toutes les actions sont réservées à l'admin;
+// le contrôle et l'écriture exigent chacun leur activation explicite sous Windows.
 app.get('/api/server-manager/presets/:id/csp',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
