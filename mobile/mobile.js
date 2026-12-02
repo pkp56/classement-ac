@@ -193,7 +193,24 @@
     if(!response.ok)throw new Error(data.error||'Service indisponible.');
     return data;
   }
+  async function serverManagerPanel(){
+    const back='<a class="back" href="#more">← Retour à Plus</a>';
+    if(!window.gdspAuth)return `${back}<h1 class="page-title">Serveurs AC</h1><section class="panel"><p class="muted">Connexion administrateur indisponible. Recharge l’application.</p></section>`;
+    let session;try{session=await window.gdspAuth.session();}catch(_){return `${back}<h1 class="page-title">Serveurs AC</h1><section class="panel"><p class="muted">Impossible de vérifier la connexion administrateur.</p></section>`;}
+    if(!session.authenticated)return `${back}<div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Gestion des serveurs</h1><section class="panel"><p>Connecte-toi avec ton compte administrateur pour consulter et contrôler les deux serveurs AC.</p><form id="mobile-server-login"><label>Identifiant <input name="username" autocomplete="username" required maxlength="200"></label><label>Mot de passe <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><button class="btn" type="submit">Se connecter</button></form><p id="server-output" class="muted" role="status"></p></section>`;
+    let state;try{state=await adminRequest('/api/server-manager/state');}catch(e){return `${back}<div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Gestion des serveurs</h1><section class="panel"><p class="error">${esc(e.message)}</p><button type="button" class="btn secondary" data-server-refresh>Réessayer</button></section>`;}
+    if(!state.available)return `${back}<div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Gestion des serveurs</h1><section class="panel"><p class="error">${esc(state.reason||'État des serveurs indisponible.')}</p><button type="button" class="btn secondary" data-server-refresh>Réessayer</button></section>`;
+    const servers=[['local1','Serveur CM 1'],['local2','Serveur CM 2']];
+    const cards=servers.map(([id,name])=>{
+      const running=state.servers?.[id]==='running',pending=state.pending?.[id]===true;
+      const status=running?'En cours':state.servers?.[id]==='stopped'?'Arrêté':'État inconnu';
+      const diagnosis=pending&&!running?'<p class="error">Démarrage en attente non vérifié. Vérifie le processus puis utilise le déblocage sécurisé.</p>':'';
+      return `<section class="panel server-control-card"><div class="eyebrow">Assetto Corsa dédié</div><h2>${esc(name)}</h2><p><span class="pill">${esc(status)}</span></p>${diagnosis}<div class="hero-actions"><button class="btn" type="button" data-server-action="start" data-server-id="${id}" ${running?'disabled':''}>Démarrer</button><button class="btn secondary" type="button" data-server-action="stop" data-server-id="${id}" ${!running?'disabled':''}>Arrêter</button>${pending&&!running?`<button class="btn secondary" type="button" data-server-action="reconcile" data-server-id="${id}">Débloquer après vérification</button>`:''}</div></section>`;
+    }).join('');
+    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">Les commandes ciblent une seule instance. L’arrêt peut être forcé ; vérifie l’état après chaque action.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel"><p>La modification des préréglages et des places se fait dans les outils complets du site.</p><a class="btn secondary" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
+  }
   async function updatePanel(){
+
     if(!window.gdspAuth)return '<p class="muted">Connexion indisponible. Recharge la page avec une connexion réseau.</p>';
     let session;try{session=await window.gdspAuth.session();}catch(_){return '<p class="muted">Connexion administrateur indisponible.</p>';}
     if(!session.authenticated)return `<p>Connecte-toi avec ton compte administrateur GDSP pour accéder aux mises à jour.</p><form id="mobile-login"><label>Identifiant <input name="username" autocomplete="username" required maxlength="200"></label><label>Mot de passe <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><button class="btn" type="submit">Se connecter</button></form><p id="update-output" class="muted" role="status"></p>`;
@@ -224,7 +241,7 @@
   }
   async function show(background=false){
     if(liveTimer)clearTimeout(liveTimer);liveTimer=null;
-    const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry)$/);
+    const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry|servers)$/);
     const params=new URLSearchParams(hash),driverSlug=params.get('driver'),driverId=params.get('id'),globalDriver=params.get('global-driver');
     const driverRoute=driverSlug!==null,globalRoute=hash==='global'||globalDriver!==null;
     const tab=driverRoute||match||view&&['detail','car','circuit','pilots'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more'].includes(hash)?hash:'home';
@@ -266,6 +283,8 @@
           }
           html=views.circuitView(ev,base)+(unavailable?'<p class="error">Fiches historiques indisponibles : réessaie avec une connexion.</p>':'');
         }
+      }else if(view&&view[1]==='servers'){
+        html=await serverManagerPanel();
       }else if(view&&view[1]==='admin'){
         const update=await updatePanel();
         html=`<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Administration</h1><section class="panel"><div class="eyebrow">Serveur</div><h2>Mise à jour du PC serveur</h2>${update}</section><section class="panel"><h2>Outils complets</h2><p>Les outils complets d’administration ne sont pas encore adaptés au mobile. Ils s’ouvrent séparément, sans cadre intégré.</p><a class="btn" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
@@ -313,7 +332,7 @@
         const state=data?.status?.status||'indisponible',server=text(data?.server?.name)||'Serveur GDSP';
         html=`<div class="eyebrow">En piste</div><h1 class="page-title">Le direct</h1>${sourceSelectHtml(cfg,source)}<section class="panel"><span class="pill">${esc(data.enabled?'État : '+state:'Direct indisponible')}</span><h2>${esc(server)}</h2><p>Retrouve les temps et les positions dans le direct complet.</p><a class="btn" href="#service=live">Ouvrir le live timing →</a></section>`;
       }else{
-        html=`<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Plus</h1><section class="panel"><h2>Accès rapides</h2><a class="more-link" href="/commission">⚖️ Commission de course ↗</a><a class="more-link" href="/">Site complet ↗</a><a class="more-link" href="#service=admin">Administration →</a><a class="more-link" href="#service=telemetry">Télémétrie →</a></section><section class="panel"><h2>Installer l’application</h2><p>Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${installPrompt?'<button class="btn" type="button" data-install>Installer GDSP</button>':''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
+        html=`<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Plus</h1><section class="panel"><h2>Accès rapides</h2><a class="more-link" href="/commission">⚖️ Commission de course ↗</a><a class="more-link" href="/">Site complet ↗</a><a class="more-link" href="#service=admin">Administration →</a><a class="more-link" href="#service=servers">Gestion des serveurs AC →</a><a class="more-link" href="#service=telemetry">Télémétrie →</a></section><section class="panel"><h2>Installer l’application</h2><p>Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${installPrompt?'<button class="btn" type="button" data-install>Installer GDSP</button>':''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
       }
       if(version===serial)content.innerHTML=html;
     }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
@@ -322,6 +341,35 @@
   window.addEventListener('hashchange',show);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;if(location.hash==='#more')show();});
   content.addEventListener('click',async event=>{
+    if(event.target.closest('[data-server-refresh]')){show();return;}
+    const serverButton=event.target.closest('[data-server-action]');
+    if(serverButton){
+      const id=serverButton.dataset.serverId,action=serverButton.dataset.serverAction;
+      const serverName=id==='local1'?'Serveur CM 1':'Serveur CM 2';
+      if(!['local1','local2'].includes(id)||!['start','stop','reconcile'].includes(action))return;
+      const warning=action==='start'?`Démarrer ${serverName} directement avec acServer ? Content Manager doit être fermé ; certains services CM peuvent ne pas être chargés.`:action==='stop'?`Arrêter ${serverName} maintenant ? L’arrêt du processus peut être forcé.`:`Vérifier sur le PC que ${serverName} est arrêté puis retirer son blocage de lancement en attente ?`;
+      if(!window.confirm(warning))return;
+      const output=document.getElementById('server-output');if(output)output.textContent='Commande en cours…';
+      serverButton.disabled=true;
+      const post=async(path,body)=>{
+        const response=await window.gdspAuth.fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const data=await response.json().catch(()=>({}));return {response,data};
+      };
+      try{
+        const path=action==='reconcile'?`/api/server-manager/presets/${id}/reconcile-stopped`:`/api/server-manager/presets/${id}/${action}`;
+        let result=await post(path,action==='start'?{confirmation:id,directLaunch:true}:{confirmation:id});
+        if(action==='start'&&result.data.code==='CM_PLUGIN_TEST_CONFIRM'){
+          if(id!=='local1'||!window.confirm(`Essai exceptionnel pour ${serverName} sans le plugin interne Content Manager ? Ses fonctions ne sont pas garanties.`))throw new Error(result.data.error||'Lancement annulé.');
+          result=await post(path,{confirmation:id,directLaunch:true,withoutCmPlugin:true});
+        }
+        if(!result.response.ok)throw new Error(result.data.error||'Commande non confirmée.');
+        const state=await adminRequest('/api/server-manager/state');
+        const label=s=>s==='running'?'en cours':s==='stopped'?'arrêté':'inconnu';
+        if(output)output.textContent=`${result.data.message||'Commande acceptée.'} · CM 1 : ${label(state.servers?.local1)} · CM 2 : ${label(state.servers?.local2)}${state.pending?.[id]?' · lancement en attente de vérification':''}`;
+      }catch(error){if(output)output.textContent=error.message||'Commande non confirmée.';}
+      finally{serverButton.disabled=false;}
+      return;
+    }
     if(event.target.closest('[data-scroll-results]')){const target=document.getElementById('mobile-round-results');if(target){target.scrollIntoView();target.focus({preventScroll:true});}}
     if(event.target.closest('[data-retry]'))show();
     if(event.target.closest('[data-install]')&&installPrompt){const prompt=installPrompt;installPrompt=null;await prompt.prompt();show();}
@@ -358,9 +406,9 @@
     if(image){image.hidden=false;if(note)note.hidden=true;image.src=select.value;image.alt=select.selectedOptions[0]?.textContent||'Livrée';}
   });
   content.addEventListener('submit',async event=>{
-    const form=event.target;if(form.id!=='mobile-login'&&form.id!=='mobile-update-form')return;
-    event.preventDefault();const output=document.getElementById('update-output');
-    if(form.id==='mobile-login'){
+    const form=event.target;if(!['mobile-login','mobile-server-login','mobile-update-form'].includes(form.id))return;
+    event.preventDefault();const output=document.getElementById(form.id==='mobile-server-login'?'server-output':'update-output');
+    if(form.id==='mobile-login'||form.id==='mobile-server-login'){
       const username=form.elements.username.value,password=form.elements.password.value;
       try{await adminRequest('/api/admin/login',{username,password});form.elements.password.value='';await show();}
       catch(e){form.elements.password.value='';output.textContent=e.message;}
