@@ -4203,7 +4203,7 @@ async function copyCmServerScriptsIni(){
 }
 function injectCmServerScriptsDraft(){
   const fb=document.getElementById('cm-scripts-feedback');
-  const cspInput=document.querySelector('#cm-server-result [data-cm-csp]');
+  const cspInput=document.querySelector('#cm-server-result [data-cm-csp], #cm-server-result [data-cm-csp-draft]');
   if(!cspInput){
     if(fb)fb.textContent='Charge d’abord un préréglage via « Consulter » ci-dessus, ou copie directement le bloc dans csp_extra_options.ini.';
     return;
@@ -4221,7 +4221,7 @@ function injectCmServerScriptsDraft(){
   }
   const prefix=kept.join('\n').trim();
   cspInput.value=(prefix?prefix+'\n\n':'')+block;
-  if(fb)fb.textContent='Bloc inséré dans le brouillon Extra options CSP ci-dessous (non enregistré tant que tu ne confirmes pas).';
+  if(fb)fb.textContent=cspInput.hasAttribute('data-cm-csp-draft')?'Bloc préparé dans cette zone locale. Copie-le ensuite dans Content Manager : GDSP ne peut pas enregistrer ce fichier sur le serveur.':'Bloc inséré dans le brouillon Extra options CSP ci-dessous (non enregistré tant que tu ne confirmes pas).';
 }
 function formatModBytes(bytes){
   const n=Number(bytes)||0;

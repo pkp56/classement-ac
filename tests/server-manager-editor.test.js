@@ -24,6 +24,12 @@ test('Les options CSP sont visibles sans exécuter le contenu HTML',()=>{
  assert.match(html,/data-cm-csp/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>alert/);
 });
 
+test('Conserve une zone locale pour préparer les options CSP quand le fichier serveur est indisponible',()=>{
+ const html=editor.render({settings:{},extra:{},slots:[],cspWelcome:{available:false}},null);
+ assert.match(html,/data-cm-csp-draft/);assert.match(html,/ne sera pas enregistré par GDSP/);
+ assert.doesNotMatch(html,/data-cm-csp[ >]/);
+});
+
 test('CRLF du CSP identique aux retours navigateur ne déclenche pas de modification',()=>{
  assert.equal(editor.cspChanged('[SCRIPT_2]\nSCRIPT=x\n','[SCRIPT_2]\r\nSCRIPT=x\r\n'),false);
  assert.equal(editor.cspChanged('[SCRIPT_2]\nSCRIPT=y\n','[SCRIPT_2]\r\nSCRIPT=x\r\n'),true);
