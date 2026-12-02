@@ -207,7 +207,7 @@
       const diagnosis=pending&&!running?'<p class="error">Démarrage en attente non vérifié. Vérifie le processus puis utilise le déblocage sécurisé.</p>':'';
       return `<section class="panel server-control-card"><div class="eyebrow">Assetto Corsa dédié</div><h2>${esc(name)}</h2><p><span class="pill">${esc(status)}</span></p>${diagnosis}<div class="hero-actions"><button class="btn" type="button" data-server-action="start" data-server-id="${id}" ${running?'disabled':''}>Démarrer</button><button class="btn secondary" type="button" data-server-action="stop" data-server-id="${id}" ${!running?'disabled':''}>Arrêter</button>${pending&&!running?`<button class="btn secondary" type="button" data-server-action="reconcile" data-server-id="${id}">Débloquer après vérification</button>`:''}</div></section>`;
     }).join('');
-    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">Les commandes ciblent une seule instance. L’arrêt peut être forcé ; vérifie l’état après chaque action.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel"><p>La modification des préréglages et des places se fait dans les outils complets du site.</p><a class="btn secondary" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
+    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">Les commandes ciblent une seule instance. Vérifie l’état après chaque action.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel"><p>La modification des préréglages et des places se fait dans les outils complets du site.</p><a class="btn secondary" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
   }
   async function updatePanel(){
 
@@ -347,7 +347,7 @@
       const id=serverButton.dataset.serverId,action=serverButton.dataset.serverAction;
       const serverName=id==='local1'?'Serveur CM 1':'Serveur CM 2';
       if(!['local1','local2'].includes(id)||!['start','stop','reconcile'].includes(action))return;
-      const warning=action==='start'?`Démarrer ${serverName} directement avec acServer ? Content Manager doit être fermé ; certains services CM peuvent ne pas être chargés.`:action==='stop'?`Arrêter ${serverName} maintenant ? L’arrêt du processus peut être forcé.`:`Vérifier sur le PC que ${serverName} est arrêté puis retirer son blocage de lancement en attente ?`;
+      const warning=action==='start'?`Démarrer ${serverName} directement avec acServer ? Content Manager doit être fermé ; certains services CM peuvent ne pas être chargés.`:action==='stop'?`Arrêter ${serverName} maintenant ?`:`Vérifier sur le PC que ${serverName} est arrêté puis retirer son blocage de lancement en attente ?`;
       if(!window.confirm(warning))return;
       const output=document.getElementById('server-output');if(output)output.textContent='Commande en cours…';
       serverButton.disabled=true;
