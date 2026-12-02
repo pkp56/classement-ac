@@ -1,5 +1,5 @@
 'use strict';
-// Adaptateur expérimental désactivé par défaut. Jamais de shell ou arguments libres.
+// Adaptateur Windows : commande PowerShell fixe, sans shell ni arguments libres.
 const {execFile,spawn}=require('node:child_process');
 const {promisify}=require('node:util');
 const {SCRIPT}=require('./process-state');
@@ -30,13 +30,25 @@ try {
   # Comparer CIM exactement à l'identité initiale et tolérer moins d'une microseconde sur le handle.
   $deltaTicks = [Math]::Abs(($processDate - $row.CreationDate.ToUniversalTime()).Ticks)
   if ($deltaTicks -gt 9 -or $cimDate -ne $pdata.creationTime -or $hash -ne $pdata.hash -or ![String]::Equals($row.ExecutablePath, $pdata.executablePath, [StringComparison]::OrdinalIgnoreCase)) { throw 'identity' }
-  if (![GdspProcess]::TerminateProcess($handle, 0)) { throw 'terminate' }
+  $mode = 'STOPPED_FORCED'
+  $closed = $false
+  try { $closed = $process.CloseMainWindow() } catch { $closed = $false }
+  if ($closed) {
+    try { if ($process.WaitForExit(12000)) { $mode = 'STOPPED_GRACEFULLY' } } catch { }
+  }
+  if (!$process.HasExited) {
+    if (![GdspProcess]::TerminateProcess($handle, 0)) { throw 'terminate' }
+    try { $process.WaitForExit(5000) } catch { }
+    if (!$process.HasExited) { throw 'terminate' }
+  } else {
+    $mode = 'STOPPED_GRACEFULLY'
+  }
 } finally { $process.Dispose() }
-Write-Output 'STOP_REQUESTED'
+Write-Output $mode
 `;
 function createWindowsAdapter({platform=process.platform,run=runFile,launch=spawn}={}){
  function guard(){if(platform!=='win32')throw Error('Contrôle disponible uniquement sur Windows.');}
- async function powershell(script,env){return run('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',script],{timeout:10000,maxBuffer:1024*1024,windowsHide:true,...(env?{env:{...process.env,...env}}:{})});}
+ async function powershell(script,env,timeout=10000){return run('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',script],{timeout,maxBuffer:1024*1024,windowsHide:true,...(env?{env:{...process.env,...env}}:{})});}
  return {
   async list(){guard();const {stdout}=await powershell(SCRIPT);const rows=JSON.parse(stdout);if(!Array.isArray(rows))throw Error('Liste de processus illisible.');return rows;},
   async start({exe,args,cwd}){
@@ -48,7 +60,7 @@ function createWindowsAdapter({platform=process.platform,run=runFile,launch=spaw
   async stopVerified({pid,creationTime,executablePath,commandHash}){
    guard();if(!Number.isSafeInteger(pid)||pid<1||typeof creationTime!=='string'||typeof executablePath!=='string'||!/^[a-f0-9]{64}$/.test(commandHash))throw Error('Identité invalide.');
    const encoded=Buffer.from(JSON.stringify({pid,creationTime,executablePath,hash:commandHash}),'utf8').toString('base64');
-   const {stdout}=await powershell(STOP_SCRIPT,{GDSP_STOP_IDENTITY:encoded});if(stdout.trim()!=='STOP_REQUESTED')throw Error('Arrêt non confirmé.');
+   const {stdout}=await powershell(STOP_SCRIPT,{GDSP_STOP_IDENTITY:encoded},20000);const result=stdout.trim();if(!['STOPPED_GRACEFULLY','STOPPED_FORCED'].includes(result))throw Error('Arrêt non confirmé.');return result;
   }
  };
 }

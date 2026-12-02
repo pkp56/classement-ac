@@ -69,9 +69,17 @@ test('Active une course CM et change sa limite en préservant les réglages inte
  assert.match(written,/\[RACE\]\nLAPS=0\nTIME=30\nWAIT_TIME=40\n__CM_LAPS_OFF=10/);
 });
 
-test('Interruption après un remplacement : conserve sauvegarde et bloque la suite',async t=>{
+test('Échec entre deux remplacements : restaure automatiquement les originaux et libère le verrou',async t=>{
  const f=await fixture(t);let count=0;
- await assert.rejects(save(f.args,{...f.opts,replace:async(a,b)=>{if(++count===2)throw Error('échec simulé');await fs.rename(a,b);}}),e=>e.code==='RECOVERY_REQUIRED');
+ await assert.rejects(save(f.args,{...f.opts,replace:async(a,b)=>{if(++count===2)throw Error('échec simulé');await fs.rename(a,b);}}),/échec simulé/);
+ assert.equal(await fs.readFile(path.join(f.dir,'server_cfg.ini'),'utf8'),f.config);
+ assert.equal(await fs.readFile(path.join(f.dir,'entry_list.ini'),'utf8'),f.entry);
+ assert.equal((await fs.readdir(f.args.backupRoot)).filter(n=>n==='local1.pending').length,0);
+ assert.equal((await fs.readdir(f.args.backupRoot)).length,1,'la sauvegarde préalable est conservée');
+});
+test('Échec de restauration automatique : garde sauvegarde et marqueur pour reprise manuelle',async t=>{
+ const f=await fixture(t);let count=0;
+ await assert.rejects(save(f.args,{...f.opts,replace:async(a,b)=>{if(++count>=2)throw Error('échec simulé');await fs.rename(a,b);}}),e=>e.code==='RECOVERY_REQUIRED');
  const names=await fs.readdir(f.args.backupRoot);assert.ok(names.includes('local1.pending'));
  const backup=(await fs.readFile(path.join(f.args.backupRoot,'local1.pending','backup.txt'),'utf8')).trim();
  assert.equal(await fs.readFile(path.join(f.args.backupRoot,backup,'server_cfg.ini'),'utf8'),f.config);assert.equal(await fs.readFile(path.join(f.args.backupRoot,backup,'entry_list.ini'),'utf8'),f.entry);
