@@ -4376,8 +4376,11 @@ async function loadCmStatus(){
     if(request!==cmStatusRequest||!document.getElementById('cm-server-status'))return;
     const target=document.getElementById('cm-server-status');
     if(!r.ok||!data.available){target.textContent=data.error||data.reason||'État indisponible.';return;}
-    const label=s=>s==='running'?'en cours':s==='stopped'?'arrêté':'état inconnu';
-    target.textContent='Serveur CM 1 : '+label(data.servers?.local1)+' · Serveur CM 2 : '+label(data.servers?.local2);
+    const label=(id,s)=>{
+      const state=s==='running'?'en cours':s==='stopped'?'arrêté':'état inconnu';
+      return state+(data.pending?.[id]&&s==='stopped'?' · démarrage en attente : utiliser le déblocage après vérification':'');
+    };
+    target.textContent='Serveur CM 1 : '+label('local1',data.servers?.local1)+' · Serveur CM 2 : '+label('local2',data.servers?.local2);
   }catch(e){if(request===cmStatusRequest&&document.getElementById('cm-server-status'))document.getElementById('cm-server-status').textContent='Vérification indisponible.';}
 }
 async function cmRecoverStopped(){
