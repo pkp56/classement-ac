@@ -57,14 +57,20 @@ test('Le diagnostic des places compare le maximum pilote et propose les outils d
  assert.match(html,/Réinitialiser les voitures des places/);
  assert.match(html,/Skin aléatoire à l’ajout/);
 });
-test('Le changement de voitures autorisées réinitialise les places non réservées et conserve les skins en choix séparé',()=>{
+test('Le changement de voitures autorisées affecte une voiture et un skin aléatoires par place en gardant les listes',()=>{
  let onChange;const hidden={value:''};let html='';
  const select={tagName:'SELECT',disabled:false,value:'car_b',hasAttribute:()=>false,set innerHTML(v){html=v},get innerHTML(){return html}};
- const skin={tagName:'SELECT',disabled:false,value:'red'};
+ const skin={tagName:'SELECT',disabled:false,value:'red',set innerHTML(v){this.html=v},get innerHTML(){return this.html||''}};
  const container={addEventListener(_name,fn){onChange=fn},querySelector(s){if(s==='[data-cm-cars]')return hidden;if(s.includes('cm-slot-field="model"'))return select;if(s.includes('cm-slot-field="skin"'))return skin;return null},querySelectorAll(s){return s.includes('data-cm-slot-field')?[select]:[]}};
- editor.attach(container,{cars:[]},{slots:[{id:0,model:'car_b',skin:'red',reserved:false}]},()=>{},()=>{},'local1');
+ editor.attach(container,{cars:[{id:'car_a',skins:['blue']}]},{slots:[{id:0,model:'car_b',skin:'red',reserved:false}],settings:{SERVER:{CARS:'car_b'}}},()=>{},()=>{},'local1');
  onChange({target:{matches:s=>s==='[data-cm-allowed]',selectedOptions:[{value:'car_a'}]}});
- assert.equal(hidden.value,'car_a');assert.equal(select.value,'');assert.equal(skin.value,'');assert.match(html,/value="car_a"/);
+ assert.equal(hidden.value,'car_a');assert.equal(select.value,'car_a');assert.equal(skin.value,'blue');assert.match(html,/value="car_a"/);
+});
+test('Ajuster les places au maximum attribue une voiture autorisée et son skin aléatoirement',()=>{
+ let click;const added={innerHTML:''},max={value:'3'},allowed={value:'car_a;car_b'};
+ const button={addEventListener(_event,fn){click=fn;}},container={addEventListener(){},querySelector(selector){if(selector==='#cm-added-slots')return added;if(selector==='#cm-sync-capacity-btn')return button;if(selector==='[data-cm-section="SERVER"][data-cm-key="MAX_CLIENTS"]')return max;if(selector==='[data-cm-cars]')return allowed;return null;},querySelectorAll(){return []}};
+ editor.attach(container,{cars:[{id:'car_a',skins:['red']},{id:'car_b',skins:['blue']}]},{slots:[{id:0,model:'car_a',skin:'red'}],settings:{SERVER:{CARS:'car_a;car_b'}}},()=>{},()=>{},'local1');
+ click();assert.equal((added.innerHTML.match(/Place à ajouter/g)||[]).length,2);assert.match(added.innerHTML,/car_[ab]/);assert.match(added.innerHTML,/red|blue/);
 });
 test('Le bouton ajoute explicitement des places au brouillon, sans écriture implicite',async()=>{
  const buttons={};for(const id of ['#cm-preview-btn','#cm-check-btn','#cm-save-btn','#cm-add-slot-btn'])buttons[id]={disabled:false,addEventListener(_event,fn){this.click=fn;}};
