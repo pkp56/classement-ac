@@ -492,7 +492,8 @@
 .cm-settings-content>.panel:last-child{
   margin-bottom:0;
 }
-.cm-editor [data-cm-csp]{
+.cm-editor [data-cm-csp],
+.cm-editor [data-cm-csp-draft]{
   min-height:120px;
 }
 .cm-scripts-top h3{
