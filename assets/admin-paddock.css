@@ -338,7 +338,136 @@
   height:32px;
 }
 .cm-scripts-section{
-  margin:14px 0;
+  margin:18px 0 0;
+  padding:16px 0 0;
+  border-top:1px solid #d9cdb8;
+  color:var(--ink);
+}
+.cm-scripts-section .cm-step{
+  color:#a9392d;
+  text-transform:uppercase;
+}
+.cm-scripts-section h3{
+  color:var(--ink);
+  letter-spacing:.015em;
+}
+.cm-scripts-section .cm-scripts-grid{
+  align-items:stretch;
+}
+.cm-scripts-section .cm-script-item{
+  min-height:230px;
+  box-sizing:border-box;
+  border-color:#cdbb9f;
+}
+.cm-scripts-section .cm-script-item p{
+  color:#263b40;
+  line-height:1.45;
+}
+.cm-scripts-section .cm-script-item code,
+.cm-scripts-section .cm-scripts-output code{
+  background:#e9dfc9;
+  padding:2px 4px;
+}
+.cm-scripts-section .cm-scripts-output textarea{
+  background:#fbf7ec;
+  border-color:#cdbb9f;
+}
+.cm-settings-panel,
+.cm-editor>.panel,
+.cm-card{
+  overflow:hidden;
+  background:#faf7ef;
+  border:1px solid #d9cdb8;
+  color:#182b31;
+}
+.cm-editor>details.cm-settings-panel,
+.cm-card.cm-settings-panel{
+  margin:12px 0;
+  padding:0;
+}
+.cm-settings-panel>summary,
+.cm-card.cm-settings-panel>summary{
+  cursor:pointer;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  padding:15px 18px 15px 40px;
+  color:#182b31;
+  font-size:14px;
+  font-weight:800;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  list-style-position:inside;
+  border-left:3px solid #ad3529;
+  background:#faf7ef;
+}
+.cm-settings-panel>summary h3{
+  display:inline;
+  margin:0;
+  font-family:inherit;
+  font-size:17px;
+}
+.cm-settings-panel>summary::marker,
+.cm-settings-panel>summary::-webkit-details-marker{
+  color:#ad3529;
+}
+.cm-settings-panel>summary::before{
+  content:'▸';
+  position:absolute;
+  left:16px;
+  top:15px;
+  width:1.2em;
+  color:#ad3529;
+  font-size:15px;
+}
+.cm-settings-panel[open]>summary::before{
+  content:'▾';
+}
+.cm-settings-panel[open]>summary{
+  border-bottom:1px solid #d9cdb8;
+  background:#f4eee2;
+}
+.cm-settings-content h3,
+.cm-editor .panel h3{
+  color:#182b31;
+  font-family:inherit;
+  font-weight:850;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+.cm-settings-content>.panel{
+  background:#fbf7ec;
+  border-color:#d9cdb8;
+  border-left:3px solid #ad3529;
+}
+.cm-settings-content{
+  padding:16px 18px;
+}
+.cm-settings-content>.panel{
+  margin:0 0 14px;
+}
+.cm-settings-content>.panel:last-child{
+  margin-bottom:0;
+}
+.cm-editor [data-cm-csp]{
+  min-height:120px;
+}
+.cm-scripts-top h3{
+  margin:4px 0 2px;
+}
+.cm-scripts-top .cm-step{
+  color:#a9392d;
+}
+.cm-scripts-output label{
+  display:block;
+  margin-bottom:6px;
+}
+.cm-scripts-output .cm-warning{
+  margin-top:10px;
+}
+@media(max-width:720px){
+  .cm-settings-panel>summary,.cm-settings-content{padding:13px 14px}
 }
 .cm-scripts-top{
   display:flex;
