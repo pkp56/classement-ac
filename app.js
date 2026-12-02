@@ -1191,6 +1191,14 @@ app.get('/api/server-manager/state',async(req,res)=>{
   const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
   if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
   const state=await require('./tools/server-manager/process-state').readProcessState(root);
+  if(state.available){
+    const defaultBackupRoot=path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
+    const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
+    if(path.isAbsolute(backupRoot)){
+      try{const pending=require('./tools/server-manager/pending-store').store(backupRoot);state.pending={local1:await pending.has('local1'),local2:await pending.has('local2')};}
+      catch(_){state.pending={local1:null,local2:null};}
+    }
+  }
   res.json(state);
 });
 app.get('/api/server-manager/presets/:id',async(req,res)=>{
