@@ -396,9 +396,11 @@
       const cspIsChanged=cspValue!==undefined&&cspChanged(cspValue,data.cspWelcome?.config);
       const cspDraftEl=container.querySelector('[data-cm-csp-draft]');
       const cspDraftPrepared=!!cspDraftEl&&!!cspDraftEl.value.trim();
+      const generatedScriptBlock=container.querySelector('#cm-scripts-ini')?.value||'';
+      const scriptsGenerated=/\[SCRIPT_\d+\]/.test(generatedScriptBlock);
       const raceModeEl=container.querySelector('[data-race-mode]'),raceValueEl=container.querySelector('[data-race-value]');
       const raceChanged=!!raceModeEl&&(raceModeEl.value!==raceModeEl.dataset.original||raceValueEl.value!==raceValueEl.dataset.original);
-      if(!changes.length&&!removed.length&&!additions.length&&!weatherRemoved.length&&!weatherAdd&&!cspIsChanged&&!raceChanged){out.textContent=cspDraftPrepared?'Options CSP préparées dans la zone locale, mais non envoyées : copie-les dans Content Manager.':'Aucun changement dans le brouillon.';return;}
+      if(!changes.length&&!removed.length&&!additions.length&&!weatherRemoved.length&&!weatherAdd&&!cspIsChanged&&!raceChanged){out.textContent=cspDraftPrepared?'Options CSP préparées dans la zone locale, mais non envoyées : copie-les dans Content Manager.':scriptsGenerated?'Les scripts sont générés ci-dessus, mais pas encore insérés. Clique sur « Insérer dans le brouillon CM ouvert » dans le bloc Scripts CSP.':'Aucun changement dans le brouillon.';return;}
       const configChanges=[],slots=new Map(),entryAdditions=[];
       for(const c of changes){
         if(c.section){
@@ -467,8 +469,10 @@
       for(const slot of additions)lines.push(`Nouvelle place : ${slot.model}${slot.skin?' / '+slot.skin:''}`);if(weather)lines.push(`Nouvelle météo : ${weather}`);
       const mode=container.querySelector('[data-race-mode]'),rv=container.querySelector('[data-race-value]');if(mode&&(mode.value!==mode.dataset.original||rv.value!==rv.dataset.original))lines.push(`Course : ${rv.value} ${mode.value==='time'?'minutes':'tours'}.`);
       const csp=container.querySelector('[data-cm-csp]');if(csp&&cspChanged(csp.value,data.cspWelcome?.config))lines.push('Extra options CSP modifiées.');
-      if(container.querySelector('[data-cm-csp-draft]')?.value.trim())lines.push('Zone CSP locale remplie : copie le contenu dans Content Manager, il ne sera pas enregistré par GDSP.');
-      out.textContent=lines.length?lines.join('\n')+'\n\nAucun changement n’a été enregistré.':'Aucun changement dans le brouillon.';
+      const cspDraftText=container.querySelector('[data-cm-csp-draft]')?.value.trim()||'';
+      if(cspDraftText)lines.push('Zone CSP locale remplie : copie le contenu dans Content Manager, il ne sera pas enregistré par GDSP.');
+      const scriptsReady=/\[SCRIPT_\d+\]/.test(container.querySelector('#cm-scripts-ini')?.value||'');
+      out.textContent=lines.length?lines.join('\n')+'\n\nAucun changement n’a été enregistré.':scriptsReady?'Les scripts sont générés ci-dessus, mais pas encore insérés. Clique sur « Insérer dans le brouillon CM ouvert » dans le bloc Scripts CSP.':'Aucun changement dans le brouillon.';
     });
   }
   global.gdspServerEditor={render,collect,attach,cspChanged,cupOptions,cupDraft};
