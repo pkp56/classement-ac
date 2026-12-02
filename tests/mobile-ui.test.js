@@ -12,7 +12,7 @@ function browser(fetch){
   const bodyClasses=new Set();
   const body={classList:{add(c){bodyClasses.add(c)},remove(c){bodyClasses.delete(c)},toggle(c,force){if(force)bodyClasses.add(c);else bodyClasses.delete(c)},contains(c){return bodyClasses.has(c)}}};
   const subnav={hidden:true,querySelectorAll:sel=>sel==='a[data-sub]'?subnavAnchors:[]};
-  const sandbox={document:{getElementById:id=>id==='content'?content:id==='update-output'?output:id==='event-subnav'?subnav:null,body,querySelectorAll:()=>nav},location:{hash:'#home',origin:'https://gdsp.example'},window:{addEventListener:(k,fn)=>{listeners[k]=fn},confirm:()=>true},navigator:{onLine:true,serviceWorker:{register:()=>Promise.resolve()}},fetch,URL,URLSearchParams,Date,Intl,Promise,Set,Map,setTimeout:()=>1,clearTimeout:()=>{}};
+  const sandbox={document:{getElementById:id=>id==='content'?content:(id==='update-output'||id==='server-output')?output:id==='event-subnav'?subnav:null,body,querySelectorAll:()=>nav},location:{hash:'#home',origin:'https://gdsp.example'},window:{addEventListener:(k,fn)=>{listeners[k]=fn},confirm:()=>true},navigator:{onLine:true,serviceWorker:{register:()=>Promise.resolve()}},fetch,URL,URLSearchParams,Date,Intl,Promise,Set,Map,setTimeout:()=>1,clearTimeout:()=>{}};
   sandbox.AbortController=AbortController;
   sandbox.window.GDSPEntrantRoles=require('../assets/entrant-roles');
   sandbox.window.gdspMobileProfileViews=require('../mobile/profile-views');
@@ -142,4 +142,19 @@ test('mobile : confirmation explicite, clé jamais conservée dans la page aprè
   assert.equal(form.elements.key.value,'');assert.match(b.output.textContent,/Demande transmise/);
   assert.deepEqual(JSON.parse(calls.find(([url])=>url==='/api/admin/mobile-update/apply')[1].body),{target,key});
   assert.doesNotMatch(b.output.textContent,new RegExp(key));
+});
+test('gestion serveur mobile : authentification, état des deux serveurs et commande ciblée',async()=>{
+  const calls=[];const b=browser(async url=>url==='/api/events'?reply({events:[]}):reply({}));await tick();
+  b.sandbox.window.gdspAuth={session:async()=>({authenticated:true}),fetch:async(url,options)=>{
+    calls.push([url,options]);
+    if(url==='/api/server-manager/state')return reply({available:true,servers:{local1:'running',local2:'stopped'},pending:{local1:false,local2:true}});
+    if(url==='/api/server-manager/presets/local2/reconcile-stopped')return reply({accepted:true,message:'Blocage retiré.'});
+    throw Error(url);
+  }};
+  b.sandbox.location.hash='#service=servers';await b.listeners.hashchange();
+  assert.match(b.content.innerHTML,/Gestion des serveurs/);assert.match(b.content.innerHTML,/En cours/);assert.match(b.content.innerHTML,/Arrêté/);assert.match(b.content.innerHTML,/Démarrage en attente/);
+  const button={disabled:false,dataset:{serverId:'local2',serverAction:'reconcile'},closest(selector){return selector==='[data-server-action]'?this:null}};
+  await b.listeners['content:click']({target:button});
+  assert.ok(calls.some(([url,options])=>url==='/api/server-manager/presets/local2/reconcile-stopped'&&JSON.parse(options.body).confirmation==='local2'));
+  assert.match(b.output.textContent,/Blocage retiré/);
 });
