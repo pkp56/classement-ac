@@ -42,6 +42,18 @@ class ServerController{
    return {accepted:true,message:'Lancement demandé : vérifier l’état et le lobby.'};
   });
  }
+ async clearStoppedPending(id,confirmation){
+  this.validate(id,confirmation);
+  return this.exclusive(async()=>{
+   const processes=await this.adapter.list();
+   const state=identify({root:this.root,processes});
+   if(state.ambiguous)throw new Error('Identification ambiguë : aucune action autorisée.');
+   if(state.servers[id].length)throw new Error('Ce serveur est déjà en marche.');
+   this.pending.delete(id);
+   if(this.pendingStore)await this.pendingStore.clear(id);
+   return {accepted:true,message:'Blocage retiré après vérification : serveur arrêté. Tu peux réessayer le démarrage.'};
+  });
+ }
  async stop(id,confirmation){
   this.validate(id,confirmation);
   return this.exclusive(async()=>{

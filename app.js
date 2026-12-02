@@ -1098,6 +1098,25 @@ function getCmController(root,backupRoot){
   if(!cmController)cmController=new (require('./tools/server-manager/controller').ServerController)(root,require('./tools/server-manager/windows-adapter').createWindowsAdapter(),require('./tools/server-manager/pending-store').store(backupRoot));
   return cmController;
 }
+app.post('/api/server-manager/presets/:id/reconcile-stopped',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const {id}=req.params;
+  if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  if(process.env.GDSP_CM_CONTROL_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Contrôle désactivé : essais Windows requis.'});
+  if(req.body?.confirmation!==id)return res.status(400).json({error:'Confirmation du serveur nécessaire.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
+  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
+  if(!path.isAbsolute(root)||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Configuration du contrôle incomplète.'});
+  try{
+    const result=await cmExclusive(()=>getCmController(root,backupRoot).clearStoppedPending(id,id));
+    res.json(result);
+  }catch(e){
+    const safeMessages=['Une opération serveur est déjà en cours.','Ce serveur est déjà en marche.','Identification ambiguë : aucune action autorisée.'];
+    res.status(409).json({error:safeMessages.includes(e.message)?e.message:'Déblocage refusé. Vérifie l’état du serveur avant toute action.'});
+  }
+});
 app.post('/api/server-manager/presets/:id/:action(start|stop)',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
