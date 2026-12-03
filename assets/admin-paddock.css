@@ -619,3 +619,4 @@
     align-items:flex-start;
   }
 }
+.pc-update-card{margin-bottom:14px}.pc-update-card form{display:grid;gap:10px;max-width:520px}.pc-update-card form input{min-height:44px;width:100%;padding:9px;border:1px solid #bba98c;font:16px system-ui}

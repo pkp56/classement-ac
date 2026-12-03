@@ -1983,8 +1983,14 @@ app.get('/csp/cleanliness.lua',(req,res)=>{
     res.send(`__GDSP_CLEANLINESS_NET__ = ${luaTable(injected)}\n`+src);
   });
 });
-// Entrée historique conservée, non destinée à l'indexation.
-app.get('/admin',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow');res.set('Cache-Control','no-store');res.type('html').send(getIndex());});
+// Entrées d’administration sans indexation. /mobile/admin reprend tous les
+// outils administrateur avec la coque et les styles tactiles dédiés.
+app.get(['/admin','/mobile/admin'],(req,res)=>{
+  res.set('X-Robots-Tag','noindex, follow');res.set('Cache-Control','no-store');
+  let html=getIndex();
+  if(req.path==='/mobile/admin')html=html.replace('</head>','<link rel="stylesheet" href="/mobile/admin.css?v=1"></head>');
+  res.type('html').send(html);
+});
 app.use(express.static(ROOT,{dotfiles:'deny',etag:true,maxAge:'1h',setHeaders(res,filePath){
   if(/data\.json$/i.test(filePath)||/\.(?:html|js)$/i.test(filePath))res.set('Cache-Control','no-cache');
 }}));

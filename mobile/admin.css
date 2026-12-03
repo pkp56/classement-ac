@@ -1,0 +1,38 @@
+/* Administration complète en coque tactile : mêmes outils et API, navigation adaptée au mobile. */
+body.mobile-admin{padding:0 0 calc(76px + env(safe-area-inset-bottom));background:#eae3d2}
+body.mobile-admin>header{position:sticky;top:0;z-index:20;border-bottom:3px solid #a23628;background:#102a32}
+body.mobile-admin>header .top{min-height:58px;max-width:900px;padding:7px 14px;display:flex;align-items:center;justify-content:flex-start}
+body.mobile-admin .brand-group{cursor:default;gap:8px}
+body.mobile-admin .brand-logo{width:34px;height:40px}
+body.mobile-admin .brand-title{font-size:9px;line-height:1.05}
+body.mobile-admin #nav,body.mobile-admin .top-meta{display:none!important}
+body.mobile-admin .page{width:min(100%,900px);margin:0 auto;padding:16px 12px 34px}
+body.mobile-admin .adm-user{position:relative;padding:10px 12px;margin:0 0 12px;font-size:12px}
+body.mobile-admin .adm-banner{padding:18px 16px;gap:12px;align-items:flex-start}
+body.mobile-admin .adm-banner h2{font-size:30px;line-height:1.05}
+body.mobile-admin .adm-banner-right{width:100%}
+body.mobile-admin .adm-banner-right label,body.mobile-admin .adm-banner-right select{display:block;width:100%}
+body.mobile-admin .adm-banner-right select{min-height:44px;margin-top:6px}
+body.mobile-admin .adm-nav{display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;padding:8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+body.mobile-admin .adm-nav button{flex:0 0 auto;min-height:44px;padding:9px 12px;scroll-snap-align:start;white-space:nowrap}
+body.mobile-admin .adm-actions,body.mobile-admin .adm-actions.compact{grid-template-columns:minmax(0,1fr);gap:8px}
+body.mobile-admin .adm-actions button{min-height:68px;padding:12px;display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;text-align:left}
+body.mobile-admin .adm-actions button small{grid-row:1/3}
+body.mobile-admin .adm-actions button span{grid-column:2}
+body.mobile-admin .grid,body.mobile-admin .grid.admin-grid,body.mobile-admin .cm-dashboard-grid,body.mobile-admin .cm-time-weather-grid{grid-template-columns:minmax(0,1fr)!important}
+body.mobile-admin .panel,body.mobile-admin .adm-subpanel,body.mobile-admin .cm-card,body.mobile-admin .admin-round{min-width:0;padding:13px;margin:10px 0;overflow-wrap:anywhere}
+body.mobile-admin .cm-actions,body.mobile-admin .controls,body.mobile-admin .adm-subhead{align-items:stretch;flex-direction:column}
+body.mobile-admin button.btn,body.mobile-admin a.btn{min-height:44px;white-space:normal;line-height:1.3}
+body.mobile-admin input:not([type=checkbox]):not([type=radio]),body.mobile-admin select,body.mobile-admin textarea{max-width:100%;min-height:44px;font-size:16px}
+body.mobile-admin input[type=file]{max-width:100%;font-size:14px}
+body.mobile-admin .cm-slot,body.mobile-admin .admin-rule-row{grid-template-columns:minmax(0,1fr)!important}
+body.mobile-admin .adm-table-wrap,body.mobile-admin .table-scroll,body.mobile-admin .results-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+body.mobile-admin table{min-width:560px}
+body.mobile-admin details>summary{min-height:46px;padding:10px 0;cursor:pointer}
+body.mobile-admin .cm-editor [data-cm-csp],body.mobile-admin .cm-editor [data-cm-csp-draft]{width:100%;min-height:180px;font-size:14px}
+body.mobile-admin .footer{display:none}
+body.mobile-admin #mobile-admin-back:not([hidden]){position:fixed;z-index:30;bottom:env(safe-area-inset-bottom);left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;width:min(100%,900px);min-height:58px;padding:10px;background:#102a32;color:#f5c973;border-top:2px solid #d5a14c;text-align:center;text-decoration:none;font-weight:800}
+body.mobile-admin #mobile-admin-back[hidden]{display:none}
+body.mobile-admin .pc-update-card{background:#fffdf7;border-left:4px solid #d5a14c}
+body.mobile-admin .pc-update-card form{display:grid;gap:10px}
+@media(min-width:700px){body.mobile-admin .page{padding:22px 20px 40px}body.mobile-admin .adm-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
