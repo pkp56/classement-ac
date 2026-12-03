@@ -12,6 +12,7 @@
     "compression": "^1.8.2",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
