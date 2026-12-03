@@ -1826,6 +1826,62 @@ app.get('/api/health',async(_req,res)=>{
 });
 app.get('/api/state',(_req,res)=>res.status(410).json({error:'Ancienne route retirée. Utiliser /api/events ou /api/championship.',code:'retired-endpoint'}));
 app.all('/api/save-championship',(req,res,next)=>{if(req.method==='POST'&&eventsSource()==='backend')return next();res.set('Allow','POST').status(405).json({error:'Utiliser POST pour enregistrer le championnat.'});});
+// --- Replays Assetto Corsa locaux ---
+// Les replays restent sur le disque de la machine qui héberge CE serveur.
+// Sur Windows, configurer REPLAY_DIR=E:\\gdspreplay dans l'environnement.
+const REPLAY_DIR = path.resolve(process.env.REPLAY_DIR || (process.platform === 'win32' ? 'E:\\gdspreplay' : path.join(ROOT,'data','replays')));
+const REPLAY_SETTINGS_FILE = path.join(ROOT,'data','replays-settings.json');
+function replaySetting(){
+  try { const s=JSON.parse(fs.readFileSync(REPLAY_SETTINGS_FILE,'utf8')); return {enabled:s.enabled===true}; }
+  catch(_){ return {enabled:false}; }
+}
+function replayFilenameSafe(name){return typeof name==='string' && /^[a-zA-Z0-9][a-zA-Z0-9 _().-]{0,180}\.acreplay$/i.test(name);}
+app.get('/api/replays',async(_req,res)=>{
+  const setting=replaySetting();
+  res.set('Cache-Control','no-store');
+  if(!setting.enabled)return res.json({enabled:false,files:[]});
+  try{
+    const entries=await fs.promises.readdir(REPLAY_DIR,{withFileTypes:true});
+    const files=[];
+    for(const entry of entries){
+      if(!entry.isFile()||!replayFilenameSafe(entry.name))continue;
+      const full=path.join(REPLAY_DIR,entry.name);
+      const st=await fs.promises.stat(full);
+      files.push({name:entry.name,size:st.size,modified:st.mtime.toISOString(),url:'/api/replays/'+encodeURIComponent(entry.name)});
+    }
+    files.sort((a,b)=>b.modified.localeCompare(a.modified));
+    res.json({enabled:true,files:files.slice(0,500)});
+  }catch(err){
+    if(err.code==='ENOENT')return res.json({enabled:true,files:[],warning:'Dossier de replays introuvable sur le serveur.'});
+    console.error('Replay listing failed:',err.message);res.status(500).json({error:'Impossible de lire le dossier des replays.'});
+  }
+});
+app.get('/api/replays/:name',async(req,res)=>{
+  if(!replaySetting().enabled)return res.sendStatus(404);
+  let name;try{name=decodeURIComponent(req.params.name)}catch(_){return res.sendStatus(400)}
+  if(!replayFilenameSafe(name))return res.sendStatus(404);
+  const full=path.join(REPLAY_DIR,name);
+  try{
+    const st=await fs.promises.lstat(full);
+    if(!st.isFile()||st.isSymbolicLink())return res.sendStatus(404);
+    res.set('Cache-Control','private, no-store');res.type('application/octet-stream');
+    res.download(full,name);
+  }catch(_){res.sendStatus(404)}
+});
+app.get('/api/admin/replays/settings',async(req,res)=>{
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  res.set('Cache-Control','no-store').json({...replaySetting(),directory:REPLAY_DIR});
+});
+app.put('/api/admin/replays/settings',async(req,res)=>{
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!req.body||typeof req.body.enabled!=='boolean')return res.status(400).json({error:'Le champ enabled doit être booléen.'});
+  try{
+    await fs.promises.mkdir(path.dirname(REPLAY_SETTINGS_FILE),{recursive:true});
+    await fs.promises.writeFile(REPLAY_SETTINGS_FILE,JSON.stringify({enabled:req.body.enabled,updatedAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
+    res.set('Cache-Control','no-store').json({enabled:req.body.enabled,directory:REPLAY_DIR});
+  }catch(err){console.error('Replay settings save failed:',err.message);res.status(500).json({error:'Impossible d’enregistrer le réglage.'})}
+});
+app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('Cache-Control','no-store').sendFile(path.join(ROOT,'replays.html'));});
 app.all('/api/*', async(req,res)=>{
   if(eventsSource()==='backend'){
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!(req.method==='POST'&&req.path==='/api/admin/login')&&!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
