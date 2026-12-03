@@ -1847,7 +1847,6 @@ function replayFilenameSafe(name){return typeof name==='string' && /^[a-zA-Z0-9]
 app.get('/api/replays',async(_req,res)=>{
   const setting=replaySetting();
   res.set('Cache-Control','no-store');
-  if(!setting.enabled)return res.json({enabled:false,files:[]});
   try{
     const entries=await fs.promises.readdir(REPLAY_DIR,{withFileTypes:true});
     const files=[];
@@ -1858,14 +1857,13 @@ app.get('/api/replays',async(_req,res)=>{
       files.push({name:entry.name,size:st.size,modified:st.mtime.toISOString(),url:'/api/replays/'+encodeURIComponent(entry.name)});
     }
     files.sort((a,b)=>b.modified.localeCompare(a.modified));
-    res.json({enabled:true,files:files.slice(0,500)});
+    res.json({enabled:setting.enabled,files:files.slice(0,500)});
   }catch(err){
-    if(err.code==='ENOENT')return res.json({enabled:true,files:[],warning:'Dossier de replays introuvable sur le serveur.'});
+    if(err.code==='ENOENT')return res.json({enabled:setting.enabled,files:[],warning:'Dossier de replays introuvable sur le serveur.'});
     console.error('Replay listing failed:',err.message);res.status(500).json({error:'Impossible de lire le dossier des replays.'});
   }
 });
 app.get('/api/replays/:name',async(req,res)=>{
-  if(!replaySetting().enabled)return res.sendStatus(404);
   let name;try{name=decodeURIComponent(req.params.name)}catch(_){return res.sendStatus(400)}
   if(!replayFilenameSafe(name))return res.sendStatus(404);
   const full=path.join(REPLAY_DIR,name);
@@ -1891,7 +1889,7 @@ app.put('/api/admin/replays/settings',async(req,res)=>{
 });
 app.post('/api/admin/replays/upload',async(req,res,next)=>{
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  if(!replaySetting().enabled)return res.status(409).json({error:'Active d’abord la récupération des replays.'});
+  if(!replaySetting().enabled)return res.status(409).json({error:'Les nouveaux envois de replays sont désactivés.'});
   replayUpload.single('replay')(req,res,async err=>{
     if(err){const status=err.code==='LIMIT_FILE_SIZE'?413:400;return res.status(status).json({error:err.message||'Envoi du replay impossible.'})}
     if(!req.file)return res.status(400).json({error:'Choisis un fichier .acreplay.'});
