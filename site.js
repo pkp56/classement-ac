@@ -4402,6 +4402,32 @@ function resetCmPresetView(){
   const slot=document.getElementById('cm-scripts-standalone-slot');
   if(slot&&!document.getElementById('cm-scripts-section'))slot.innerHTML=renderCmScriptsCatalog();
 }
+let pcUpdateCandidate=null;
+function renderPcUpdateCard(){
+  return `<section class="cm-card pc-update-card"><span class="cm-step">MISE À JOUR · PC SERVEUR</span><h3>Mettre à jour GDSP depuis le PC</h3><p>Vérifie la branche principale. La mise à jour du dépôt installe ensemble les fichiers PC et mobile ; une sauvegarde est créée avant le redémarrage.</p><button type="button" class="btn secondary" onclick="checkPcSiteUpdate(this)">Vérifier les mises à jour</button><div id="pc-site-update-status" class="note" role="status" aria-live="polite"></div></section>`;
+}
+async function checkPcSiteUpdate(button){
+  const status=document.getElementById('pc-site-update-status');if(!status)return;
+  button.disabled=true;status.textContent='Vérification de la branche principale…';pcUpdateCandidate=null;
+  try{
+    const response=await apiPost('/api/admin/mobile-update/check',{}),data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(data.error||'Vérification indisponible.');
+    if(!/^[a-f0-9]{40}$/.test(data.target))throw Error('Révision reçue invalide.');
+    if(!data.available){status.textContent='Le PC est déjà à jour.';return;}
+    pcUpdateCandidate=data.target;
+    status.innerHTML=`<p>Version disponible : <b>${esc(data.target.slice(0,12))}</b>. Le site PC et mobile sera brièvement interrompu pendant la sauvegarde et le redémarrage.</p><form onsubmit="applyPcSiteUpdate(event)"><label>Clé de mise à jour <input name="key" type="password" autocomplete="off" required minlength="43" maxlength="43"></label><button class="btn" type="submit">Sauvegarder et installer</button></form><p class="note">N’installe pas de mise à jour pendant une course ou pendant qu’un autre administrateur modifie le site.</p>`;
+  }catch(error){status.textContent=error.message||'Vérification indisponible.';}
+  finally{button.disabled=false;}
+}
+async function applyPcSiteUpdate(event){
+  event.preventDefault();const form=event.currentTarget,status=document.getElementById('pc-site-update-status');
+  if(!pcUpdateCandidate||!form.elements.key.value)return;
+  if(!confirm('Créer une sauvegarde puis installer la version '+pcUpdateCandidate.slice(0,12)+' ? Le site sera temporairement interrompu.'))return;
+  const target=pcUpdateCandidate,key=form.elements.key.value;form.elements.key.value='';pcUpdateCandidate=null;
+  status.textContent='Demande envoyée. Le PC sauvegarde puis installe la mise à jour…';
+  try{const response=await apiPost('/api/admin/mobile-update/apply',{target,key}),data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Demande non confirmée.');status.textContent='Demande transmise. Le PC va redémarrer ; vérifie ensuite la version PC et mobile.';}
+  catch(error){status.textContent='Demande non confirmée : '+(error.message||'erreur inconnue')+'. Si le site redémarre, attends et consulte l’état avant de réessayer.';}
+}
 function renderServersAdmin(){
   return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderCmMissingContentPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
@@ -5964,6 +5990,7 @@ function adminWorkspace(){
     +`<div class="adm-shell"><div class="adm-banner"><div><div class="eyebrow">${servers?'Serveurs CM / Consultation':raceControl?'Race Control / Configuration':telemetry?'Télémétrie / Station de mesure':general?'Administration générale':'Événement sélectionné'}</div><h2>${servers?'Serveurs CM':raceControl?'Race Control':telemetry?'Mur des stands':general?'Gestion du paddock':esc(eventContext?.name||(hasEvent?'Championnat':'Choisir un événement'))}</h2></div>`
     +(!general&&!telemetry&&!raceControl&&!servers&&backendMulti?`<div class="adm-banner-right"><label>Changer d’événement <select onchange="chooseAdminEvent(this.value)"><option value="">Choisir…</option>${events.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label></div>`:'')
     +`</div><nav class="adm-nav" aria-label="Espaces d’administration">${nav.map(([id,title])=>`<button class="${current===id?'active':''}" aria-pressed="${current===id}" onclick="adminTabs('${id}')">${title}</button>`).join('')}</nav></div>`
+    +(general?renderPcUpdateCard():'')
     +((telemetry||raceControl||servers)?'':general?`<div class="adm-group-title"><h3>Outils du paddock</h3></div>${buttons(adminGeneralTools)}`:hasEvent?`<div class="adm-group-title"><h3>Actions rapides</h3></div>${buttons(adminEventTools)}<div class="adm-group-title"><h3>Gestion de l’événement</h3></div>${buttons(adminManagement,true)}`:'');
 }
 async function adminOpenTool(id){
@@ -6986,7 +7013,13 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
   }
   // Lien direct vers l'administration : afficher aussi le formulaire de
   // connexion lorsque la session n'est pas encore authentifiée.
-  if(window.location&&window.location.pathname==='/admin')page='admin';
+  if(window.location&&['/admin','/mobile/admin'].includes(window.location.pathname)){
+    page='admin';
+    if(window.location.pathname==='/mobile/admin'){
+      document.body.classList.add('mobile-admin');
+      const back=document.getElementById('mobile-admin-back');if(back)back.hidden=false;
+    }
+  }
   render();
 })();
 

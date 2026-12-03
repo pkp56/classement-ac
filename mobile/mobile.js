@@ -207,7 +207,25 @@
       const diagnosis=pending&&!running?'<p class="error">Démarrage en attente non vérifié. Vérifie le processus puis utilise le déblocage sécurisé.</p>':'';
       return `<section class="panel server-control-card"><div class="eyebrow">Assetto Corsa dédié</div><h2>${esc(name)}</h2><p><span class="pill">${esc(status)}</span></p>${diagnosis}<div class="hero-actions"><button class="btn" type="button" data-server-action="start" data-server-id="${id}" ${running?'disabled':''}>Démarrer</button><button class="btn secondary" type="button" data-server-action="stop" data-server-id="${id}" ${!running?'disabled':''}>Arrêter</button>${pending&&!running?`<button class="btn secondary" type="button" data-server-action="reconcile" data-server-id="${id}">Débloquer après vérification</button>`:''}</div></section>`;
     }).join('');
-    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">Les commandes ciblent une seule instance. Vérifie l’état après chaque action.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel"><p>La modification des préréglages et des places se fait dans les outils complets du site.</p><a class="btn secondary" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
+    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">État et commandes des deux instances. Pour toute modification, consulte le brouillon, vérifie-le et confirme une sauvegarde.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel mobile-cm-editor"><div class="eyebrow">Configuration Content Manager</div><h2>Préréglage &amp; scripts CSP</h2><label for="mobile-cm-server">Serveur</label><select id="mobile-cm-server"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" data-mobile-cm-load>Consulter le préréglage</button><p class="muted">La consultation ne modifie aucun fichier. L’enregistrement reste soumis aux protections, à la sauvegarde privée et à l’état arrêté du serveur.</p><div id="mobile-cm-editor" aria-live="polite"></div><hr><h3>Ajouter des scripts CSP</h3><p class="muted">Ajoute les scripts sélectionnés au brouillon CSP chargé au-dessus. Aucun changement n’est enregistré sans confirmation.</p><label class="mobile-check"><input type="checkbox" data-mobile-script="rollingstart" checked> Départ progressif</label><label class="mobile-check"><input type="checkbox" data-mobile-script="telemetry" checked> Télémétrie</label><label class="mobile-check"><input type="checkbox" data-mobile-script="cleanliness" checked> Propreté</label><button type="button" class="btn secondary" data-mobile-add-scripts>Ajouter au brouillon CSP</button><p id="mobile-cm-script-status" class="muted" role="status"></p></section>`;
+  }
+  let mobileCmRequest=0;
+  async function loadMobileCmPreset(){
+    const select=document.getElementById('mobile-cm-server'),target=document.getElementById('mobile-cm-editor');
+    if(!select||!target||!window.gdspServerEditor)return;
+    const id=select.value,request=++mobileCmRequest;target.innerHTML='<p class="muted">Chargement du préréglage…</p>';
+    try{
+      const preset=await adminRequest('/api/server-manager/presets/'+encodeURIComponent(id));
+      const inventory=await adminRequest('/api/server-manager/inventory').catch(()=>null);
+      const csp=await adminRequest('/api/server-manager/presets/'+encodeURIComponent(id)+'/csp').catch(()=>null);
+      if(request!==mobileCmRequest||select.value!==id)return;
+      if(csp)preset.cspWelcome=csp;
+      target.innerHTML=window.gdspServerEditor.render(preset,inventory,null);
+      window.gdspServerEditor.attach(target,inventory,preset,async body=>{
+        const result=await adminRequest('/api/server-manager/presets/'+encodeURIComponent(id)+'/preview',body);return result;
+      },async body=>adminRequest('/api/server-manager/presets/'+encodeURIComponent(id)+'/save',body),id,null,async()=>adminRequest('/api/server-manager/inventory'));
+      target.dataset.cmPreset=id;
+    }catch(error){if(request===mobileCmRequest)target.innerHTML=`<p class="error" role="alert">${esc(error.message||'Préréglage indisponible.')}</p>`;}
   }
   async function updatePanel(){
 
@@ -287,7 +305,7 @@
         html=await serverManagerPanel();
       }else if(view&&view[1]==='admin'){
         const update=await updatePanel();
-        html=`<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Administration</h1><section class="panel"><div class="eyebrow">Serveur</div><h2>Mise à jour du PC serveur</h2>${update}</section><section class="panel"><h2>Outils complets</h2><p>Les outils complets d’administration ne sont pas encore adaptés au mobile. Ils s’ouvrent séparément, sans cadre intégré.</p><a class="btn" href="/admin" target="_blank" rel="noopener noreferrer">Ouvrir l’administration complète ↗</a></section>`;
+        html=`<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée · Interface mobile</div><h1 class="page-title">Administration</h1><section class="panel"><div class="eyebrow">Serveur</div><h2>Mise à jour du PC serveur</h2>${update}</section><section class="panel"><h2>Administration mobile complète</h2><p>Ouvre les mêmes outils que sur PC, dans une mise en page adaptée au téléphone : événements, imports, pilotes, commission, sauvegardes, serveurs CM, télémétrie et réglages généraux.</p><a class="btn" href="/mobile/admin">Ouvrir l’administration mobile complète →</a><a class="more-link" href="#service=servers">Accès rapide · Serveurs CM →</a><p class="muted">La mise à jour du site est dans Administration générale. Une installation met à jour les versions PC et mobile ensemble.</p></section>`;
       }else if(view&&view[1]==='live'){
         const source=liveSource(),cfg=await request('/api/live/config').catch(()=>null);
         const snap=await request(liveUrl('/api/live/snapshot',source));
@@ -334,13 +352,31 @@
       }else{
         html=`<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Plus</h1><section class="panel"><h2>Accès rapides</h2><a class="more-link" href="/commission">⚖️ Commission de course ↗</a><a class="more-link" href="/">Site complet ↗</a><a class="more-link" href="#service=admin">Administration →</a><a class="more-link" href="#service=servers">Gestion des serveurs AC →</a><a class="more-link" href="#service=telemetry">Télémétrie →</a></section><section class="panel"><h2>Installer l’application</h2><p>Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${installPrompt?'<button class="btn" type="button" data-install>Installer GDSP</button>':''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
       }
-      if(version===serial)content.innerHTML=html;
+      if(version===serial){content.innerHTML=html;if(view&&view[1]==='servers'&&window.gdspAuth)loadMobileCmPreset();}
     }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
     finally{if(version===serial){if(view&&view[1]==='live')liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
   window.addEventListener('hashchange',show);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;if(location.hash==='#more')show();});
   content.addEventListener('click',async event=>{
+    if(event.target.closest('[data-mobile-cm-load]')){loadMobileCmPreset();return;}
+    if(event.target.closest('[data-mobile-add-scripts]')){
+      const editor=document.getElementById('mobile-cm-editor'),input=editor?.querySelector('[data-cm-csp], [data-cm-csp-draft]'),status=document.getElementById('mobile-cm-script-status');
+      if(!input){if(status)status.textContent='Le brouillon CSP n’est pas disponible. Consulte le préréglage et vérifie que ses options CSP sont accessibles.';return;}
+      const selected=[...content.querySelectorAll('[data-mobile-script]:checked')].map(el=>el.dataset.mobileScript);
+      if(!selected.length){if(status)status.textContent='Sélectionne au moins un script.';return;}
+      const files={rollingstart:['rollingstart.lua',''],telemetry:['telemetry.lua','?guid={SteamID}'],cleanliness:['cleanliness.lua','']};
+      const old=String(input.value||'').replace(/\r\n?/g,'\n'),blocks=[];let max=0;
+      for(const match of old.matchAll(/^\[SCRIPT_(\d+)\]/gim))max=Math.max(max,Number(match[1])||0);
+      for(const key of selected){
+        const [file,query]=files[key];
+        if(!file||old.toLowerCase().includes('/csp/'+file.toLowerCase()))continue;
+        blocks.push(`[SCRIPT_${++max}]\nSCRIPT = '${location.origin}/csp/${file}${query}'\nREQUIRED = 0`);
+      }
+      input.value=(old.trim()?old.trim()+'\n\n':'')+blocks.join('\n\n')+(blocks.length?'\n':'');input.dispatchEvent(new Event('input',{bubbles:true}));
+      if(status)status.textContent=blocks.length?`${blocks.length} script(s) ajouté(s) au brouillon. Vérifie les changements puis utilise l’aperçu avant toute sauvegarde.`:'Les scripts sélectionnés sont déjà présents dans le brouillon.';
+      return;
+    }
     if(event.target.closest('[data-server-refresh]')){show();return;}
     const serverButton=event.target.closest('[data-server-action]');
     if(serverButton){
@@ -400,6 +436,7 @@
     if(event.target.matches?.('[data-live-map]'))liveMapOpen=!!event.target.open;
   },true);
   content.addEventListener('change',event=>{
+    if(event.target.matches?.('#mobile-cm-server')){mobileCmRequest++;const editor=document.getElementById('mobile-cm-editor');if(editor)editor.textContent='';return;}
     if(event.target.matches?.('[data-live-source]')){setLiveSource(event.target.value);show();return;}
     const select=event.target.closest('[data-livery-select]');if(!select)return;
     const container=select.closest('.livery'),image=container?.querySelector('[data-livery-image]'),note=container?.querySelector('[data-image-missing]');

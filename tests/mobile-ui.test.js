@@ -64,7 +64,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   b.sandbox.location.hash='#circuit=cup';await b.listeners.hashchange();
   b.sandbox.location.hash='#service=admin';await b.listeners.hashchange();
   assert.equal(b.subnav.hidden,true);assert.equal(b.body.classList.contains('has-event-subnav'),false);
-  assert.match(b.content.innerHTML,/href="\/admin" target="_blank"/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
+  assert.doesNotMatch(b.content.innerHTML,/href="\/admin"/);assert.match(b.content.innerHTML,/Administration mobile complète/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[3].attrs['aria-current'],'page');
 // La mise à jour du PC est affichée dans Administration, pas dans Plus
   assert.match(b.content.innerHTML,/Mise à jour du PC serveur/);
@@ -73,6 +73,21 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   b.sandbox.location.hash='#service=live';await b.listeners.hashchange();
   assert.match(b.content.innerHTML,/Live timing/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[2].attrs['aria-current'],'page');
+});
+test('administration mobile : le panneau CM est intégré et aucun basculement vers /admin PC n’est proposé',()=>{
+  assert.match(source,/mobile-cm-editor/);
+  assert.match(source,/data-mobile-cm-load/);
+  assert.match(source,/api\/server-manager\/presets\/.*\/preview/);
+  assert.match(source,/data-mobile-add-scripts/);
+  assert.doesNotMatch(source,/Outils complets d’administration ne sont pas encore adaptés/);
+  assert.doesNotMatch(source,/href="\/admin" target="_blank"/);
+  const appSource=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+  const siteSource=fs.readFileSync(path.join(__dirname,'../site.js'),'utf8');
+  assert.match(appSource,/\['\/admin','\/mobile\/admin'\]/);
+  assert.match(appSource,/\/mobile\/admin\.css/);
+  assert.match(siteSource,/\['\/admin','\/mobile\/admin'\]\.includes\(window\.location\.pathname\)/);
+  assert.match(siteSource,/\+\(general\?renderPcUpdateCard\(\):''\)/);
+  assert.match(siteSource,/MISE À JOUR · PC SERVEUR/);
 });
 test('global mobile : chargement de tous les événements et refus d’un classement partiel',async()=>{
   let fail=false;const events=[{slug:'one',name:'One',kind:'cup'},{slug:'two',name:'Two',kind:'archive'}];
