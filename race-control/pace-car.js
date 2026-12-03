@@ -110,11 +110,15 @@ function buildCspOptions(input = {}) {
     .replace(/[\r\n\t]/g, ' ')
     .trim()
     .slice(0, 23) || AI_PACE_DEFAULTS.driverName;
+  const rawUrl = String(input.scriptUrl ?? '').trim();
+  const scriptUrl = rawUrl && !/[\s\x00-\x1f]/.test(rawUrl)
+    ? rawUrl
+    : 'https://gdsp.duckdns.org/csp/rolling_start.lua';
   // Aucune ligne de commentaire ici : ce bloc est destine a etre colle dans un
   // fichier INI du serveur AC, ou un '#' n'est pas garanti comme commentaire.
   return [
     '[SCRIPT_1]',
-    'SCRIPT=https://gdsp.duckdns.org/csp/rolling_start.lua',
+    `SCRIPT=${scriptUrl}`,
     'aiPaceMode=grid',
     `aiPaceName=${driverName}`,
     `aiPaceModel=${model}`,

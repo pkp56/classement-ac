@@ -173,6 +173,11 @@ function main(argv) {
   const out = /\r\n/.test(fs.readFileSync(file, 'utf8')) ? text.replace(/\n/g, '\r\n') : text;
   fs.writeFileSync(file, out);
   console.log(`✓ Écrit. Sauvegarde d'origine : ${path.basename(backup)}`);
+  if (/[\\/]cfg[\\/]server_cfg\.ini$/i.test(file)) {
+    console.log('  Attention Content Manager : si ce serveur est lancé via un préréglage CM,');
+    console.log('  applique aussi cette commande sur presets\\SERVER_00\\server_cfg.ini (ou SERVER_01)');
+    console.log('  sinon Content Manager écrasera cfg\\server_cfg.ini au prochain lancement.');
+  }
   console.log('  Redémarre acServer pour que les deux ports soient pris en compte.');
   return 0;
 }

@@ -1383,6 +1383,16 @@ function luaTable(obj){
   }
   return `{ ${parts.join(', ')} }`;
 }
+function resolvePublicScriptOrigin(req){
+  const configured=String(process.env.PUBLIC_SITE_URL||'').trim().replace(/\/+$/,'');
+  if(configured)return configured;
+  const proto=/^https$/i.test(req.protocol)?'https':'http';
+  const rawHost=String(req.get('host')||'').split(',')[0].trim();
+  const fwdHost=String(req.get('x-forwarded-host')||'').split(',')[0].trim();
+  const trustedHost=(fwdHost&&req.hostname&&fwdHost.replace(/:\d+$/,'').toLowerCase()===String(req.hostname).toLowerCase())?fwdHost:rawHost;
+  if(!/^(?:\[[a-fA-F0-9:]+\]|[a-zA-Z0-9.-]+)(?::\d{1,5})?$/.test(trustedHost))return '';
+  return `${proto}://${trustedHost}`;
+}
 // Le script CSP est servi ici pour que le serveur AC n'ait qu'une seule URL à
 // déclarer, et pour que le jeton ne soit pas écrit en clair dans le dépôt.
 app.get('/csp/telemetry.lua',(req,res)=>{
@@ -1391,14 +1401,7 @@ app.get('/csp/telemetry.lua',(req,res)=>{
   const file=path.join(ROOT,'csp','gdsp_telemetry.lua');
   fs.readFile(file,'utf8',(err,src)=>{
     if(err)return res.status(404).send('-- script absent');
-    // Le site connaît sa propre adresse publique (PUBLIC_SITE_URL) : sans elle,
-    // on retombe sur l'en-tête Host de la requête, qui est justement l'adresse
-    // utilisée par le client pour télécharger le script.
-    const host=(req.get('x-forwarded-host')||req.get('host')||'').split(',')[0].trim();
-    // Le protocole vient de la requête (Derrière Render, x-forwarded-proto=https) :
-    // forcer https casserait un essai en local sur http.
-    const proto=String(req.get('x-forwarded-proto')||req.protocol||'https').split(',')[0].trim()||'https';
-    const origin=String(process.env.PUBLIC_SITE_URL||'').replace(/\/+$/,'')||(host?`${proto}://${host}`:'');
+    const origin=resolvePublicScriptOrigin(req);
     const injected={
       // L'URL est déduite de la requête : le script marche donc aussi bien sur
       // l'hébergeur qu'en local, sans paramètre à écrire à la main.
@@ -1655,17 +1658,22 @@ const cleanlinessAdvisory = require('./tools/lib/cleanliness-advisory').createCl
   filePath: process.env.CLEANLINESS_ADVISORY_FILE ? path.resolve(process.env.CLEANLINESS_ADVISORY_FILE) : path.join(ROOT, 'data', 'cleanliness-advisory.json')
 });
 function cleanlinessToken(){
-  return String(process.env.CLEANLINESS_TOKEN || process.env.TELEMETRY_TOKEN || '').trim();
+  const explicit = String(process.env.CLEANLINESS_TOKEN || '').trim();
+  if (explicit) return explicit;
+  const tel = String(process.env.TELEMETRY_TOKEN || '').trim();
+  if (!tel) return '';
+  // Séparation cryptographique : ne jamais réutiliser ni exposer TELEMETRY_TOKEN brut sur un autre service.
+  return require('crypto').createHmac('sha256', tel).update('gdsp-cleanliness-v1').digest('hex').slice(0, 32);
 }
 app.post('/api/cleanliness/push', express.text({type:()=>true,limit:'64kb'}), (req,res)=>{
   res.set('Cache-Control','no-store');
   if(!cleanlinessAdvisory.allowRate(req.ip||req.socket?.remoteAddress))return res.set('Retry-After','60').status(429).json({error:'Trop de signalements consultatifs.',code:'cleanliness-rate-limited'});
   const expected=cleanlinessToken();
   if(expected){
-    const given=String(req.get('X-Cleanliness-Token')||req.get('X-Telemetry-Token')||req.query.token||'').trim();
+    const given=String(req.get('X-Cleanliness-Token')||req.query.token||'').trim();
     if(!safeEqual(given,expected))return res.status(401).json({error:'Jeton de propreté invalide.'});
-  }else if(String(process.env.CLEANLINESS_ALLOW_OPEN||process.env.TELEMETRY_ALLOW_OPEN||'')!=='1'){
-    return res.status(503).json({error:'CLEANLINESS_TOKEN ou TELEMETRY_TOKEN non configuré sur ce site.'});
+  }else if(String(process.env.CLEANLINESS_ALLOW_OPEN||'')!=='1'){
+    return res.status(503).json({error:'CLEANLINESS_TOKEN (ou TELEMETRY_TOKEN pour dérivation dédiée) non configuré sur ce site.'});
   }
   let payload=req.body;
   if(typeof payload==='string'){
@@ -1970,9 +1978,7 @@ app.get('/csp/cleanliness.lua',(req,res)=>{
   const file=path.join(ROOT,'csp','cleanliness.lua');
   fs.readFile(file,'utf8',(err,src)=>{
     if(err)return res.status(404).send('-- script absent');
-    const host=(req.get('x-forwarded-host')||req.get('host')||'').split(',')[0].trim();
-    const proto=String(req.get('x-forwarded-proto')||req.protocol||'https').split(',')[0].trim()||'https';
-    const origin=String(process.env.PUBLIC_SITE_URL||'').replace(/\/+$/,'')||(host?`${proto}://${host}`:'');
+    const origin=resolvePublicScriptOrigin(req);
     const injected={url:origin?origin+'/api/cleanliness/push':'',token:cleanlinessToken()};
     res.send(`__GDSP_CLEANLINESS_NET__ = ${luaTable(injected)}\n`+src);
   });

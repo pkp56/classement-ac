@@ -109,6 +109,7 @@ local state = {
   phase = PHASE_WAIT_START,
   rampStartedAt = nil,
   targetKmh = cfg.launchSpeedKmh,
+  rampDurationSec = cfg.rampDurationSec,
   currentCapKmh = 0,
   announced = false,
   controlsTouched = false,
@@ -146,6 +147,7 @@ local function resetState()
   state.phase = PHASE_WAIT_START
   state.rampStartedAt = nil
   state.targetKmh = cfg.launchSpeedKmh
+  state.rampDurationSec = cfg.rampDurationSec
   state.currentCapKmh = 0
   state.announced = false
   state.hadError = false
@@ -159,16 +161,27 @@ end
 -- partagent la même vitesse cible et le même instant de déclenchement.
 local sendStartEvt, accessStartEvt = nil, nil
 
-local function onStartSync(_sender, message)
+local function onStartSync(sender, message)
   if not message then return end
+  if sender and safeNum(sender, 'racePosition', 99) ~= 1 then
+    -- N'accepter la synchro réseau que du poleman (ou en tout début de course).
+    local st = sim and safeNum(sim, 'currentSessionTime', 0) or 0
+    if st > 5000 then return end
+  end
+  local sessTime = sim and safeNum(sim, 'currentSessionTime', 0) or 0
+  local started = sim and safeField(sim, 'isSessionStarted')
   local tgt = tonumber(message.targetKmh)
   if tgt and tgt >= 20 and tgt <= 180 then
     state.targetKmh = tgt
   end
-  if tonumber(message.phase) == PHASE_RAMPING and state.phase == PHASE_WAIT_START then
+  local rds = tonumber(message.rampDs)
+  if rds and rds >= 15 and rds <= 250 then
+    state.rampDurationSec = rds / 10
+  end
+  if tonumber(message.phase) == PHASE_RAMPING and state.phase == PHASE_WAIT_START and sessTime <= 15000 then
     state.phase = PHASE_RAMPING
     state.rampStartedAt = state.now
-  elseif tonumber(message.phase) == PHASE_WAIT_START and state.phase ~= PHASE_WAIT_START then
+  elseif tonumber(message.phase) == PHASE_WAIT_START and state.phase ~= PHASE_WAIT_START and (started == false or sessTime <= 3000) then
     resetState()
   end
 end
@@ -187,10 +200,22 @@ end
 
 local function isAuthority()
   if not sim or not safeBool(sim, 'isOnlineRace') then return true end
-  if safeBool(sim, 'isAdmin') then return true end
   local me = getCar(0)
   if me and safeNum(me, 'racePosition', 99) == 1 then return true end
-  return safeNum(me, 'index', -1) == 0 and not safeBool(sim, 'isOnlineRace')
+  -- Repli admin uniquement si aucun poleman connecté n'est identifiable
+  if safeBool(sim, 'isAdmin') then
+    local n = safeNum(sim, 'carsCount', 0)
+    local hasP1 = false
+    for i = 0, n - 1 do
+      local c = getCar(i)
+      if c and safeField(c, 'isConnected') ~= false and safeNum(c, 'racePosition', 99) == 1 then
+        hasP1 = true
+        break
+      end
+    end
+    if not hasP1 then return true end
+  end
+  return false
 end
 
 local function isRaceSession()
@@ -213,8 +238,10 @@ local function hasStartSignalFired()
   local tts = safeNum(sim, 'timeToSessionStart', nil)
   if tts ~= nil and tts > 0 then return false end
   local sessTime = safeNum(sim, 'currentSessionTime', nil)
-  if started == true then return true end
-  return sessTime ~= nil and sessTime > 0 and (tts == nil or tts <= 0)
+  -- Ne jamais déclencher en pleine course pour un pilote qui rejoint tardivement (> 15 s).
+  if sessTime ~= nil and sessTime > 15000 then return false, true end
+  if started == true then return true, false end
+  return (sessTime ~= nil and sessTime > 0 and (tts == nil or tts <= 0)), false
 end
 
 -------------------------------------------------------------------------------
@@ -224,7 +251,7 @@ end
 -- altération de `lapCount` / `splinePosition`).
 -------------------------------------------------------------------------------
 local function computeTargetEnvelopeKmh(elapsedSec)
-  local dur = math.max(0.5, cfg.rampDurationSec)
+  local dur = math.max(0.5, state.rampDurationSec or cfg.rampDurationSec)
   local progress = clamp(elapsedSec / dur, 0, 1)
   -- Courbe lisse (smoothstep) de 0 jusqu'à `state.targetKmh` pour éviter tout
   -- patinage brutal à l'extinction des feux.
@@ -245,15 +272,22 @@ local function applyProgressiveLaunch(elapsedSec)
   end
 
   local speed = safeNum(me, 'speedKmh', 0)
+  local userBrake = clamp(safeNum(me, 'brake', 0), 0, 1)
+  local gear = safeNum(me, 'gear', nil)
   local tol = cfg.speedToleranceKmh
   if type(physics) == 'table' and type(physics.forceUserThrottleFor) == 'function' then
     if speed < capKmh - tol then
-      -- Accompagnement progressif à l'accélération jusqu'à la vitesse de lancement.
-      local deficit = clamp((capKmh - speed) / math.max(15, state.targetKmh), 0.15, 0.85)
-      local userGas = clamp(safeNum(me, 'gas', 0), 0, 1)
-      local appliedGas = math.max(userGas, deficit)
-      state.controlsTouched = true
-      pcall(physics.forceUserThrottleFor, 0.08, appliedGas)
+      -- Sécurité : ne jamais forcer l'accélérateur si le pilote freine (évitement)
+      -- ou si la boîte est au point mort / marche arrière (`gear <= 0`).
+      if userBrake >= 0.08 or (gear ~= nil and gear <= 0) then
+        releaseControls()
+      else
+        local deficit = clamp((capKmh - speed) / math.max(15, state.targetKmh), 0.15, 0.85)
+        local userGas = clamp(safeNum(me, 'gas', 0), 0, 1)
+        local appliedGas = math.max(userGas, deficit)
+        state.controlsTouched = true
+        pcall(physics.forceUserThrottleFor, 0.08, appliedGas)
+      end
     elseif speed > state.targetKmh + tol then
       -- Écrêtage doux au-dessus de la vitesse cible pour que personne ne prenne
       -- d'élan supérieur au reste de la grille avant la fin de la rampe.
@@ -329,7 +363,11 @@ function script.update(dt)
     end
 
     if state.phase == PHASE_WAIT_START then
-      if hasStartSignalFired() then
+      local fired, lateJoin = hasStartSignalFired()
+      if lateJoin then
+        releaseControls()
+        state.phase = PHASE_RELEASED
+      elseif fired then
         triggerRollingStart()
       end
     end

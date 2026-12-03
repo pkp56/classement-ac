@@ -297,12 +297,140 @@ test('Mode dry-run : detection et journalisation sans aucun pilotage', () => {
   assert.match(luaSrc, /pilotage delegue au client qui la conduit/);
 });
 
-test('Le configurateur expose le choix du pilote et le mode test', () => {
+test('Le configurateur expose le choix du pilote et le mode test sans doublon d identifiant HTML', () => {
   const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
   assert.match(html, /id="aiPaceDriver"/);
+  assert.match(html, /id="aiPaceDriverName"/);
   assert.match(html, /id="aiPaceDryRun"/);
   assert.match(html, /La voiture locale \(recommandé, seul cas fiable\)/);
   assert.match(html, /détecte et journalise seulement/);
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+  const seen = new Set();
+  for (const id of ids) {
+    assert.equal(seen.has(id), false, `id HTML dupliqué dans race-control.html : ${id}`);
+    seen.add(id);
+  }
+});
+
+test('Exécution réelle Lua (lua_pcall) : rolling_start.lua initialise, exclut la Pace Car IA de la grille et la rentre au vert', () => {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  const runner = `
+    GDSP_RS_TEST = true
+    PIT_REQ = {}
+    TOP_SPEEDS = {}
+    vec2 = function(x,y) return {x=x or 0,y=y or 0} end
+    vec3 = function(x,y,z) return {x=x or 0,y=y or 0,z=z or 0} end
+    rgbm = function(r,g,b,m) return {r=r,g=g,b=b,mult=m} end
+    physics = {
+      setCarAutopilot = function() end,
+      setAITopSpeed = function(idx, kmh) TOP_SPEEDS[#TOP_SPEEDS + 1] = { idx = idx, kmh = kmh } end,
+      setAIThrottleLimit = function() end,
+      setAIAggression = function() end,
+      setAIPitStopRequest = function(idx, v) PIT_REQ[#PIT_REQ + 1] = { idx = idx, v = v } end,
+      forceUserThrottleFor = function() end,
+      forceUserBrakesFor = function() end,
+      overrideRacingFlag = function() end,
+    }
+    ui = {}
+    render = {}
+    SIM = {
+      carsCount = 3, currentSessionIndex = 0, raceSessionType = 3,
+      currentSessionTime = 0, timeToSessionStart = 1500, isSessionStarted = false,
+      isOnlineRace = true, isAdmin = true, trackLengthM = 5000,
+    }
+    CARS = {
+      [0] = { index = 0, sessionID = 10, id = 'dodge_monaco_police', isConnected = true, isAIControlled = true, aiLevel = 95, racePosition = 1, splinePosition = 0.03, speedKmh = 0, gas = 0, brake = 0, isInPitlane = false, isRetired = false },
+      [1] = { index = 1, sessionID = 20, id = 'ks_ferrari_488_gt3', isConnected = true, isAIControlled = false, aiLevel = 0, racePosition = 2, splinePosition = 0.015, speedKmh = 0, gas = 0, brake = 0, isInPitlane = false, isRetired = false },
+      [2] = { index = 2, sessionID = 21, id = 'ks_ferrari_488_gt3', isConnected = true, isAIControlled = false, aiLevel = 0, racePosition = 3, splinePosition = 0.010, speedKmh = 0, gas = 0, brake = 0, isInPitlane = false, isRetired = false },
+    }
+    ac = {
+      SessionType = { Race = 3 },
+      FlagType = { None = 0, Caution = 2, Start = 1 },
+      getSim = function() return SIM end,
+      getCar = function(i) return CARS[i] end,
+      getDriverName = function(i) return i == 0 and 'Pace Car' or ('Pilote' .. tostring(i)) end,
+      getCarID = function(i) return CARS[i] and CARS[i].id or '' end,
+      configValues = function(d)
+        local out = {}
+        for k, v in pairs(d) do out[k] = v end
+        out.aiPaceMode = 'grid'
+        out.aiPaceModel = 'dodge_monaco_police'
+        out.aiPaceInLap = 1
+        return out
+      end,
+      getPatchVersionCode = function() return 3000 end,
+      log = function() end,
+      setMessage = function() end,
+      StructItem = setmetatable({
+        array = function() return 'array' end,
+      }, { __index = function() return function() return 'field' end end }),
+      OnlineEvent = function(schema)
+        -- Simule une struct C stricte : lève si un champ non déclaré est lu ou écrit
+        local allowed = {}
+        local backing = {}
+        for k, v in pairs(schema) do
+          if type(k) == 'string' then
+            allowed[k] = true
+            if v == 'array' then backing[k] = {} end
+          end
+        end
+        local pkt = setmetatable({}, {
+          __index = function(_, k)
+            if not allowed[k] then error('FFI unknown read: ' .. tostring(k)) end
+            return backing[k]
+          end,
+          __newindex = function(_, k, v)
+            if not allowed[k] then error('FFI unknown write: ' .. tostring(k)) end
+            backing[k] = v
+          end,
+        })
+        return function() return true end, function() return pkt end
+      end,
+      connect = function() return {} end,
+      onSessionStart = function() end,
+      onOutgoingChatMessage = function() end,
+      onCarCollision = function() end,
+    }
+  ` + '\n' + luaSrc;
+  const buf = Buffer.from(runner, 'utf8');
+  assert.equal(lauxlib.luaL_loadbuffer(L, buf, buf.length, to_luastring('@rolling_start.lua')), lua.LUA_OK);
+  if (lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) {
+    assert.fail('Erreur runtime rolling_start.lua : ' + to_jsstring(lua.lua_tostring(L, -1)));
+  }
+  const verify = `
+    local H = ...
+    assert(H.lastError() == nil, 'aucune erreur au chargement : ' .. tostring(H.lastError()))
+    -- 1) Grille avant extinction des feux : arme startWatch
+    script.update(0.05)
+    assert(H.lastError() == nil, 'aucune erreur sur la grille : ' .. tostring(H.lastError()))
+    -- 2) Extinction des feux : déclenche la formation et le pilotage IA
+    SIM.timeToSessionStart = -100
+    SIM.isSessionStarted = true
+    SIM.currentSessionTime = 1200
+    CARS[0].speedKmh, CARS[1].speedKmh, CARS[2].speedKmh = 55, 82, 80
+    script.update(0.05)
+    assert(H.lastError() == nil, 'aucune erreur dans script.update : ' .. tostring(H.lastError()))
+    local S = H.state()
+    -- La Pace Car IA (sessionID 10) est exclue de S.order : le vrai poleman (sessionID 20) est P1
+    assert(S.order[1] == 20 and S.order[2] == 21, 'Pace Car exclue de S.order : ' .. tostring(S.order[1]))
+    assert(H.ai().mode == 'ai', 'Pace Car pilotée en mode AI=fixed')
+    -- Synchro réseau gdspRsC2 stricte (avec aiPaceModel) sans crash FFI
+    H.broadcastCfg(H.cfg())
+    script.update(0.2)
+    assert(H.lastError() == nil, 'aucune erreur FFI dans flushOutbox : ' .. tostring(H.lastError()))
+    -- Passage au drapeau vert : la Pace Car IA demande les stands et relève sa vitesse max
+    H.triggerGreen(0, 'test')
+    script.update(0.05)
+    assert(#PIT_REQ >= 1 and PIT_REQ[#PIT_REQ].idx == 0 and PIT_REQ[#PIT_REQ].v == true, 'Pace Car IA rentre aux stands au vert')
+    assert(TOP_SPEEDS[#TOP_SPEEDS].kmh >= 220, 'vitesse max relevée au vert')
+  `;
+  const vBuf = Buffer.from(verify, 'utf8');
+  assert.equal(lauxlib.luaL_loadbuffer(L, vBuf, vBuf.length, to_luastring('@verify')), lua.LUA_OK);
+  lua.lua_pushvalue(L, -2);
+  if (lua.lua_pcall(L, 1, 0, 0) !== lua.LUA_OK) {
+    assert.fail('Échec vérification runtime : ' + to_jsstring(lua.lua_tostring(L, -1)));
+  }
 });
 
 test('Livraison : AI=fixed present et avertissement serveur Kunos explicite', () => {

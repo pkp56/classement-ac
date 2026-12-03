@@ -4115,13 +4115,13 @@ function renderTelemetryAdmin(){
     +`<p class="note">Mesures réelles envoyées par le script CSP poussé aux pilotes (rien à installer côté pilote), filtrables par voiture, circuit et pilote, et rapport de course 20 / 30 / 45 minutes en CSV, Markdown et HTML.</p>`
     +`<p><a class="btn" href="/telemetry" target="_blank" rel="noopener">Ouvrir la télémétrie →</a></p>`
     +`<p class="note" style="margin-top:14px">Le script se déclare côté serveur AC, dans <code>csp_extra_options.ini</code> :<br>`
-    +`<code>[SCRIPT_2]</code><br><code>SCRIPT = ${esc(location.origin)}/csp/telemetry.lua</code><br><code>REQUIRED = 0</code></p>`
+    +`<code>[SCRIPT_2]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/telemetry.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p>`
     +`<p class="note">Si l'écran affiche <b>« carburant NON LU »</b> après quelques tours, c'est le message du script qu'il faut transmettre : il indique exactement ce que la version de CSP n'expose pas.</p></div>`;
 }
 const CM_SERVER_SCRIPTS=[
-  {id:'rollingstart',section:'SCRIPT_1',file:'rollingstart.lua',title:'rollingstart.lua',label:'Départ lancé (rolling start)',desc:'Mise en mouvement progressive et synchronisée au signal de départ de la course (vitesse configurable, retour propre en cas de redémarrage).'},
-  {id:'telemetry',section:'SCRIPT_2',file:'telemetry.lua',title:'telemetry.lua',label:'Télémétrie & BoP',desc:'Collecte carburant, usure pneus et chronos tour par tour vers le module Télémétrie GDSP (sans interférer avec la course ni le classement global).'},
-  {id:'cleanliness',section:'SCRIPT_3',file:'cleanliness.lua',title:'cleanliness.lua',label:'Classement de propreté',desc:'Détection des collisions et attribution agresseur / agressé selon les règles FIA / FFSA (droit au virage, déport sous freinage, évitement, sortie forcée) — lecture seule.'}
+  {id:'rollingstart',section:'SCRIPT_1',file:'rollingstart.lua',query:'',title:'rollingstart.lua',label:'Départ lancé (rolling start)',desc:'Mise en mouvement progressive et synchronisée au signal de départ de la course (vitesse configurable, retour propre en cas de redémarrage).'},
+  {id:'telemetry',section:'SCRIPT_2',file:'telemetry.lua',query:'?guid={SteamID}',title:'telemetry.lua',label:'Télémétrie & BoP',desc:'Collecte carburant, usure pneus et chronos tour par tour vers le module Télémétrie GDSP avec substitution automatique du SteamID (?guid={SteamID}).'},
+  {id:'cleanliness',section:'SCRIPT_3',file:'cleanliness.lua',query:'',title:'cleanliness.lua',label:'Classement de propreté',desc:'Détection des collisions et attribution agresseur / agressé selon les règles FIA / FFSA (droit au virage, déport sous freinage, évitement, sortie forcée) — lecture seule.'}
 ];
 let cmScriptsPanelOpen=false;
 let cmScriptsSelected={rollingstart:true,telemetry:true,cleanliness:true};
@@ -4130,20 +4130,24 @@ function cmScriptsBaseOrigin(){
   if(loc&&!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(loc)&&loc!=='null')return loc.replace(/\/+$/,'');
   return 'https://gdsp.duckdns.org';
 }
-function buildCmServerScriptsIni(selectedMap,origin){
+function buildCmServerScriptsIni(selectedMap,origin,startIndex=1){
   const base=(origin||cmScriptsBaseOrigin()).replace(/\/+$/,'');
   const chosen=CM_SERVER_SCRIPTS.filter(s=>!selectedMap||selectedMap[s.id]!==false);
-  return chosen.map(s=>`[${s.section}]\nSCRIPT = '${base}/csp/${s.file}'\nREQUIRED = 0`).join('\n\n')+(chosen.length?'\n':'');
+  const firstIdx=Math.max(1,Number(startIndex)||1);
+  return chosen.map((s,idx)=>`[SCRIPT_${firstIdx+idx}]\nSCRIPT = '${base}/csp/${s.file}${s.query||''}'\nREQUIRED = 0`).join('\n\n')+(chosen.length?'\n':'');
 }
 function renderCmScriptsCatalog(){
   const origin=cmScriptsBaseOrigin();
-  const activeCount=CM_SERVER_SCRIPTS.filter(s=>cmScriptsSelected[s.id]!==false).length;
+  const chosenList=CM_SERVER_SCRIPTS.filter(s=>cmScriptsSelected[s.id]!==false);
+  const activeCount=chosenList.length;
   const ini=buildCmServerScriptsIni(cmScriptsSelected,origin);
   const cards=CM_SERVER_SCRIPTS.map(s=>{
-    const active=cmScriptsSelected[s.id]!==false;
-    const url=`${origin}/csp/${s.file}`;
+    const activeIdx=chosenList.findIndex(x=>x.id===s.id);
+    const active=activeIdx>=0;
+    const dynSection=active?`SCRIPT_${activeIdx+1}`:s.section;
+    const url=`${origin}/csp/${s.file}${s.query||''}`;
     return `<div class="cm-script-item${active?' is-active':''}" data-cm-script-card="${esc(s.id)}">`
-      +`<div class="cm-script-head"><div><span class="cm-step">[${esc(s.section)}] · ${esc(s.label)}</span><h4><code>${esc(s.title)}</code></h4></div>`
+      +`<div class="cm-script-head"><div><span class="cm-step">[${esc(dynSection)}] · ${esc(s.label)}</span><h4><code>${esc(s.title)}</code></h4></div>`
       +`<span class="cm-script-badge ${active?'active':'available'}">${active?'Actif dans le bloc':'Disponible'}</span></div>`
       +`<p>${esc(s.desc)}</p>`
       +`<p class="cm-script-url"><a href="/csp/${esc(s.file)}" target="_blank" rel="noopener"><code>${esc(url)}</code> ↗</a></p>`
@@ -4210,18 +4214,46 @@ function injectCmServerScriptsDraft(){
   }
   const chosen=CM_SERVER_SCRIPTS.filter(s=>cmScriptsSelected[s.id]!==false);
   if(!chosen.length){if(fb)fb.textContent='Sélectionne au moins un script à insérer.';return;}
-  const block=buildCmServerScriptsIni(cmScriptsSelected);
-  const replacedSections=new Set(chosen.map(s=>s.section.toUpperCase()));
   const existing=String(cspInput.value||'').replace(/\r\n?/g,'\n');
-  const kept=[];let skip=false;
+  // Découper en sections INI afin de retirer proprement nos anciens blocs catalogue
+  // sans jamais écraser un autre [SCRIPT_N] (ex. rolling_start.lua de Race Control)
+  // et renuméroter tous les [SCRIPT_1..N] de façon contiguë.
+  const rawBlocks=[];
+  let cur={header:null,name:'',lines:[]};
   for(const line of existing.split('\n')){
     const m=line.match(/^\s*\[([^\]]+)\]\s*$/);
-    if(m){skip=replacedSections.has(m[1].trim().toUpperCase());}
-    if(!skip)kept.push(line);
+    if(m){
+      if(cur.header!==null||cur.lines.some(l=>l.trim()))rawBlocks.push(cur);
+      cur={header:line,name:m[1].trim(),lines:[]};
+    }else cur.lines.push(line);
   }
-  const prefix=kept.join('\n').trim();
-  cspInput.value=(prefix?prefix+'\n\n':'')+block;
-  if(fb)fb.textContent=cspInput.hasAttribute('data-cm-csp-draft')?'Bloc préparé dans cette zone locale. Copie-le ensuite dans Content Manager : GDSP ne peut pas enregistrer ce fichier sur le serveur.':'Bloc inséré dans le brouillon Extra options CSP ci-dessous (non enregistré tant que tu ne confirmes pas).';
+  if(cur.header!==null||cur.lines.some(l=>l.trim()))rawBlocks.push(cur);
+  const catalogRe=/\/csp\/(?:rollingstart|telemetry|cleanliness)\.lua\b/i;
+  let hasFullRaceControl=false;
+  const nonScriptBlocks=[],keptScriptBodies=[];
+  for(const b of rawBlocks){
+    if(/^SCRIPT_\d+$/i.test(b.name)){
+      const bodyText=b.lines.join('\n');
+      if(catalogRe.test(bodyText))continue;
+      if(/\/csp\/rolling_start\.lua\b/i.test(bodyText))hasFullRaceControl=true;
+      keptScriptBodies.push(bodyText.trim());
+    }else{
+      nonScriptBlocks.push((b.header?b.header+'\n':'')+b.lines.join('\n'));
+    }
+  }
+  const effectiveMap={...cmScriptsSelected};
+  let skippedRollingStart=false;
+  if(hasFullRaceControl&&effectiveMap.rollingstart!==false){
+    effectiveMap.rollingstart=false;
+    skippedRollingStart=true;
+  }
+  const generated=buildCmServerScriptsIni(effectiveMap,undefined,keptScriptBodies.length+1).trim();
+  const preservedScripts=keptScriptBodies.map((body,idx)=>`[SCRIPT_${idx+1}]\n${body}`).join('\n\n');
+  const nonScriptPrefix=nonScriptBlocks.map(s=>s.trim()).filter(Boolean).join('\n\n');
+  const parts=[nonScriptPrefix,preservedScripts,generated].filter(Boolean);
+  cspInput.value=parts.join('\n\n')+(parts.length?'\n':'');
+  const conflictNote=skippedRollingStart?' (rolling_start.lua Race Control déjà présent et conservé en [SCRIPT_1] sans doublon rollingstart.lua)':'';
+  if(fb)fb.textContent=(cspInput.hasAttribute('data-cm-csp-draft')?'Bloc préparé dans la zone CSP locale ci-dessus. Copie-le ensuite dans Content Manager : GDSP ne peut pas enregistrer ce fichier sur le serveur.':'Bloc inséré dans le brouillon Extra options CSP ci-dessus (non enregistré tant que tu ne confirmes pas).')+conflictNote;
 }
 function formatModBytes(bytes){
   const n=Number(bytes)||0;
@@ -4332,7 +4364,7 @@ async function copyCmMissingContentIni(){
 }
 function injectCmMissingContentDraft(){
   const ini=String(cmMissingContentState?.cspContentIni||document.getElementById('cm-missing-content-ini')?.value||'').trim();
-  const cspInput=document.querySelector('#cm-server-result [data-cm-csp]');
+  const cspInput=document.querySelector('#cm-server-result [data-cm-csp], #cm-server-result [data-cm-csp-draft]');
   if(!ini)return alert('Publie d’abord les archives ZIP pour obtenir le bloc [CONTENT].');
   if(!cspInput)return alert('Clique d’abord sur « Consulter » ci-dessus pour ouvrir le brouillon du serveur, ou colle directement le bloc dans csp_extra_options.ini.');
   const existing=String(cspInput.value||'').replace(/\r\n?/g,'\n');
@@ -4345,7 +4377,7 @@ function injectCmMissingContentDraft(){
   }
   const prefix=kept.join('\n').trim();
   cspInput.value=(prefix?prefix+'\n\n':'')+ini+'\n';
-  alert('Bloc [CONTENT] inséré dans le brouillon Extra options CSP ci-dessous (pense à vérifier et enregistrer le brouillon).');
+  alert(cspInput.hasAttribute('data-cm-csp-draft')?'Bloc [CONTENT] préparé dans la zone CSP locale. Copie-le ensuite dans Content Manager.':'Bloc [CONTENT] inséré dans le brouillon Extra options CSP (pense à vérifier et enregistrer le brouillon).');
 }
 async function refreshCmInventoryButton(btn){
   const statusEl=document.getElementById('cm-inventory-quick-status');
@@ -4363,8 +4395,15 @@ async function refreshCmInventoryButton(btn){
     if(statusEl)statusEl.textContent=e.message||'Inventaire indisponible.';
   }finally{if(btn)btn.disabled=false;}
 }
+function resetCmPresetView(){
+  cmPresetRequest++;
+  const res=document.getElementById('cm-server-result');
+  if(res)res.textContent='';
+  const slot=document.getElementById('cm-scripts-standalone-slot');
+  if(slot&&!document.getElementById('cm-scripts-section'))slot.innerHTML=renderCmScriptsCatalog();
+}
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="cmPresetRequest++;document.getElementById('cm-server-result').textContent=''"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderCmMissingContentPanel()}<p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderCmMissingContentPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 let cmStatusRequest=0;
 async function loadCmStatus(){
@@ -4433,7 +4472,11 @@ async function loadCmPreset(){
     target.innerHTML=window.gdspServerEditor.render(data,inventory,eventContext);
     const cspPanel=[...target.querySelectorAll('details.cm-settings-panel')].find(panel=>panel.querySelector('summary')?.textContent.includes('Options CSP et scripts'));
     const cspContent=cspPanel?.querySelector('.cm-settings-content');
-    if(cspContent)cspContent.insertAdjacentHTML('beforeend',renderCmScriptsCatalog());
+    if(cspContent){
+      const standaloneSlot=document.getElementById('cm-scripts-standalone-slot');
+      if(standaloneSlot)standaloneSlot.innerHTML='';
+      cspContent.insertAdjacentHTML('beforeend',renderCmScriptsCatalog());
+    }
     window.gdspServerEditor.attach(target,inventory,data,async body=>{
       const response=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/preview',body);
       const result=await response.json();if(!response.ok)throw Error(result.error||'Vérification impossible.');return result;

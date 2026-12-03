@@ -6,7 +6,7 @@ REM ============================================================
 setlocal
 
 REM --- 1. Le site qui recoit les donnees ----------------------
-set SITE_URL=https://classement-ac-1.onrender.com
+set SITE_URL=https://gdsp.duckdns.org
 
 REM --- 2. Le jeton : la MEME valeur que LIVE_PUSH_TOKEN sur Render
 set PUSH_TOKEN=change-moi
