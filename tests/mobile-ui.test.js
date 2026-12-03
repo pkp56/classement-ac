@@ -79,6 +79,8 @@ test('administration mobile : le panneau CM est intégré et aucun basculement v
   assert.match(source,/data-mobile-cm-load/);
   assert.match(source,/api\/server-manager\/presets\/.*\/preview/);
   assert.match(source,/data-mobile-add-scripts/);
+  assert.match(source,/data-mobile-cm-preflight/);
+  assert.match(source,/mobileCmPreflight\(button\)/);
   assert.doesNotMatch(source,/Outils complets d’administration ne sont pas encore adaptés/);
   assert.doesNotMatch(source,/href="\/admin" target="_blank"/);
   const appSource=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
@@ -88,6 +90,9 @@ test('administration mobile : le panneau CM est intégré et aucun basculement v
   assert.match(siteSource,/\['\/admin','\/mobile\/admin'\]\.includes\(window\.location\.pathname\)/);
   assert.match(siteSource,/\+\(general\?renderPcUpdateCard\(\):''\)/);
   assert.match(siteSource,/MISE À JOUR · PC SERVEUR/);
+  assert.match(siteSource,/checkCmPreflight\(this\)/);
+  assert.match(siteSource,/Options CSP d’accueil/);
+  assert.match(siteSource,/Il ne peut pas lire les cases de réglage affichées dans Content Manager/);
 });
 test('global mobile : chargement de tous les événements et refus d’un classement partiel',async()=>{
   let fail=false;const events=[{slug:'one',name:'One',kind:'cup'},{slug:'two',name:'Two',kind:'archive'}];

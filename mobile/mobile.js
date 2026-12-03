@@ -207,7 +207,7 @@
       const diagnosis=pending&&!running?'<p class="error">Démarrage en attente non vérifié. Vérifie le processus puis utilise le déblocage sécurisé.</p>':'';
       return `<section class="panel server-control-card"><div class="eyebrow">Assetto Corsa dédié</div><h2>${esc(name)}</h2><p><span class="pill">${esc(status)}</span></p>${diagnosis}<div class="hero-actions"><button class="btn" type="button" data-server-action="start" data-server-id="${id}" ${running?'disabled':''}>Démarrer</button><button class="btn secondary" type="button" data-server-action="stop" data-server-id="${id}" ${!running?'disabled':''}>Arrêter</button>${pending&&!running?`<button class="btn secondary" type="button" data-server-action="reconcile" data-server-id="${id}">Débloquer après vérification</button>`:''}</div></section>`;
     }).join('');
-    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">État et commandes des deux instances. Pour toute modification, consulte le brouillon, vérifie-le et confirme une sauvegarde.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p>${cards}<section class="panel mobile-cm-editor"><div class="eyebrow">Configuration Content Manager</div><h2>Préréglage &amp; scripts CSP</h2><label for="mobile-cm-server">Serveur</label><select id="mobile-cm-server"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" data-mobile-cm-load>Consulter le préréglage</button><p class="muted">La consultation ne modifie aucun fichier. L’enregistrement reste soumis aux protections, à la sauvegarde privée et à l’état arrêté du serveur.</p><div id="mobile-cm-editor" aria-live="polite"></div><hr><h3>Ajouter des scripts CSP</h3><p class="muted">Ajoute les scripts sélectionnés au brouillon CSP chargé au-dessus. Aucun changement n’est enregistré sans confirmation.</p><label class="mobile-check"><input type="checkbox" data-mobile-script="rollingstart" checked> Départ progressif</label><label class="mobile-check"><input type="checkbox" data-mobile-script="telemetry" checked> Télémétrie</label><label class="mobile-check"><input type="checkbox" data-mobile-script="cleanliness" checked> Propreté</label><button type="button" class="btn secondary" data-mobile-add-scripts>Ajouter au brouillon CSP</button><p id="mobile-cm-script-status" class="muted" role="status"></p></section>`;
+    return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">État et commandes des deux instances. Pour toute modification, consulte le brouillon, vérifie-le et confirme une sauvegarde.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p><section class="panel"><div class="eyebrow">Avant le démarrage</div><h2>Vérification CM</h2><p>Contrôle la lecture du préréglage et l’état du serveur. Les réglages internes de Content Manager restent à confirmer manuellement.</p><button type="button" class="btn secondary" data-mobile-cm-preflight>Vérifier la configuration</button><div id="mobile-cm-preflight" role="status" aria-live="polite"></div></section>${cards}<section class="panel mobile-cm-editor"><div class="eyebrow">Configuration Content Manager</div><h2>Préréglage &amp; scripts CSP</h2><label for="mobile-cm-server">Serveur</label><select id="mobile-cm-server"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" data-mobile-cm-load>Consulter le préréglage</button><p class="muted">La consultation ne modifie aucun fichier. L’enregistrement reste soumis aux protections, à la sauvegarde privée et à l’état arrêté du serveur.</p><div id="mobile-cm-editor" aria-live="polite"></div><hr><h3>Ajouter des scripts CSP</h3><p class="muted">Ajoute les scripts sélectionnés au brouillon CSP chargé au-dessus. Aucun changement n’est enregistré sans confirmation.</p><label class="mobile-check"><input type="checkbox" data-mobile-script="rollingstart" checked> Départ progressif</label><label class="mobile-check"><input type="checkbox" data-mobile-script="telemetry" checked> Télémétrie</label><label class="mobile-check"><input type="checkbox" data-mobile-script="cleanliness" checked> Propreté</label><button type="button" class="btn secondary" data-mobile-add-scripts>Ajouter au brouillon CSP</button><p id="mobile-cm-script-status" class="muted" role="status"></p></section>`;
   }
   let mobileCmRequest=0;
   async function loadMobileCmPreset(){
@@ -226,6 +226,32 @@
       },async body=>adminRequest('/api/server-manager/presets/'+encodeURIComponent(id)+'/save',body),id,null,async()=>adminRequest('/api/server-manager/inventory'));
       target.dataset.cmPreset=id;
     }catch(error){if(request===mobileCmRequest)target.innerHTML=`<p class="error" role="alert">${esc(error.message||'Préréglage indisponible.')}</p>`;}
+  }
+  async function mobileCmPreflight(button){
+    const id=document.getElementById('mobile-cm-server')?.value||'local1',target=document.getElementById('mobile-cm-preflight');
+    if(!target)return;
+    button.disabled=true;target.innerHTML='<p class="muted">Vérification en cours…</p>';
+    let presetOk=false,state=null,csp=null,error='';
+    try{
+      const [presetResult,stateResult,cspResult]=await Promise.all([
+        adminRequest('/api/server-manager/presets/'+id).then(value=>({ok:true,value})).catch(e=>({ok:false,error:e.message})),
+        adminRequest('/api/server-manager/state').then(value=>({ok:true,value})).catch(e=>({ok:false,error:e.message})),
+        adminRequest('/api/server-manager/presets/'+id+'/csp').then(value=>({ok:true,value})).catch(e=>({ok:false,error:e.message}))
+      ]);
+      presetOk=presetResult.ok&&presetResult.value?.id===id;state=stateResult.value;csp=cspResult.value;
+      error=!presetOk?(presetResult.error||'Préréglage illisible.'):(!stateResult.ok?(stateResult.error||'État indisponible.'):(!state?.available?(state?.reason||'État indisponible.'):''));
+    }catch(e){error=e.message||'Vérification indisponible.';}
+    const name=id==='local1'?'Serveur CM 1 · SERVER_00':'Serveur CM 2 · SERVER_01';
+    const processState=state?.servers?.[id],stateLabel=processState==='stopped'?'Arrêté':processState==='running'?'En cours':'Inconnu';
+    const rows=[
+      `<li class="${presetOk?'ok':'warn'}"><b>${presetOk?'✓':'!'} ${esc(name)}</b> · ${presetOk?'fichiers du préréglage lisibles':esc(error||'lecture impossible')}</li>`,
+      `<li class="${state?.available?'ok':'warn'}"><b>${state?.available?'✓':'!'} Racine GDSP ${state?.available?'configurée; chemin masqué':'indisponible ou non configurée'}</b></li>`,
+      `<li class="${processState==='stopped'?'ok':'warn'}"><b>${processState==='stopped'?'✓':'!'} Serveur : ${esc(stateLabel)}</b>${processState==='running'?' · arrête-le avant toute modification.':''}</li>`,
+      `<li class="${csp?.available?'ok':'warn'}"><b>${csp?.available?'✓':'!'} Options CSP d’accueil</b> · ${csp?.available?'fichier reconnu':'non confirmées par GDSP; vérifier dans CM'}</li>`,
+      '<li class="manual"><b>Réglages CM à vérifier manuellement :</b> la capture montre l’actualisation automatique des données cochée, la copie vers cfg décochée et « Original and ported » pour la recherche de contenu. GDSP ne lit pas ces cases : confirme qu’elles correspondent au comportement voulu.</li>'
+    ];
+    target.innerHTML=`<div class="mobile-preflight"><b>Contrôle préalable</b><ul>${rows.join('')}</ul><p class="muted">GDSP ne peut pas lire les cases de configuration internes de Content Manager.</p></div>`;
+    button.disabled=false;
   }
   async function updatePanel(){
 
@@ -359,6 +385,8 @@
   window.addEventListener('hashchange',show);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;if(location.hash==='#more')show();});
   content.addEventListener('click',async event=>{
+    const preflightButton=event.target.closest('[data-mobile-cm-preflight]');
+    if(preflightButton){mobileCmPreflight(preflightButton);return;}
     if(event.target.closest('[data-mobile-cm-load]')){loadMobileCmPreset();return;}
     if(event.target.closest('[data-mobile-add-scripts]')){
       const editor=document.getElementById('mobile-cm-editor'),input=editor?.querySelector('[data-cm-csp], [data-cm-csp-draft]'),status=document.getElementById('mobile-cm-script-status');

@@ -620,3 +620,4 @@
   }
 }
 .pc-update-card{margin-bottom:14px}.pc-update-card form{display:grid;gap:10px;max-width:520px}.pc-update-card form input{min-height:44px;width:100%;padding:9px;border:1px solid #bba98c;font:16px system-ui}
+.cm-preflight{margin:10px 0;padding:10px 12px;background:#faf6ec;border-left:3px solid #b58a50;color:#263b3b}.cm-preflight-title{font-weight:800;margin-bottom:6px}.cm-preflight ul,.mobile-preflight ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:7px}.cm-preflight li,.mobile-preflight li{padding:8px 10px;border-left:3px solid #b58a50;background:#fffdf7}.cm-preflight li.ok,.mobile-preflight li.ok{border-color:#3b7549}.cm-preflight li.warn,.mobile-preflight li.warn{border-color:#a23628}.cm-preflight li.manual,.mobile-preflight li.manual{border-color:#b58a50}.cm-preflight .note{margin-bottom:0}
