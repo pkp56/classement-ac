@@ -1831,6 +1831,20 @@ app.all('/api/save-championship',(req,res,next)=>{if(req.method==='POST'&&events
 // Sur Windows, configurer REPLAY_DIR=E:\\gdspreplay dans l'environnement.
 const REPLAY_DIR = path.resolve(process.env.REPLAY_DIR || (process.platform === 'win32' ? 'E:\\gdspreplay' : path.join(ROOT,'data','replays')));
 const REPLAY_SETTINGS_FILE = path.join(ROOT,'data','replays-settings.json');
+const multer = require('multer');
+const replayUpload = multer({
+  storage: multer.diskStorage({
+    destination(_req,_file,cb){fs.promises.mkdir(REPLAY_DIR,{recursive:true}).then(()=>cb(null,REPLAY_DIR),cb)},
+    filename(_req,file,cb){
+      const name=path.basename(String(file.originalname||'')).normalize('NFKC');
+      if(!replayFilenameSafe(name))return cb(new Error('Seuls les fichiers .acreplay avec un nom simple sont acceptés.'));
+      const ext=path.extname(name),base=path.basename(name,ext);
+      const target=path.join(REPLAY_DIR,name);
+      fs.promises.access(target).then(()=>cb(null,`${base}-${Date.now()}${ext}`)).catch(()=>cb(null,name));
+    }
+  }),
+  limits:{fileSize:Number(process.env.REPLAY_MAX_UPLOAD_BYTES||2147483648),files:1}
+});
 function replaySetting(){
   try { const s=JSON.parse(fs.readFileSync(REPLAY_SETTINGS_FILE,'utf8')); return {enabled:s.enabled===true}; }
   catch(_){ return {enabled:false}; }
@@ -1880,6 +1894,15 @@ app.put('/api/admin/replays/settings',async(req,res)=>{
     await fs.promises.writeFile(REPLAY_SETTINGS_FILE,JSON.stringify({enabled:req.body.enabled,updatedAt:new Date().toISOString()},null,2)+'\n',{mode:0o600});
     res.set('Cache-Control','no-store').json({enabled:req.body.enabled,directory:REPLAY_DIR});
   }catch(err){console.error('Replay settings save failed:',err.message);res.status(500).json({error:'Impossible d’enregistrer le réglage.'})}
+});
+app.post('/api/admin/replays/upload',async(req,res,next)=>{
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!replaySetting().enabled)return res.status(409).json({error:'Active d’abord la récupération des replays.'});
+  replayUpload.single('replay')(req,res,err=>{
+    if(err){const status=err.code==='LIMIT_FILE_SIZE'?413:400;return res.status(status).json({error:err.message||'Envoi du replay impossible.'})}
+    if(!req.file)return res.status(400).json({error:'Choisis un fichier .acreplay.'});
+    res.status(201).json({ok:true,name:req.file.filename,size:req.file.size});
+  });
 });
 app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('Cache-Control','no-store').sendFile(path.join(ROOT,'replays.html'));});
 app.all('/api/*', async(req,res)=>{
