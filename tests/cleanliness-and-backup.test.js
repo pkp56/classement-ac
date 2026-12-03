@@ -121,6 +121,7 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
       ADMIN_USERNAME: 'commissaire',
       ADMIN_PASSWORD: passwordHash,
       JWT_SECRET: jwtSecret,
+      TELEMETRY_TOKEN: 'tel-secret-999',
       CLEANLINESS_TOKEN: 'clean-secret-123',
       CLEANLINESS_ADVISORY_FILE: advFile,
       GLOBAL_EXCLUSIONS_FILE: excFile
@@ -145,10 +146,12 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
   assert.match(luaText, /__GDSP_CLEANLINESS_NET__/);
   assert.match(luaText, /\/api\/cleanliness\/push/);
 
-  // 2. Push sans jeton refusé (401), avec jeton accepté
+  // 2. Push sans jeton ou avec TELEMETRY_TOKEN refusé (401), avec CLEANLINESS_TOKEN accepté
   assert.equal((await fetch(`${base}/api/cleanliness/push`, { method: 'POST', body: '{}' })).status, 401);
-  const pushOk = await fetch(`${base}/api/cleanliness/push?token=clean-secret-123`, {
+  assert.equal((await fetch(`${base}/api/cleanliness/push`, { method: 'POST', headers: { 'X-Telemetry-Token': 'tel-secret-999' }, body: '{}' })).status, 401);
+  const pushOk = await fetch(`${base}/api/cleanliness/push`, {
     method: 'POST',
+    headers: { 'X-Cleanliness-Token': 'clean-secret-123' },
     body: JSON.stringify({ status: 'fault', aggressor: 'PiloteX', victim: 'PiloteY', reasonLabel: 'Freinage tardif', track: 'spa' })
   });
   assert.equal(pushOk.status, 200);

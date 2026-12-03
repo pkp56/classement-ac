@@ -179,6 +179,22 @@ test('Lua cleanliness.lua : détection collision, règles FIA agresseur/agressé
     }
     local vForced = C.classifyCollision(defNeutral, attAlongside, 0.05, { aForcedOff = false, bForcedOff = true })
     assert(vForced.status == 'fault' and vForced.aggressor.name == 'Def' and vForced.reason == 'forced_off_track')
+
+    -- 7) collidedWith == 0 (contact rail/mur) sur une voiture distante ne doit JAMAIS accuser la voiture locale 0
+    C.resetSession()
+    CARS[0].position = { x = 0, y = 0, z = 500 }
+    CARS[1].position = { x = 0, y = 0, z = 10 }
+    CARS[1].collidedWith = 0
+    CARS[1].collisionDepth = 0.12
+    script.update(0.05)
+    assert(#C.state.verdicts == 0, 'contact mur (collidedWith == 0) ignoré')
+
+    -- 8) En ligne, seul le plus petit sessionID diffuse (jamais les deux clients en doublon)
+    SIM.isOnlineRace = true
+    CARS[0].sessionID = 8
+    assert(C.shouldBroadcastForPair({ sessionID = 8, index = 0 }, { sessionID = 3, index = 1 }) == false)
+    assert(C.shouldBroadcastForPair({ sessionID = 8, index = 0 }, { sessionID = 12, index = 1 }) == true)
+    assert(C.utf8Trunc('PiloteÉté', 8) == 'PiloteÉ', 'troncature UTF-8 propre sans couper un caractère')
   `;
   runLuaWithPrelude('csp/cleanliness.lua', prelude, assertions);
 });
@@ -239,6 +255,27 @@ test('Lua rollingstart.lua : rampe progressive en course, annonce chat et relâc
     SIM.timeToSessionStart = 3000
     script.update(0.1)
     assert(R.state.phase == 0 and R.state.announced == false and R.state.controlsTouched == false)
+
+    -- Freinage d'urgence ou point mort au départ : ne jamais forcer les gaz contre le pilote
+    THROTTLES = {}
+    CAR0.brake = 0.3
+    SIM.timeToSessionStart = 0
+    SIM.isSessionStarted = true
+    SIM.currentSessionTime = 100
+    script.update(0.1)
+    assert(R.state.phase == 1 and #THROTTLES == 0, 'aucun gaz forcé si le pilote freine')
+    CAR0.brake = 0
+    CAR0.gear = 0
+    script.update(0.1)
+    assert(#THROTTLES == 0, 'aucun gaz forcé au point mort')
+
+    -- Reconnexion tardive en pleine course (> 15 s) : passe directement en PHASE_RELEASED sans freiner le peloton
+    R.resetState()
+    CAR0.gear = 3
+    CAR0.speedKmh = 180
+    SIM.currentSessionTime = 60000
+    script.update(0.1)
+    assert(R.state.phase == 2 and #THROTTLES == 0, 'reconnexion tardive libre sans bridage')
   `;
   runLuaWithPrelude('csp/rollingstart.lua', prelude, assertions);
 });
@@ -252,20 +289,25 @@ test('Administration → Serveur CM : catalogue des 3 scripts et bloc csp_extra_
   assert.ok(start > 0 && end > start, 'bloc catalogue CM présent dans site.js');
   const snippet = siteSrc.slice(start, end);
 
+  let draftEl = null;
+  let feedbackEl = { textContent: '' };
   const ctx = {
     location: { origin: 'https://gdsp.duckdns.org' },
     esc: v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
-    document: { getElementById: () => null, querySelector: () => null },
+    document: {
+      getElementById: id => (id === 'cm-scripts-feedback' ? feedbackEl : null),
+      querySelector: sel => (sel.includes('data-cm-csp') ? draftEl : null),
+    },
     navigator: { clipboard: { writeText: async () => {} } },
     render() {},
   };
   vm.createContext(ctx);
-  vm.runInContext(snippet + '\nthis.api={renderServersAdmin,openCmServerScripts,toggleCmServerScript,buildCmServerScriptsIni};', ctx);
+  vm.runInContext(snippet + '\nthis.api={renderServersAdmin,openCmServerScripts,toggleCmServerScript,buildCmServerScriptsIni,injectCmServerScriptsDraft};', ctx);
 
   let html = ctx.api.renderServersAdmin();
   assert.match(html, /Ajouter les scripts serveur/);
   assert.match(html, /cleanliness\.lua/);
-  assert.match(html, /telemetry\.lua/);
+  assert.match(html, /telemetry\.lua\?guid=\{SteamID\}/);
   assert.match(html, /rollingstart\.lua/);
   assert.match(html, /id="cm-scripts-body" hidden/);
 
@@ -279,7 +321,26 @@ test('Administration → Serveur CM : catalogue des 3 scripts et bloc csp_extra_
   assert.equal(
     ini,
     "[SCRIPT_1]\nSCRIPT = 'https://gdsp.duckdns.org/csp/rollingstart.lua'\nREQUIRED = 0\n\n" +
-    "[SCRIPT_2]\nSCRIPT = 'https://gdsp.duckdns.org/csp/telemetry.lua'\nREQUIRED = 0\n\n" +
+    "[SCRIPT_2]\nSCRIPT = 'https://gdsp.duckdns.org/csp/telemetry.lua?guid={SteamID}'\nREQUIRED = 0\n\n" +
     "[SCRIPT_3]\nSCRIPT = 'https://gdsp.duckdns.org/csp/cleanliness.lua'\nREQUIRED = 0\n"
   );
+
+  // Numérotation contiguë sans trou quand un script intermédiaire est retiré
+  const partialIni = ctx.api.buildCmServerScriptsIni({ rollingstart: false, telemetry: true, cleanliness: true });
+  assert.equal(
+    partialIni,
+    "[SCRIPT_1]\nSCRIPT = 'https://gdsp.duckdns.org/csp/telemetry.lua?guid={SteamID}'\nREQUIRED = 0\n\n" +
+    "[SCRIPT_2]\nSCRIPT = 'https://gdsp.duckdns.org/csp/cleanliness.lua'\nREQUIRED = 0\n"
+  );
+
+  // Protection contre le conflit rolling_start.lua (Race Control) vs rollingstart.lua
+  draftEl = {
+    value: "[SCRIPT_1]\nSCRIPT=https://gdsp.duckdns.org/csp/rolling_start.lua\npaceKmh=90\n",
+    hasAttribute: () => false,
+  };
+  ctx.api.injectCmServerScriptsDraft();
+  assert.match(draftEl.value, /\[SCRIPT_1\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua/);
+  assert.doesNotMatch(draftEl.value, /rollingstart\.lua/);
+  assert.match(draftEl.value, /\[SCRIPT_2\]\nSCRIPT = 'https:\/\/gdsp\.duckdns\.org\/csp\/telemetry\.lua\?guid=\{SteamID\}'/);
+  assert.match(draftEl.value, /\[SCRIPT_3\]\nSCRIPT = 'https:\/\/gdsp\.duckdns\.org\/csp\/cleanliness\.lua'/);
 });

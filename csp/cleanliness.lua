@@ -84,6 +84,23 @@ local function clamp(x, lo, hi)
   return x
 end
 
+local function utf8Trunc(s, maxBytes)
+  s = tostring(s or '')
+  if #s <= maxBytes then return s end
+  local nextByte = s:byte(maxBytes + 1)
+  if not nextByte or nextByte < 0x80 or nextByte >= 0xC0 then
+    return s:sub(1, maxBytes)
+  end
+  local cut = maxBytes
+  while cut > 0 do
+    local b = s:byte(cut)
+    if b >= 0xC0 then return s:sub(1, cut - 1) end
+    if b < 0x80 then return s:sub(1, cut) end
+    cut = cut - 1
+  end
+  return ''
+end
+
 local function safeField(obj, key)
   if obj == nil then return nil end
   local ok, v = pcall(function() return obj[key] end)
@@ -319,25 +336,34 @@ end
 -- Événement réseau CSP (`cleanlinessScoreEnd`) + annonce chat sans doublon.
 -------------------------------------------------------------------------------
 local sendCleanEvt, accessCleanEvt = nil, nil
+local lastPeerEvtAt = {}
 
 local function onCleanlinessEvent(sender, message)
   if not message then return end
   local aggr = tostring(message.Agresseur or '')
   local vict = tostring(message.Agresse or '')
-  if aggr == '' then return end
+  if aggr == '' or #aggr > 48 or #vict > 48 then return end
   -- Si un pair autoritaire publie un verdict que nous n'avons pas localement,
-  -- on met à jour le tableau mémoire pour garder la même vue partout.
+  -- on met à jour le tableau mémoire sans jamais accepter un saut arbitraire (> +1).
   local me = getCar(0)
-  if sender and me and safeField(sender, 'index') == safeField(me, 'index') then return end
+  local senderSid = sender and safeNum(sender, 'sessionID', safeNum(sender, 'index', -1)) or -1
+  local mySid = me and safeNum(me, 'sessionID', safeNum(me, 'index', 0)) or 0
+  if sender and me and senderSid == mySid then return end
+  if senderSid >= 0 then
+    local lastAt = lastPeerEvtAt[senderSid]
+    if lastAt and (state.now - lastAt) < 1.0 then return end
+    lastPeerEvtAt[senderSid] = state.now
+  end
   local entry = state.scores[aggr]
   if not entry then
     state.scores[aggr] = {
       name = aggr, car = tostring(message.Car or ''),
-      points = tonumber(message.Score) or 1,
+      points = 1,
       victimCount = 0, sharedCount = 0, incidents = 1,
     }
   elseif (tonumber(message.Score) or 0) > entry.points then
-    entry.points = tonumber(message.Score) or entry.points
+    entry.points = entry.points + 1
+    entry.incidents = (entry.incidents or 0) + 1
   end
   if vict ~= '' and not state.scores[vict] then
     state.scores[vict] = { name = vict, car = '', points = 0, victimCount = 1, sharedCount = 0, incidents = 1 }
@@ -359,16 +385,19 @@ if type(ac) == 'table' and type(ac.OnlineEvent) == 'function' and type(ac.Struct
 end
 
 -- Seule une instance publie sur le chat / OnlineEvent par incident pour éviter
--- que 20 clients connectés n'envoient 20 fois la même ligne :
---   - hors ligne ou si l'hôte est admin, cette instance publie ;
---   - sinon, l'instance de la voiture impliquée d'indice le plus bas publie.
-local function shouldBroadcastForPair(idxA, idxB)
+-- que plusieurs clients connectés n'envoient plusieurs fois la même ligne :
+--   - hors ligne : cette instance publie ;
+--   - en ligne : l'instance de la voiture impliquée ayant le plus petit `sessionID`
+--     (identifiant réseau unique et identique sur tous les clients, contrairement
+--     à `car.index` qui vaut toujours 0 pour la voiture locale).
+local function shouldBroadcastForPair(snapA, snapB)
   if not sim or not safeBool(sim, 'isOnlineRace') then return true end
   local me = getCar(0)
   if not me then return true end
-  local myIdx = safeNum(me, 'index', 0)
-  if safeBool(sim, 'isAdmin') and (myIdx == idxA or myIdx == idxB) then return true end
-  return myIdx == math.min(idxA, idxB)
+  local mySid = safeNum(me, 'sessionID', safeNum(me, 'index', 0))
+  local sidA = type(snapA) == 'table' and (snapA.sessionID or snapA.index or 0) or (tonumber(snapA) or 0)
+  local sidB = type(snapB) == 'table' and (snapB.sessionID or snapB.index or 0) or (tonumber(snapB) or 0)
+  return mySid == math.min(sidA, sidB)
 end
 
 local function safeSessionMeta()
@@ -417,13 +446,18 @@ local function postAdvisoryVerdict(verdict, scoreVal)
     jsonEscape(trackId),
     jsonEscape(trackConfig)
   )
-  local url = baseUrl
   local tok = tostring(cfg.pushToken or '')
-  if tok ~= '' then
-    local sep = url:find('?', 1, true) and '&' or '?'
-    url = url .. sep .. 'token=' .. tok
+  local headers = { ['Content-Type'] = 'application/json' }
+  if tok ~= '' then headers['X-Cleanliness-Token'] = tok end
+  local okHdr = pcall(postFn, baseUrl, headers, body, function() end)
+  if not okHdr then
+    local url = baseUrl
+    if tok ~= '' then
+      local sep = url:find('?', 1, true) and '&' or '?'
+      url = url .. sep .. 'token=' .. tok
+    end
+    pcall(postFn, url, body, function() end)
   end
-  pcall(postFn, url, body, function() end)
 end
 
 local function emitVerdict(verdict)
@@ -446,15 +480,15 @@ local function emitVerdict(verdict)
 
     persistScores()
 
-    if shouldBroadcastForPair(ag.index, vi.index) then
+    if shouldBroadcastForPair(ag, vi) then
       postAdvisoryVerdict(verdict, eA.points)
       if sendCleanEvt and accessCleanEvt then
         pcall(function()
           local p = accessCleanEvt()
           p.Score = eA.points
-          p.Agresseur = ag.name:sub(1, 47)
-          p.Agresse = vi.name:sub(1, 47)
-          p.Car = ag.model:sub(1, 39)
+          p.Agresseur = utf8Trunc(ag.name, 47)
+          p.Agresse = utf8Trunc(vi.name, 47)
+          p.Car = utf8Trunc(ag.model, 39)
           p.Time = math.floor(verdict.sessionTimeMs or 0)
           sendCleanEvt()
         end)
@@ -475,7 +509,7 @@ local function emitVerdict(verdict)
       state.scores[side.name] = e
     end
     persistScores()
-    if shouldBroadcastForPair(verdict.carA.index, verdict.carB.index) then
+    if shouldBroadcastForPair(verdict.carA, verdict.carB) then
       postAdvisoryVerdict(verdict, 0)
       if cfg.announceShared == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
         pcall(ac.sendChatMessage, string.format(
@@ -725,12 +759,12 @@ local function ensureCollisionHooks()
         local c = getCar(carIndex)
         local other = tonumber(otherIndex)
         if other == nil or other < 0 then
-          other = safeNum(c, 'collidedWith', -1) - 1
-          -- Selon la version CSP, `car.collidedWith` vaut 0 quand il n'y a
-          -- personne ou l'indice 0-based / 1-based : on vérifie ci-dessous.
+          -- En SDK CSP (`ac.StateCar`), `car.collidedWith` vaut :
+          --   -1 = aucun contact, 0 = décor / rail / mur, >= 1 = indice 1-based (otherIdx + 1).
           local raw = safeNum(c, 'collidedWith', -1)
-          if raw >= 0 and raw < carsCount() and raw ~= carIndex then
-            other = raw
+          local candidate = raw - 1
+          if raw >= 1 and candidate >= 0 and candidate < carsCount() and candidate ~= carIndex then
+            other = candidate
           else
             other = -1
           end
@@ -767,10 +801,17 @@ local function updateCarHistories(dt)
       end
 
       -- Repli polling si une version CSP ne déclenche `ac.onCarCollision` que
-      -- pour la voiture locale (indice 0).
+      -- pour la voiture locale (indice 0). `collidedWith == 0` désigne un mur/rail :
+      -- seules les valeurs >= 1 désignent une autre voiture (`cw - 1`, 0-based).
       local cw = safeNum(c, 'collidedWith', -1)
-      if cw >= 0 and cw < n and cw ~= i and cw ~= h.prevCollided then
-        recordCollision(i, cw, safeNum(c, 'collisionDepth', 0))
+      local otherIdx = cw - 1
+      if cw >= 1 and otherIdx >= 0 and otherIdx < n and otherIdx ~= i and cw ~= h.prevCollided then
+        local otherCar = getCar(otherIdx)
+        local posA = safeVec(c, 'position')
+        local posB = otherCar and safeVec(otherCar, 'position') or nil
+        if not posA or not posB or vecLen(vecSub(posA, posB)) <= 8.0 then
+          recordCollision(i, otherIdx, safeNum(c, 'collisionDepth', 0))
+        end
       end
       h.prevCollided = cw
     end
@@ -806,6 +847,7 @@ local function resetSession()
   state.carHist = {}
   state.scores = {}
   state.verdicts = {}
+  lastPeerEvtAt = {}
 end
 
 if type(ac) == 'table' and type(ac.onSessionStart) == 'function' then
@@ -849,4 +891,6 @@ __GDSP_CLEANLINESS__ = {
   snapshotCar = snapshotCar,
   resetSession = resetSession,
   serializeScores = serializeScores,
+  shouldBroadcastForPair = shouldBroadcastForPair,
+  utf8Trunc = utf8Trunc,
 }

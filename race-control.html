@@ -557,8 +557,8 @@
                 <input id="aiPaceSlot" type="number" min="0" max="999" value="0" />
               </div>
               <div class="field">
-                <label for="aiPaceDriver">Nom affiché du pilote</label>
-                <input id="aiPaceDriver" type="text" maxlength="40" value="Pace Car" />
+                <label for="aiPaceDriverName">Nom affiché du pilote</label>
+                <input id="aiPaceDriverName" type="text" maxlength="40" value="Pace Car" />
               </div>
               <div class="field">
                 <label>&nbsp;</label>
@@ -589,8 +589,7 @@
               </button>
             </div>
             <p class="hint" style="margin:6px 0">
-              À ajouter dans <code>cfg/csp_extra_options.ini</code> (ou les <i>Extra options</i> de
-              Content Manager), en conservant vos autres sections. Redémarre ensuite le serveur.
+              Raccourci minimal pour <code>cfg/csp_extra_options.ini</code> si vous n’utilisez pas déjà le bloc complet généré à droite (qui inclut déjà ces clés dans <code>[SCRIPT_1]</code> — ne dupliquez pas deux sections <code>[SCRIPT_1]</code>). Redémarre ensuite le serveur.
             </p>
             <textarea id="aiPaceCspOut" rows="7" readonly spellcheck="false"
               style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"></textarea>

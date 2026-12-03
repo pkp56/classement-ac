@@ -147,3 +147,16 @@ test('La seconde course native est explicite et annonce les limites de durée',(
  const existing=editor.render({settings:{SERVER:{REVERSED_GRID_RACE_POSITIONS:'8'}},extra:{},slots:[]},null);
  assert.match(existing,/8 positions inversées \(actuel\)/);
 });
+
+test('Le panneau Scripts CSP replié (hidden) ne déclenche pas de faux positif sur le brouillon vierge',async()=>{
+ const buttons={};for(const id of ['#cm-preview-btn','#cm-check-btn','#cm-save-btn'])buttons[id]={disabled:false,addEventListener(_name,fn){this.click=fn;}};
+ const out={textContent:''},scriptsBody={hidden:true},scriptsIni={value:'[SCRIPT_1]\nSCRIPT = "x"\n'};
+ const items={'#cm-preview':out,'#cm-scripts-body':scriptsBody,'#cm-scripts-ini':scriptsIni};
+ const container={addEventListener(){},querySelector(s){return buttons[s]||items[s]||null;},querySelectorAll(){return [];}};
+ editor.attach(container,null,{slots:[],settings:{SERVER:{}},revision:'r',entryRevision:'e'},async()=>({}),async()=>{},'local1');
+ buttons['#cm-preview-btn'].click();
+ assert.equal(out.textContent,'Aucun changement dans le brouillon.');
+ scriptsBody.hidden=false;
+ buttons['#cm-preview-btn'].click();
+ assert.match(out.textContent,/Insérer dans le brouillon CM ouvert/);
+});

@@ -171,16 +171,35 @@ local function normChoice(val, allowed, fallback)
   return fallback
 end
 
-local JUMP_PEN_CHOICES = { 'off', 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty' }
-local CUT_PEN_CHOICES = { 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty' }
-local ESC_PEN_CHOICES = { 'none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty' }
-local SC_FALLBACK_CHOICES = { 'admin', 'p1', 'off' }
+local CHOICES = {
+  JUMP_PEN_CHOICES = { 'off', 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty' },
+  CUT_PEN_CHOICES = { 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty' },
+  ESC_PEN_CHOICES = { 'none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty' },
+  SC_FALLBACK_CHOICES = { 'admin', 'p1', 'off' },
+  AI_PACE_MODE_CHOICES = { 'off', 'grid', 'any' },
+}
+
+local function utf8Trunc(s, maxBytes)
+  s = tostring(s or '')
+  if #s <= maxBytes then return s end
+  local nextByte = s:byte(maxBytes + 1)
+  if not nextByte or nextByte < 0x80 or nextByte >= 0xC0 then
+    return s:sub(1, maxBytes)
+  end
+  local cut = maxBytes
+  while cut > 0 do
+    local b = s:byte(cut)
+    if b >= 0xC0 then return s:sub(1, cut - 1) end
+    if b < 0x80 then return s:sub(1, cut) end
+    cut = cut - 1
+  end
+  return ''
+end
 
 local function sanitizeSafetyCarKey(raw)
   local s = tostring(raw or 'safety'):gsub('^%s+', ''):gsub('%s+$', '')
   if s == '' then s = 'safety' end
-  if #s > 23 then s = s:sub(1, 23) end
-  return s
+  return utf8Trunc(s, 23)
 end
 
 local function sanitizeCutZones(raw)
@@ -274,10 +293,10 @@ local function sanitizeCfg(cfg)
   cfg.jumpStandingTolM = math.floor(clamp(tonumber(cfg.jumpStandingTolM) or 0.8, 0.2, 3.0) * 10 + 0.5) / 10
   cfg.jumpStandingMaxKmh = math.floor(clamp(tonumber(cfg.jumpStandingMaxKmh) or 5, 2, 15) + 0.5)
   cfg.jumpRollingCatch = (tonumber(cfg.jumpRollingCatch) or 1) ~= 0 and 1 or 0
-  cfg.jumpPenaltyType = normChoice(cfg.jumpPenaltyType, JUMP_PEN_CHOICES, 'drive_through')
+  cfg.jumpPenaltyType = normChoice(cfg.jumpPenaltyType, CHOICES.JUMP_PEN_CHOICES, 'drive_through')
   cfg.jumpStopGoSec = math.floor(clamp(tonumber(cfg.jumpStopGoSec) or 10, 3, 60) + 0.5)
   cfg.jumpServeLaps = math.floor(clamp(tonumber(cfg.jumpServeLaps) or 3, 1, 10) + 0.5)
-  cfg.jumpEscPenalty = normChoice(cfg.jumpEscPenalty, ESC_PEN_CHOICES, 'stop_and_go')
+  cfg.jumpEscPenalty = normChoice(cfg.jumpEscPenalty, CHOICES.ESC_PEN_CHOICES, 'stop_and_go')
   cfg.jumpEscStopGoSec = math.floor(clamp(tonumber(cfg.jumpEscStopGoSec) or 10, 3, 60) + 0.5)
   cfg.jumpTimePenaltySec = math.floor(clamp(tonumber(cfg.jumpTimePenaltySec) or 15, 5, 180) + 0.5)
 
@@ -290,22 +309,22 @@ local function sanitizeCfg(cfg)
   cfg.cutCooldownSec = math.floor(clamp(tonumber(cfg.cutCooldownSec) or 4, 1, 15) + 0.5)
   cfg.cutMaxBeforePenalty = math.floor(clamp(tonumber(cfg.cutMaxBeforePenalty) or 3, 0, 15) + 0.5)
   cfg.cutRepeatEvery = math.floor(clamp(tonumber(cfg.cutRepeatEvery) or 0, 0, 10) + 0.5)
-  cfg.cutPenaltyType = normChoice(cfg.cutPenaltyType, CUT_PEN_CHOICES, 'drive_through')
+  cfg.cutPenaltyType = normChoice(cfg.cutPenaltyType, CHOICES.CUT_PEN_CHOICES, 'drive_through')
   cfg.cutStopGoSec = math.floor(clamp(tonumber(cfg.cutStopGoSec) or 10, 3, 60) + 0.5)
   cfg.cutSlowSec = math.floor(clamp(tonumber(cfg.cutSlowSec) or 5, 1, 15) + 0.5)
   cfg.cutServeLaps = math.floor(clamp(tonumber(cfg.cutServeLaps) or 3, 1, 10) + 0.5)
-  cfg.cutEscPenalty = normChoice(cfg.cutEscPenalty, ESC_PEN_CHOICES, 'stop_and_go')
+  cfg.cutEscPenalty = normChoice(cfg.cutEscPenalty, CHOICES.ESC_PEN_CHOICES, 'stop_and_go')
   cfg.cutEscStopGoSec = math.floor(clamp(tonumber(cfg.cutEscStopGoSec) or 10, 3, 60) + 0.5)
   cfg.cutFinishTimeSec = math.floor(clamp(tonumber(cfg.cutFinishTimeSec) or 20, 5, 180) + 0.5)
   cfg.cutTimePenaltySec = math.floor(clamp(tonumber(cfg.cutTimePenaltySec) or 10, 2, 120) + 0.5)
   cfg.cutDisabledZones = sanitizeCutZones(tostring(cfg.cutDisabledZones or ''))
-  cfg.scFallback = normChoice(cfg.scFallback, SC_FALLBACK_CHOICES, 'admin')
+  cfg.scFallback = normChoice(cfg.scFallback, CHOICES.SC_FALLBACK_CHOICES, 'admin')
   cfg.safetyCarKey = sanitizeSafetyCarKey(cfg.safetyCarKey)
 
-  cfg.aiPaceMode = normChoice(cfg.aiPaceMode, AI_PACE_MODE_CHOICES, 'off')
+  cfg.aiPaceMode = normChoice(cfg.aiPaceMode, CHOICES.AI_PACE_MODE_CHOICES, 'off')
   local apName = tostring(cfg.aiPaceName or 'Pace Car'):gsub('^%s+', ''):gsub('%s+$', '')
   if apName == '' then apName = 'Pace Car' end
-  cfg.aiPaceName = apName:sub(1, 23)
+  cfg.aiPaceName = utf8Trunc(apName, 23)
   cfg.aiPaceKmh = math.floor(clamp(tonumber(cfg.aiPaceKmh) or 90, 30, 180) + 0.5)
   cfg.aiPaceFollow = (tonumber(cfg.aiPaceFollow) or 1) ~= 0 and 1 or 0
   cfg.aiPaceDriver = (tostring(cfg.aiPaceDriver or 'local'):lower() == 'remote') and 'remote' or 'local'
@@ -339,19 +358,19 @@ local function idxOf(list, val, defIdx)
   return defIdx or 0
 end
 
-local function escPenaltyToCode(val) return idxOf(ESC_PEN_CHOICES, val, 2) end
-local function codeToEscPenalty(code) return ESC_PEN_CHOICES[(tonumber(code) or 2) + 1] or 'stop_and_go' end
+local function escPenaltyToCode(val) return idxOf(CHOICES.ESC_PEN_CHOICES, val, 2) end
+local function codeToEscPenalty(code) return CHOICES.ESC_PEN_CHOICES[(tonumber(code) or 2) + 1] or 'stop_and_go' end
 
 local function packCutEscAndFallback(c)
   local esc = escPenaltyToCode(c.cutEscPenalty)
-  local fb = idxOf(SC_FALLBACK_CHOICES, c.scFallback, 0)
+  local fb = idxOf(CHOICES.SC_FALLBACK_CHOICES, c.scFallback, 0)
   return esc + fb * 8
 end
 
 local function unpackCutEscAndFallback(code)
   local v = tonumber(code) or 2
   local esc = codeToEscPenalty(v % 8)
-  local fb = SC_FALLBACK_CHOICES[(math.floor(v / 8) % 4) + 1] or 'admin'
+  local fb = CHOICES.SC_FALLBACK_CHOICES[(math.floor(v / 8) % 4) + 1] or 'admin'
   return esc, fb
 end
 
@@ -382,14 +401,9 @@ G_AI = {
   lastGapM = nil,
 }
 
-local AI_PACE_MODE_CHOICES = { 'off', 'grid', 'any' }
-
--- aiPaceCode : 2 bits de mode | 1 bit rentree aux stands | 5 bits vitesse (pas de 5 km/h depuis 30)
--- Le nom (aiPaceName) et l'avance (aiPaceLeadM) restent locaux : ils ne servent que sur
--- la machine qui pilote la voiture, et evitent de faire grossir le paquet reseau.
 -- aiPaceCode : 2 bits mode | 1 bit rentree | 1 bit suivi des pilotes | 4 bits vitesse
 function G_AI.packCode(c)
-  local mode = idxOf(AI_PACE_MODE_CHOICES, c.aiPaceMode, 0)
+  local mode = idxOf(CHOICES.AI_PACE_MODE_CHOICES, c.aiPaceMode, 0)
   local kmhIdx = clamp(math.floor(((tonumber(c.aiPaceKmh) or 90) - 30) / 10 + 0.5), 0, 15)
   local inLap = (c.aiPaceInLap == 1) and 1 or 0
   local follow = (c.aiPaceFollow == 1) and 1 or 0
@@ -399,7 +413,7 @@ end
 function G_AI.unpackCode(code, base)
   local c = copyCfg(base)
   local v = tonumber(code) or 0
-  c.aiPaceMode = AI_PACE_MODE_CHOICES[(v % 4) + 1] or 'off'
+  c.aiPaceMode = CHOICES.AI_PACE_MODE_CHOICES[(v % 4) + 1] or 'off'
   c.aiPaceInLap = (math.floor(v / 4) % 2 == 1) and 1 or 0
   c.aiPaceFollow = (math.floor(v / 8) % 2 == 1) and 1 or 0
   c.aiPaceKmh = 30 + math.floor(v / 16) * 10
@@ -452,14 +466,14 @@ local function packCfgFlags2(c)
   local f = 0
   if c.jumpEnabled == 1 then f = f + 1 end
   if c.jumpRollingCatch == 1 then f = f + 2 end
-  f = f + idxOf(JUMP_PEN_CHOICES, c.jumpPenaltyType, 3) * 4
-  f = f + idxOf(ESC_PEN_CHOICES, c.jumpEscPenalty, 2) * 32
+  f = f + idxOf(CHOICES.JUMP_PEN_CHOICES, c.jumpPenaltyType, 3) * 4
+  f = f + idxOf(CHOICES.ESC_PEN_CHOICES, c.jumpEscPenalty, 2) * 32
   if c.cutEnabled == 1 then f = f + 256 end
   if c.cutEverySession == 1 then f = f + 512 end
   if c.cutUseKunosInvalid == 1 then f = f + 1024 end
   local wm = clamp((tonumber(c.cutWheelsMin) or 4) - 2, 0, 2)
   f = f + wm * 2048
-  f = f + idxOf(CUT_PEN_CHOICES, c.cutPenaltyType, 2) * 8192
+  f = f + idxOf(CHOICES.CUT_PEN_CHOICES, c.cutPenaltyType, 2) * 8192
   return f
 end
 
@@ -469,13 +483,13 @@ local function unpackCfgFlags2(f, base)
   local function bits(v, p, m) return math.floor(v / p) % m end
   c.jumpEnabled = bitOn(f, 1) and 1 or 0
   c.jumpRollingCatch = bitOn(f, 2) and 1 or 0
-  c.jumpPenaltyType = JUMP_PEN_CHOICES[bits(f, 4, 8) + 1] or 'drive_through'
-  c.jumpEscPenalty = ESC_PEN_CHOICES[bits(f, 32, 8) + 1] or 'stop_and_go'
+  c.jumpPenaltyType = CHOICES.JUMP_PEN_CHOICES[bits(f, 4, 8) + 1] or 'drive_through'
+  c.jumpEscPenalty = CHOICES.ESC_PEN_CHOICES[bits(f, 32, 8) + 1] or 'stop_and_go'
   c.cutEnabled = bitOn(f, 256) and 1 or 0
   c.cutEverySession = bitOn(f, 512) and 1 or 0
   c.cutUseKunosInvalid = bitOn(f, 1024) and 1 or 0
   c.cutWheelsMin = bits(f, 2048, 4) + 2
-  c.cutPenaltyType = CUT_PEN_CHOICES[bits(f, 8192, 8) + 1] or 'drive_through'
+  c.cutPenaltyType = CHOICES.CUT_PEN_CHOICES[bits(f, 8192, 8) + 1] or 'drive_through'
   return sanitizeCfg(c)
 end
 
@@ -1329,7 +1343,8 @@ local function onCfgEvent(sender, d)
   nc.cutDisabledZones = d.cutDisabledZones or ''
   nc.safetyCarKey = d.safetyCarKey or 'safety'
   nc = G_AI.unpackCode(d.aiPaceCode or 0, nc)
-  if d.aiPaceModel and d.aiPaceModel ~= '' then nc.aiPaceModel = d.aiPaceModel end
+  local okModel, modelVal = pcall(function() return d.aiPaceModel end)
+  if okModel and modelVal and modelVal ~= '' then nc.aiPaceModel = modelVal end
 
   cfg = sanitizeCfg(nc)
   cutZones = parseCutZones(cfg.cutDisabledZones)
@@ -1468,6 +1483,7 @@ do
       slowKmh = ac.StructItem.uint8(),
       bunchM = ac.StructItem.uint8(),
       aiPaceCode = ac.StructItem.uint8(),
+      aiPaceModel = ac.StructItem.string(48),
     }, onCfgEvent)
   end)
   if ok2 then sendCfgEvt, accessCfgEvt = s2, a2 end
@@ -1543,11 +1559,15 @@ local function flushOutbox()
     p.cutEscStopGoSec = cfg.cutEscStopGoSec
     p.cutFinishTimeSec = cfg.cutFinishTimeSec
     p.cutTimePenaltySec = cfg.cutTimePenaltySec
-    p.cutDisabledZones = cfg.cutDisabledZones or ''
-    p.safetyCarKey = cfg.safetyCarKey or 'safety'
+    p.cutDisabledZones = utf8Trunc(cfg.cutDisabledZones or '', 47)
+    p.safetyCarKey = utf8Trunc(cfg.safetyCarKey or 'safety', 23)
     p.aiPaceCode = G_AI.packCode(cfg)
-    p.aiPaceModel = cfg.aiPaceModel or ''
-    if sendCfgEvt(nil, true) then
+    pcall(function() p.aiPaceModel = utf8Trunc(cfg.aiPaceModel or '', 47) end)
+    local okSend, sent = pcall(sendCfgEvt, nil, true)
+    if not okSend then
+      outboxCfgDirty = false
+      safeLog('config sync FFI error: ' .. tostring(sent))
+    elseif sent then
       outboxCfgDirty = false
       lastSendAt = uiTime
       stats.sent = stats.sent + 1
@@ -1647,12 +1667,25 @@ end
 
 -- ── Grid / Formation Actions ─────────────────────────────────────────────────
 local function sortGridOrder(cars)
-  local list = {}
-  for _, c in pairs(cars) do
-    if not c.isInPitlane and not c.isRetired then
-      list[#list + 1] = c
+  local paceSid = nil
+  if G_AI.active() then
+    if G_AI.sessionId ~= nil and cars[G_AI.sessionId] then
+      paceSid = G_AI.sessionId
+    else
+      local pc = G_AI.find(cars)
+      if pc then paceSid = pc.sessionID end
     end
   end
+  local list, all = {}, {}
+  for _, c in pairs(cars) do
+    if not c.isInPitlane and not c.isRetired then
+      all[#all + 1] = c
+      if paceSid == nil or c.sessionID ~= paceSid then
+        list[#list + 1] = c
+      end
+    end
+  end
+  if #list == 0 then list = all end
   table.sort(list, function(a, b)
     local pa, pb = a.racePosition or 0, b.racePosition or 0
     if pa > 0 and pb > 0 and pa ~= pb then return pa < pb end
@@ -1700,7 +1733,7 @@ local function resetAll()
   pen = {
     strikes = 0, last = {}, owed = false, driving = false, pitSeen = false, slowAt = -100, note = nil,
     cuts = 0, cutsSincePenalty = 0, hadCutPenalty = false, cutNoticeSeq = 0,
-    active = nil, totalTimePenaltySec = 0, disqualified = false,
+    active = nil, queue = {}, totalTimePenaltySec = 0, disqualified = false,
     jumpWarn = false, jumpQueuedRolling = false, servedFlashUntil = -10, cutWarnUntil = -10,
     raceElapsedMs = 0, raceStartClock = nil, finishedSynced = false,
   }
@@ -1867,20 +1900,27 @@ end
 
 -- Rend la main : la voiture de pace car repasse en pilotage normal.
 function G_AI.release(car)
-  if G_AI.mode ~= 'drive' then return end
+  if G_AI.mode ~= 'drive' and G_AI.mode ~= 'ai' then return end
   -- Voiture de reference pour l'appel sans index : la notre si connue, sinon la
   -- voiture du joueur (dont on restaure ainsi l'autopilote a l'etat normal).
   local ref = car or (G_AI.carIndex and ac.getCar(G_AI.carIndex)) or ac.getCar(0)
-  pcall(function()
-    physics.setCarAutopilot(false, true)
-    if ref then physics.setAIPitStopRequest(ref.index, false) end
-  end)
+  if G_AI.mode == 'drive' then
+    pcall(function()
+      physics.setCarAutopilot(false, true)
+      if ref then physics.setAIPitStopRequest(ref.index, false) end
+    end)
+  elseif G_AI.mode == 'ai' and ref then
+    pcall(function()
+      physics.setAITopSpeed(ref.index, 300)
+      physics.setAIPitStopRequest(ref.index, false)
+    end)
+  end
   G_AI.mode = 'released'
   G_AI.topKmh = nil
 end
 
 function G_AI.reset()
-  if G_AI.mode == 'drive' then G_AI.release(nil) end
+  if G_AI.mode == 'drive' or G_AI.mode == 'ai' then G_AI.release(nil) end
   G_AI.carIndex, G_AI.sessionId, G_AI.announced = nil, nil, false
   G_AI.mode, G_AI.topKmh = nil, nil
   G_AI.sentInLap, G_AI.gaveUp, G_AI.lastGapM = false, false, nil
@@ -1927,7 +1967,7 @@ end
 local function activeLeader(cars)
   for _, id in ipairs(S.order) do
     local c = cars[id]
-    if c and not c.isInPitlane and not c.isRetired then
+    if c and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
       return c, id
     end
   end
@@ -1985,23 +2025,28 @@ end
 -- Ne fait rien tant qu'aucune voiture ne correspond a aiPaceName.
 function G_AI.update(cars)
   if not G_AI.active() or not isRollingSessionActive() then
-    if G_AI.mode == 'drive' then G_AI.release(G_AI.sessionId and cars[G_AI.sessionId] or nil) end
+    if G_AI.mode == 'drive' or G_AI.mode == 'ai' then G_AI.release(G_AI.sessionId and cars[G_AI.sessionId] or nil) end
     return
   end
 
   if S.phase == PHASE_GREEN then
-    -- Vert donne : le pace car doit s'ecarter du chemin.
+    -- Vert donne : le pace car doit s'ecarter du chemin (autopilote local OU voiture IA AI=fixed).
     local car = G_AI.sessionId and cars[G_AI.sessionId] or nil
-    if G_AI.mode == 'drive' and car then
+    if (G_AI.mode == 'drive' or G_AI.mode == 'ai') and car then
+      local releaseKmh = math.max(cfg.fastKmh, 220)
       if cfg.aiPaceInLap == 1 and not G_AI.sentInLap then
         G_AI.sentInLap = true
         pcall(physics.setAIPitStopRequest, car.index, true)
-        pcall(physics.setAITopSpeed, car.index, cfg.fastKmh)
+        pcall(physics.setAITopSpeed, car.index, releaseKmh)
         pcall(function() physics.setAIThrottleLimit(car.index, 1.0) end)
         safeLog('pace car IA : rentre aux stands')
-      elseif cfg.aiPaceInLap == 0 then
-        -- Reste en piste mais laisse filer le peloton.
-        pcall(physics.setAITopSpeed, car.index, cfg.fastKmh)
+      elseif cfg.aiPaceInLap == 0 and not G_AI.sentInLap then
+        -- Reste en piste mais laisse filer le peloton (et rend la main si voiture joueur).
+        G_AI.sentInLap = true
+        pcall(physics.setAITopSpeed, car.index, releaseKmh)
+        if G_AI.mode == 'drive' then G_AI.release(car) end
+      elseif G_AI.mode == 'drive' and (car.isInPitlane or car.isInPit) then
+        G_AI.release(car)
       end
     end
     return
@@ -2035,7 +2080,7 @@ function G_AI.update(cars)
 
   -- Phase de grille : le pace car IA attend sagement le top depart.
   if S.phase == PHASE_IDLE then
-    if G_AI.mode == 'drive' then G_AI.release(car) end
+    if G_AI.mode == 'drive' or G_AI.mode == 'ai' then G_AI.release(car) end
     return
   end
 
@@ -2082,7 +2127,7 @@ local function fullFormationStage(cars)
     local minD, maxD, n = nil, nil, 0
     for id, c in pairs(cars) do
       local tr = carTrackDist[id]
-      if tr and not c.isInPitlane and not c.isRetired then
+      if tr and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
         n = n + 1
         if not minD or tr.distM < minD then minD = tr.distM end
         if not maxD or tr.distM > maxD then maxD = tr.distM end
@@ -2434,7 +2479,7 @@ local function updateTrackCuts(me, dt)
     cutTrack.countedThisOff = false
     return
   end
-  if me.isInPitlane or me.isInPit or me.isRetired or me.isRaceFinished then
+  if me.isInPitlane or me.isInPit or me.isRetired or me.isRaceFinished or G_AI.isOurCar(me.sessionID) then
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
     return
@@ -2492,7 +2537,7 @@ local function updateLocalFormation(cars, dt)
   if limitingPhase and cfg.startLength == 'full' and S.phase ~= PHASE_CAUTION and RS.stage.stage == 'grid' then
     limitingPhase = false
   end
-  if not limitingPhase or me.isInPitlane or me.isRetired then
+  if not limitingPhase or me.isInPitlane or me.isRetired or G_AI.isOurCar(me.sessionID) then
     if localState.limiterActive then
       pcall(physics.forceUserThrottleFor, 0.001, me.gas)
     end
@@ -3154,6 +3199,8 @@ local function updateRaceFlagOverride(now)
   end
 end
 
+script = script or {}
+
 function script.update(dt)
   guard(function()
     uiTime = uiTime + dt
@@ -3629,6 +3676,7 @@ if GDSP_RS_TEST then
   return {
     state = function() return S end,
     cfg = function() return cfg end,
+    ai = function() return G_AI end,
     localState = function() return localState end,
     pen = function() return pen end,
     standingWatch = function() return standingWatch end,

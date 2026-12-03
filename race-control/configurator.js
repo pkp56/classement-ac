@@ -235,18 +235,22 @@ function generateOutputs() {
   const generation = ++motdGeneration;
   const output = $('iniOut');
   const error = $('configError');
+  let motdIni = '';
   try {
     const scriptUrl = $('scriptUrl').value.trim();
     if (!scriptUrl || /[\s\x00-\x1f]/.test(scriptUrl)) throw new Error('Saisis une URL HTTP ou HTTPS valide, sans espace.');
     const url = new URL(scriptUrl);
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('Saisis une URL HTTP ou HTTPS valide, sans identifiants.');
-    output.value = GDSPRaceEncoder.buildCspExtraOptionsIni(getConfigFromForm(), {scriptUrl, compact:false});
+    const cfg = getConfigFromForm();
+    output.value = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:false});
+    motdIni = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:true});
     error.textContent = '';
   } catch (e) {
     output.value = '';
+    motdIni = '';
     error.textContent = e.message;
   }
-  updateMotd(output.value, generation);
+  updateMotd(motdIni, generation);
   try { renderPaceCarDelivery(); } catch { /* section optionnelle */ }
 }
 
@@ -274,10 +278,14 @@ function renderPresets() {
 let aiPaceInventoryCars = [];
 
 function aiPaceDeliveryInput() {
+  const driverEl = $('aiPaceDriverName');
+  const nameEl = $('aiPaceName');
+  const scriptUrl = ($('scriptUrl') && $('scriptUrl').value && $('scriptUrl').value.trim()) || DEFAULT_SCRIPT_URL;
   return {
     model: ($('aiPaceModel') && $('aiPaceModel').value) || '',
     skin: ($('aiPaceSkin') && $('aiPaceSkin').value) || '',
-    driverName: ($('aiPaceDriver') && $('aiPaceDriver').value) || 'Pace Car',
+    driverName: (driverEl && driverEl.value) || (nameEl && nameEl.value) || 'Pace Car',
+    scriptUrl,
   };
 }
 
@@ -396,11 +404,13 @@ async function init() {
     generateOutputs();
   });
 
-  for (const id of ['aiPaceModel', 'aiPaceSkin', 'aiPaceDriver', 'aiPaceSlot']) {
+  for (const id of ['aiPaceModel', 'aiPaceSkin', 'aiPaceDriverName', 'aiPaceName', 'aiPaceSlot']) {
     const el = $(id);
     if (!el) continue;
     el.addEventListener('input', () => {
       if (id === 'aiPaceModel') applyInventorySkins();
+      if (id === 'aiPaceDriverName' && $('aiPaceName')) $('aiPaceName').value = el.value.slice(0, 23);
+      if (id === 'aiPaceName' && $('aiPaceDriverName')) $('aiPaceDriverName').value = el.value;
       renderPaceCarDelivery();
       scheduleGenerate();
     });
