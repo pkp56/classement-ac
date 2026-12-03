@@ -1835,13 +1835,7 @@ const multer = require('multer');
 const replayUpload = multer({
   storage: multer.diskStorage({
     destination(_req,_file,cb){fs.promises.mkdir(REPLAY_DIR,{recursive:true}).then(()=>cb(null,REPLAY_DIR),cb)},
-    filename(_req,file,cb){
-      const name=path.basename(String(file.originalname||'')).normalize('NFKC');
-      if(!replayFilenameSafe(name))return cb(new Error('Seuls les fichiers .acreplay avec un nom simple sont acceptés.'));
-      const ext=path.extname(name),base=path.basename(name,ext);
-      const target=path.join(REPLAY_DIR,name);
-      fs.promises.access(target).then(()=>cb(null,`${base}-${Date.now()}${ext}`)).catch(()=>cb(null,name));
-    }
+    filename(_req,_file,cb){cb(null,`.upload-${require('crypto').randomUUID()}.tmp`)}
   }),
   limits:{fileSize:Number(process.env.REPLAY_MAX_UPLOAD_BYTES||2147483648),files:1}
 });
@@ -1898,10 +1892,20 @@ app.put('/api/admin/replays/settings',async(req,res)=>{
 app.post('/api/admin/replays/upload',async(req,res,next)=>{
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
   if(!replaySetting().enabled)return res.status(409).json({error:'Active d’abord la récupération des replays.'});
-  replayUpload.single('replay')(req,res,err=>{
+  replayUpload.single('replay')(req,res,async err=>{
     if(err){const status=err.code==='LIMIT_FILE_SIZE'?413:400;return res.status(status).json({error:err.message||'Envoi du replay impossible.'})}
     if(!req.file)return res.status(400).json({error:'Choisis un fichier .acreplay.'});
-    res.status(201).json({ok:true,name:req.file.filename,size:req.file.size});
+    try{
+      const slug=String(req.body?.eventSlug||''),round=Number(req.body?.round),course=Number(req.body?.course);
+      if(!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,100}$/.test(slug)||!Number.isInteger(round)||round<1||round>99||!Number.isInteger(course)||course<1||course>10)return res.status(400).json({error:'Événement, manche ou course invalide.'});
+      const name=`${slug}-m${round}-course-${course}.acreplay`;
+      if(!replayFilenameSafe(name)||String(req.file.originalname)!==name)return res.status(400).json({error:'Le nom de replay ne correspond pas aux informations choisies.'});
+      const target=path.join(REPLAY_DIR,name);
+      try{const old=await fs.promises.lstat(target);if(!old.isFile()||old.isSymbolicLink())return res.status(409).json({error:'La cible de replay est invalide.'})}catch(e){if(e.code!=='ENOENT')throw e}
+      await fs.promises.copyFile(req.file.path,target);
+      res.status(201).json({ok:true,name,size:req.file.size});
+    }catch(e){console.error('Replay upload failed:',e.message);if(!res.headersSent)res.status(500).json({error:'Impossible d’enregistrer le replay.'})}
+    finally{await fs.promises.unlink(req.file.path).catch(()=>{})}
   });
 });
 app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('Cache-Control','no-store').sendFile(path.join(ROOT,'replays.html'));});
