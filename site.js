@@ -157,7 +157,7 @@ const PROFILE_TIPS={
 };
 function gdspTip(html,mod=''){return `<span class="gdsp-tip${mod?' '+mod:''}" tabindex="0"><i class="gdsp-i">?</i><span class="gdsp-bubble">${html}</span></span>`}
 
-function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='decisions'}
+function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='replay'||p==='decisions'}
 function nav(){
   const activeTop=(page==='gpilote'||page==='global')?'global'
     :(page==='hub'||page==='accueil')?'accueil'
@@ -202,7 +202,7 @@ async function detectLiveTiming(){
 async function go(x){
   // Pré-charger un événement par défaut si on va sur une page événementielle (event/classement/manches/pilotes)
   // sans avoir d'eventContext (ex: on arrive sur un lien profond, ou on clique sur l'onglet Événement depuis le hub).
-  const eventPages=['event','classement','manches','pilotes','circuit','voiture'];
+  const eventPages=['event','classement','manches','pilotes','circuit','voiture','replay'];
   if(backendMulti && eventPages.includes(x) && !eventContext){
     const last=localStorage.getItem('gdsp_last_event');
     const target=events.find(e=>e.slug===last)||events.find(e=>e.kind==='championship')||events.find(e=>e.kind!=='archive')||events[0];
@@ -212,7 +212,7 @@ async function go(x){
       try{await loadEvent(target.slug)}catch(e){}
     }
   }
-  if(x==='event'||x==='classement'||x==='manches'||x==='circuit'||x==='voiture')driverId='';
+  if(x==='event'||x==='classement'||x==='manches'||x==='circuit'||x==='voiture'||x==='replay')driverId='';
   page=x;window.scrollTo(0,0);
   // 'accueil' et 'hub' = la VRAIE page d'accueil GDSP (hero 65/35, Règlements, Stats, Discord) en mode multi
   if((x==='accueil'||x==='hub')&&backendMulti){page='hub';if(window.history&&window.location)window.history.pushState({},'', '/');render();return}
@@ -235,8 +235,8 @@ function setEventSubTab(tab){
   if(tab!=='pilotes')driverId='';
   page=tab;
   render();
-  if(tab==='circuit'||tab==='voiture')syncEventSubTabHistory(tab);
-  else if(window.history&&window.location&&/\/(circuit|voiture)\/?$/.test(window.location.pathname)){
+  if(tab==='circuit'||tab==='voiture'||tab==='replay')syncEventSubTabHistory(tab);
+  else if(window.history&&window.location&&/\/(circuit|voiture|replay)\/?$/.test(window.location.pathname)){
     const slug=(eventContext&&eventContext.slug)||currentSlug;
     if(slug)window.history.pushState({},'','/evenements/'+encodeURIComponent(slug));
   }
@@ -430,7 +430,7 @@ async function retryBackend(){
   await detectBackend();
   await detectLiveTiming().catch(()=>{});
   if(!backendError){
-    const match=window.location&&window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture))?\/?$/);
+    const match=window.location&&window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
     const target=match?decodeURIComponent(match[1]):currentSlug;
     if(target){try{await loadEvent(target);if(match)page=match[2]||'event'}catch(error){backendError='Impossible de charger cet événement. Réessayez.'}}
   }
@@ -1712,6 +1712,8 @@ function getEventGallery(evCtx){
 function eventHome(){
   if(backendMulti&&!eventContext)return hub();
   const ev=eventContext||{slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290',kind:'championship',pointsConfig:DEFAULT_POINTS,data:{}};
+  // Liste des vidéos (boutons ▶ du calendrier) chargée en arrière-plan.
+  if(!eventVideosCache||eventVideosCache.slug!==eventVideoSlug())loadEventVideos();
   const infoObj=getEventInfo(ev);
   const gallery=getEventGallery(ev);
   const rs=rounds();
@@ -1784,7 +1786,11 @@ function eventHome(){
       const win=sorted.find(x=>!x._dq&&!x.comDNF&&!x.comDNS);
       if(win&&win.name)winTxt=`🏆 ${win.name}`;
     }
-    const replayLinks=races.map((_,raceIdx)=>{const replayName=`${ev.slug||currentSlug}-m${r.number}-course-${raceIdx+1}.acreplay`;return `<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`}).join('');
+    const replayLinks=races.map((_,raceIdx)=>{
+      const replayName=`${ev.slug||currentSlug}-m${r.number}-course-${raceIdx+1}.acreplay`;
+      const video=eventVideoFor(r.number,raceIdx+1);
+      return `${video?`<a class="btn secondary small" href="/evenements/${encodeURIComponent(ev.slug||currentSlug)}/replay" aria-label="Regarder la vidéo de la course ${raceIdx+1} de la manche ${r.number}">▶ Course ${raceIdx+1}</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`;
+    }).join('');
     calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700">${esc(winTxt)}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
   });
   plannedExtras.forEach((p,idx)=>{
@@ -1946,6 +1952,69 @@ function carSheet(){
   }).join('')}</div>`;
 }
 
+// ---------- Onglet Replay : vidéos MP4, une par course ----------
+// Fichiers `<slug>-m<manche>-course-<course>.mp4` servis par /api/videos (lecture
+// en flux avec Range). La liste est chargée à l'ouverture de l'événement, pour
+// l'accueil (boutons ▶ du calendrier) et l'onglet Replay.
+let eventVideosCache=null,eventVideosPending=null;
+function formatVideoBytes(bytes){
+  const n=Number(bytes)||0;
+  if(n<=0)return '—';
+  if(n<1024*1024)return Math.max(1,Math.round(n/1024))+' Ko';
+  if(n<1024*1024*1024)return (n/(1024*1024)).toFixed(n<10*1024*1024?1:0)+' Mo';
+  return (n/(1024*1024*1024)).toFixed(2)+' Go';
+}
+function eventVideoSlug(){return (eventContext&&eventContext.slug)||currentSlug||''}
+function eventVideos(){
+  const slug=eventVideoSlug();
+  return eventVideosCache&&eventVideosCache.slug===slug&&Array.isArray(eventVideosCache.files)?eventVideosCache.files:[];
+}
+function eventVideoFor(round,course){return eventVideos().find(v=>v&&Number(v.round)===Number(round)&&Number(v.course)===Number(course))||null}
+function eventVideoCount(){return eventVideos().length}
+function eventReplayBadge(){const n=eventVideoCount();return n?`${n} 🎬`:'🎬'}
+async function loadEventVideos(){
+  const slug=eventVideoSlug();
+  if(!slug||typeof fetch!=='function')return;
+  if(eventVideosPending&&eventVideosPending.slug===slug)return eventVideosPending.promise;
+  const entry={slug,promise:null};
+  entry.promise=(async()=>{
+    try{
+      const r=await fetch('/api/videos',{cache:'no-store'});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json();
+      if(!Array.isArray(d.files))throw new Error('Liste des vidéos invalide.');
+      eventVideosCache={slug,files:d.files.filter(f=>f&&f.slug===slug&&typeof f.url==='string')};
+    }catch(_){eventVideosCache={slug,files:[],error:true};}
+    finally{eventVideosPending=null;}
+    if(eventVideoSlug()===slug&&(page==='event'||page==='replay')){try{render();}catch(_){}}
+  })();
+  eventVideosPending=entry;
+  return entry.promise;
+}
+function eventReplayTab(){
+  const ev=eventContext||{},slug=eventVideoSlug(),rs=rounds();
+  if(!eventVideosCache||eventVideosCache.slug!==slug)loadEventVideos();
+  const loaded=!!(eventVideosCache&&eventVideosCache.slug===slug);
+  const total=eventVideoCount();
+  const intro=`<div class="section-head" style="margin-top:10px"><div><div class="eyebrow">Replays vidéo</div><h2>Revivre les courses</h2></div><span class="muted">${loaded?(total?`${total} vidéo${total>1?'s':''} disponible${total>1?'s':''} · lecture intégrée`:'Aucune vidéo disponible pour le moment'):'Chargement des vidéos…'}</span></div>`;
+  if(!rs.length)return intro+`<div class="panel"><p class="note">Aucune manche importée pour cet événement : les vidéos apparaissent ici, une par course, dès qu'elles sont ajoutées dans l'administration.</p></div>`;
+  const blocks=rs.map(r=>{
+    const races=r.sessions.filter(s=>s.type==='RACE');
+    if(!races.length)return '';
+    const cards=races.map((_,i)=>{
+      const video=eventVideoFor(r.number,i+1);
+      const replayName=`${slug}-m${r.number}-course-${i+1}.acreplay`;
+      return `<div class="ev-replay-card"><div class="ev-replay-head"><b>Course ${i+1}</b>${video?`<span class="muted">${formatVideoBytes(video.size)}</span>`:'<span class="muted">—</span>'}</div>`
+        +(video
+          ?`<video controls preload="metadata" playsinline src="${esc(video.url)}" title="${esc((ev.name||slug)+` · Manche ${r.number} · Course ${i+1}`)}"></video>`
+          :`<div class="ev-replay-empty"><span>🎬</span>Vidéo à venir</div>`)
+        +`<div class="ev-replay-actions">${video?`<a class="btn secondary small" href="${esc(video.url)}" download="${esc(video.name)}">Télécharger la vidéo ↓</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger le replay Assetto Corsa de la course ${i+1}">Replay .acreplay ↓</a></div></div>`;
+    }).join('');
+    return `<section class="ev-replay-round"><div class="ev-replay-round-head"><span class="ev-cal-num">M${r.number}</span><div><b>${esc(r.track)}</b> <span class="muted">· ${date(r.date)} · ${races.length} course${races.length>1?'s':''}</span></div></div><div class="ev-replay-grid">${cards}</div></section>`;
+  }).join('');
+  return intro+(blocks||`<div class="panel"><p class="note">Aucune course enregistrée pour le moment.</p></div>`);
+}
+
 function renderEventShell(){
   if(backendMulti&&!eventContext)return hub();
   const ev=eventContext||{slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290',kind:'championship'};
@@ -1966,8 +2035,8 @@ function renderEventShell(){
     commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}">⚖️ Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`;
   }
 
-  const activeSub=page==='classement'?'classement':page==='manches'?'manches':page==='pilotes'?'pilotes':page==='circuit'?'circuit':page==='voiture'?'voiture':'event';
-  const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():eventHome();
+  const activeSub=page==='classement'?'classement':page==='manches'?'manches':page==='pilotes'?'pilotes':page==='circuit'?'circuit':page==='voiture'?'voiture':page==='replay'?'replay':'event';
+  const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():activeSub==='replay'?eventReplayTab():eventHome();
 
   return `<div class="ev-shell">`
     +`<div class="ev-banner"><div><div class="ev-banner-kicker">${badgeHtml}<span style="font-size:11px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase">Espace événement GDSP</span></div><h1>${esc(ev.name)}</h1><div class="ev-banner-meta">${rs.length?`${rs.length} manche(s) importée(s) · ${ds.length} pilote(s) engagé(s)`:'Saison en préparation · Inscriptions sur l’accueil de l’événement'} · Coefficient Global ×${formatGlobalCoef(cfg.globalCoef??eventKindMeta(ev.kind).coef)}</div></div>`
@@ -1976,6 +2045,7 @@ function renderEventShell(){
     +`<button type="button" class="ev-subtab ${activeSub==='event'?'active':''}" onclick="setEventSubTab('event')">Accueil <span class="ev-subtab-badge">Affiche &amp; Infos</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='classement'?'active':''}" onclick="setEventSubTab('classement')">Classements <span class="ev-subtab-badge">${ds.length||0}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='manches'?'active':''}" onclick="setEventSubTab('manches')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
+    +`<button type="button" class="ev-subtab ${activeSub==='replay'?'active':''}" onclick="setEventSubTab('replay')">Replay <span class="ev-subtab-badge">${eventReplayBadge()}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button>`
     +`<button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button>`
@@ -6060,10 +6130,140 @@ function renderEventsAdmin(){
         <button type="button" class="btn secondary" style="border-color:var(--red);color:var(--red)" onclick="deleteCurrentEvent()">Supprimer l'événement courant</button>`:''}
       </div>
     </div>
-    ${renderLocalModsPanel()}${evHomeEditor}
+    ${renderLocalModsPanel()}${evHomeEditor}${renderEventVideosAdmin()}
   </div>`;
 
   return subTabs+catalogPanel+editorPanel;
+}
+
+// ---------- Vidéos des courses (MP4) : envoi depuis l'administration ----------
+// Une vidéo par course, nommée par le serveur `<slug>-m<manche>-course-<course>.mp4`,
+// lue dans l'onglet Replay de l'événement. L'envoi passe par XMLHttpRequest pour
+// suivre la progression (fichiers volumineux), avec le nonce CSRF de la session.
+let adminVideosCache=null,adminVideosPending=null,pendingVideoTarget=null;
+function adminVideosFor(slug){return adminVideosCache&&adminVideosCache.slug===slug&&Array.isArray(adminVideosCache.files)?adminVideosCache.files:[]}
+async function loadAdminVideos(force){
+  const slug=currentSlug;
+  if(!slug||!adminAuth)return;
+  if(adminVideosPending&&adminVideosPending.slug===slug)return adminVideosPending.promise;
+  if(!force&&adminVideosCache&&adminVideosCache.slug===slug&&!adminVideosCache.error)return;
+  const entry={slug,promise:null};
+  entry.promise=(async()=>{
+    try{
+      const r=await authFetch('/api/admin/videos',{cache:'no-store'});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json();
+      adminVideosCache={slug,files:Array.isArray(d.files)?d.files.filter(f=>f&&f.slug===slug):[],maxUploadBytes:Number(d.maxUploadBytes)||0,directory:String(d.directory||'')};
+    }catch(e){adminVideosCache={slug,files:[],error:e.message||'liste indisponible'};}
+    finally{adminVideosPending=null;}
+    if(adminAuth&&currentSlug===slug&&page==='admin'&&adminTab==='events'&&eventsSubTab==='editor'){try{render();}catch(_){}}
+  })();
+  adminVideosPending=entry;
+  return entry.promise;
+}
+function setEventVideoStatus(text,error){
+  const el=document.getElementById&&document.getElementById('event-video-status');
+  if(!el)return;
+  if(error===undefined){el.textContent=text;return;}
+  el.style.color=error?'#9c3021':'#132d35';el.textContent=text;
+}
+function renderEventVideosAdmin(){
+  if(!currentSlug||!eventContext)return '';
+  const slug=currentSlug,rs=rounds();
+  const loaded=!!(adminVideosCache&&adminVideosCache.slug===slug);
+  if(!loaded)loadAdminVideos(false);
+  const files=adminVideosFor(slug);
+  const limit=loaded&&adminVideosCache.maxUploadBytes?formatVideoBytes(adminVideosCache.maxUploadBytes):'4 Go';
+  const row=(round,course)=>{
+    const video=files.find(v=>Number(v.round)===Number(round)&&Number(v.course)===Number(course));
+    return `<tr><td><b>M${round}</b></td><td>Course ${course}</td><td>${video?`<span class="tag live">✓ ${formatVideoBytes(video.size)}</span> <span class="muted" style="font-size:12px">${esc(video.name)}</span>`:'<span class="muted">—</span>'}</td><td style="text-align:right;white-space:nowrap"><button type="button" class="btn secondary small" onclick="triggerEventVideoUpload(${round},${course})">${video?'🔄 Remplacer':'🎬 Choisir un MP4…'}</button>${video?` <button type="button" class="btn secondary small" style="border-color:var(--red);color:var(--red)" title="Supprimer la vidéo" onclick="removeEventVideo('${esc(video.name)}')">✕</button>`:''}</td></tr>`;
+  };
+  const rows=[];
+  rs.forEach(r=>r.sessions.filter(s=>s.type==='RACE').forEach((_,i)=>rows.push(row(r.number,i+1))));
+  return `<section class="adm-subpanel">
+    <div class="adm-subhead">
+      <div><div class="eyebrow">Événement courant · Onglet Replay public</div><h3>Vidéos des courses (MP4)</h3></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn secondary small" onclick="loadAdminVideos(true)">⟳ Actualiser la liste</button><button type="button" class="btn secondary small" onclick="go('replay')">Voir l'onglet Replay →</button></div>
+    </div>
+    <p class="note" style="margin:0">Une vidéo par course (deux par manche), lue directement dans l'onglet <b>Replay</b> de l'événement. Le serveur nomme le fichier <code>${esc(slug)}-m&lt;manche&gt;-course-&lt;course&gt;.mp4</code> ; aucun renommage n'est nécessaire avant l'envoi. Limite : <b>${limit}</b> par fichier · MP4 H.264 recommandé (lecture intégrée au navigateur, sans conversion serveur).${loaded&&adminVideosCache.directory?` Dossier serveur : <code>${esc(adminVideosCache.directory)}</code>.`:''}</p>
+    <p id="event-video-status" class="note" role="status" style="color:#132d35">${loaded?(adminVideosCache.error?'Liste indisponible : '+esc(adminVideosCache.error):`${files.length} vidéo${files.length>1?'s':''} en ligne`):'Chargement de la liste des vidéos…'}</p>
+    <progress id="event-video-progress" hidden style="width:100%"></progress>
+    <input type="file" id="event-video-input" accept="video/mp4,.mp4" style="display:none" onchange="handleEventVideoFile(event)">
+    ${table(['Manche','Course','Vidéo','Action'],rows.length?rows:[`<tr><td colspan="4" class="muted">Aucune course importée pour le moment : utilise la ligne « Autre manche » ci-dessous.</td></tr>`])}
+    <div class="admin-round" style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>${rows.length?'Autre manche':'Manche à renseigner'}</b>
+      <label>Manche <input id="event-video-free-round" type="number" min="1" max="99" value="${rows.length?rs.length+1:1}" class="admin-input" style="width:84px"></label>
+      <label>Course <select id="event-video-free-course" class="admin-input"><option value="1">Course 1</option><option value="2" selected>Course 2</option><option value="3">Course 3</option></select></label>
+      <button type="button" class="btn secondary small" onclick="triggerFreeEventVideoUpload()">🎬 Choisir un MP4…</button>
+    </div>
+  </section>`;
+}
+function triggerEventVideoUpload(round,course){
+  if(!adminAuth){alert('Session administrateur requise.');return;}
+  pendingVideoTarget={round:Number(round),course:Number(course)};
+  const inp=document.getElementById('event-video-input');
+  if(!inp){alert("Champ d'envoi des vidéos introuvable.");return;}
+  inp.value='';
+  if(typeof inp.click==='function')inp.click();
+}
+function triggerFreeEventVideoUpload(){
+  const r=Number(document.getElementById&&document.getElementById('event-video-free-round')?.value),c=Number(document.getElementById&&document.getElementById('event-video-free-course')?.value);
+  if(!Number.isInteger(r)||r<1||r>99||!Number.isInteger(c)||c<1||c>10){setEventVideoStatus('Manche ou course invalide.',true);return;}
+  triggerEventVideoUpload(r,c);
+}
+async function handleEventVideoFile(ev){
+  const file=ev&&ev.target&&ev.target.files&&ev.target.files[0];
+  const target=pendingVideoTarget;
+  if(!file||!target)return;
+  if(!/\.mp4$/i.test(file.name)){setEventVideoStatus('Choisis un fichier .mp4.',true);return;}
+  try{
+    await uploadEventVideo(file,target.round,target.course);
+    adminVideosCache=null;eventVideosCache=null;
+    if(page==='admin')render();
+  }catch(e){setEventVideoStatus('✗ '+(e.message||e),true);}
+}
+function uploadEventVideo(file,round,course){
+  return new Promise(async(resolve,reject)=>{
+    const slug=currentSlug;
+    if(!slug||!adminAuth)return reject(new Error('Événement ou session administrateur manquant.'));
+    let csrf='';
+    try{const s=await window.gdspAuth.session();csrf=(s&&s.csrfToken)||'';}catch(_){}
+    const target=`${slug}-m${round}-course-${course}.mp4`;
+    const data=new FormData();
+    data.append('eventSlug',slug);data.append('round',String(round));data.append('course',String(course));
+    data.append('video',file,target);
+    const progress=document.getElementById('event-video-progress');
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/admin/videos/upload');
+    xhr.withCredentials=true;
+    if(csrf)xhr.setRequestHeader('X-GDSP-CSRF',csrf);
+    xhr.upload.onprogress=e=>{
+      if(!e.lengthComputable)return;
+      const pct=Math.round(e.loaded/e.total*100);
+      setEventVideoStatus(`⏳ Envoi de ${target} · ${pct} % (${formatVideoBytes(e.loaded)} / ${formatVideoBytes(e.total)})`);
+      if(progress){progress.hidden=false;progress.max=e.total;progress.value=e.loaded;}
+    };
+    xhr.onerror=()=>reject(new Error('Envoi interrompu : vérifie la connexion, puis réessaie.'));
+    xhr.onload=()=>{
+      let j={};try{j=JSON.parse(xhr.responseText);}catch(_){}
+      if(xhr.status>=200&&xhr.status<300){setEventVideoStatus(`✓ Vidéo enregistrée : ${j.name||target} (${formatVideoBytes(j.size)}). Publication immédiate dans l'onglet Replay.`,false);resolve(j);}
+      else reject(new Error(j.error||('HTTP '+xhr.status)));
+    };
+    xhr.onloadend=()=>{if(progress)progress.hidden=true;};
+    setEventVideoStatus(`⏳ Envoi de ${target} en cours…`);
+    xhr.send(data);
+  });
+}
+async function removeEventVideo(name){
+  if(!name||!adminAuth)return;
+  if(!confirm('Supprimer cette vidéo ? Elle disparaîtra immédiatement de l\'onglet Replay.'))return;
+  try{
+    const r=await authFetch('/api/admin/videos/'+encodeURIComponent(name),{method:'DELETE',headers:{}});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||('HTTP '+r.status));}
+    adminVideosCache=null;eventVideosCache=null;
+    setEventVideoStatus('Vidéo supprimée.');
+    if(page==='admin')render();
+  }catch(e){setEventVideoStatus('✗ '+(e.message||e),true);}
 }
 
 function renderChampPointsPanel(){
@@ -7035,7 +7235,7 @@ function render(){
 // URL dédiée aux fiches Circuit et Voiture (lien direct et navigation Retour).
 function eventSubTabUrl(tab){
   const slug=(eventContext&&eventContext.slug)||currentSlug;
-  return slug?'/evenements/'+encodeURIComponent(slug)+'/'+(tab==='voiture'?'voiture':'circuit'):null;
+  return slug?'/evenements/'+encodeURIComponent(slug)+'/'+(tab==='voiture'?'voiture':tab==='replay'?'replay':'circuit'):null;
 }
 function circuitUrl(){return eventSubTabUrl('circuit')}
 function syncEventSubTabHistory(tab){
@@ -7089,7 +7289,7 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
     // Un lien direct vers un événement reste prioritaire, même si une session
     // administrateur est ouverte (notamment depuis l'application mobile).
     const path=window.location?window.location.pathname:'/';
-    const match=path.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture))?\/?$/);
+    const match=path.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
     if(match){
       try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event'}
       catch(error){return} // Preserve the server's error page rather than showing another event.
@@ -7138,7 +7338,7 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
 
 // Permanent landing pages: Back/Forward restores the event without adding history entries.
 if(window.addEventListener)window.addEventListener('popstate',async()=>{
-  const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture))?\/?$/);
+  const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
   if(match){
     try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event';driverId='';render()}
     catch(error){window.location.reload()}

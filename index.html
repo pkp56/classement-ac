@@ -328,6 +328,17 @@ nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a
 .ev-cal-row.done{background:rgba(59,99,65,.05)}
 .ev-cal-num{font-family:Impact,'Arial Narrow',sans-serif;font-size:21px;color:var(--ink);background:#efe6d0;border:1px solid var(--line);text-align:center;padding:4px 0}
 .ev-cal-row.done .ev-cal-num{background:var(--ink);color:#d7a347;border-color:var(--ink)}
+/* Onglet Replay : une vidéo MP4 par course (deux par manche) */
+.ev-replay-round{margin-bottom:22px}
+.ev-replay-round-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.ev-replay-round-head .ev-cal-num{min-width:54px}
+.ev-replay-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.ev-replay-card{background:#fbf7ec;border:1px solid #dfd3bc;padding:10px}
+.ev-replay-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.ev-replay-card video{display:block;width:100%;aspect-ratio:16/9;background:#102a32;border:1px solid #cbbfa8}
+.ev-replay-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;aspect-ratio:16/9;background:#efe6d0;border:1px dashed #cbbfa8;color:#6d726c;font-size:14px}
+.ev-replay-empty span{font-size:28px;opacity:.6}
+.ev-replay-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .ev-podium-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #dfd3bc;background:#fbf7ec;margin-bottom:10px;cursor:pointer}
 .ev-podium-row:hover{border-color:var(--red)}
 .admin-evhome-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
@@ -620,7 +631,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=162"></script>
+<script src="/site.js?v=163"></script>
 <script src="/patches-v71.js?v=97"></script>
 </body>
 </html>

@@ -1907,6 +1907,15 @@ app.post('/api/admin/replays/upload',async(req,res,next)=>{
   });
 });
 app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('Cache-Control','no-store').sendFile(path.join(ROOT,'replays.html'));});
+// --- Vidéos de course (MP4) : onglet Replay des événements, une vidéo par course ---
+// Même convention de nommage que les replays (`<slug>-m<manche>-course-<course>.mp4`),
+// fichiers gardés hors du JSON de l'événement. Dossier : VIDEO_DIR sur le PC
+// serveur (Windows : E:\gdspvideo par défaut), plafond : VIDEO_MAX_UPLOAD_BYTES.
+const eventVideos=require('./tools/lib/event-videos').createEventVideos({
+  dir:process.env.VIDEO_DIR||(process.platform==='win32'?'E:\\gdspvideo':path.join(ROOT,'data','videos')),
+  maxUploadBytes:process.env.VIDEO_MAX_UPLOAD_BYTES
+});
+eventVideos.mount(app,{verifyAdmin});
 app.all('/api/*', async(req,res)=>{
   if(eventsSource()==='backend'){
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!(req.method==='POST'&&req.path==='/api/admin/login')&&!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
@@ -2005,7 +2014,7 @@ app.get('/', async (_req,res)=>{
     sendPublicPage(res,{title:'GDSP — Open et championnat Assetto Corsa historique & vintage',description:'GDSP : open et championnat Assetto Corsa, simracing historique et vintage. Retrouvez les calendriers, résultats et classements.',content:seo.homeContent(events),canonical:PUBLIC_SITE_URL?PUBLIC_SITE_URL+'/':null});
   }catch(error){publicFailure(res,error)}
 });
-app.get(['/evenements/:slug','/evenements/:slug/circuit','/evenements/:slug/voiture'],async(req,res)=>{
+app.get(['/evenements/:slug','/evenements/:slug/circuit','/evenements/:slug/voiture','/evenements/:slug/replay'],async(req,res)=>{
   try {
     const ev=await publicJson('/api/events/'+encodeURIComponent(req.params.slug));
     if(!ev.slug||!ev.name)throw new Error('Invalid event data');
@@ -2083,4 +2092,7 @@ app.get('*',(_req,res)=>{
     content:'<div class="panel"><h1>Page introuvable</h1><p>Cette adresse n’existe pas ou n’est plus disponible.</p><p><a href="/">Revenir à l’accueil GDSP</a></p></div>'
   }));
 });
-app.listen(PORT,'0.0.0.0',()=>console.log(`GDSP frontend démarré sur le port ${PORT}. API proxifiée vers : ${BACKEND_URL}`));
+const gdspServer=app.listen(PORT,'0.0.0.0',()=>console.log(`GDSP frontend démarré sur le port ${PORT}. API proxifiée vers : ${BACKEND_URL}`));
+// Replays (.acreplay) et vidéos MP4 : Node limite par défaut à 5 min la réception
+// d'une requête, ce qui couperait un envoi volumineux sur une connexion lente.
+gdspServer.requestTimeout=Number(process.env.UPLOAD_REQUEST_TIMEOUT_MS||30*60*1000);
