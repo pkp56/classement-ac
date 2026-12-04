@@ -2391,13 +2391,16 @@ test('Analyse après-course : graphique SVG tour par tour tracé uniquement quan
 
 test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /assets/logo.png et résultat complet au-delà de 10 pilotes',async()=>{
   let loadedLogoSrc=null;
+  const loadedSrcs=[];
   let drawnLogo=false;
+  let drawnSkin=false;
+  const skinDraws=[];
   let downloadedName=null;
   let canvasHeight=0;
   class FakeImage{
-    constructor(){this.naturalWidth=138;this.naturalHeight=161;}
-    set src(v){loadedLogoSrc=v;setImmediate(()=>this.onload&&this.onload());}
-    get src(){return loadedLogoSrc;}
+    constructor(){this.naturalWidth=138;this.naturalHeight=161;this._src='';}
+    set src(v){this._src=v;loadedSrcs.push(v);if(v==='/assets/logo.png')loadedLogoSrc=v;setImmediate(()=>this.onload&&this.onload());}
+    get src(){return this._src;}
   }
   const {sandbox}=makeBrowser([],null,{Image:FakeImage});
   sandbox.document.createElement=tag=>{
@@ -2408,7 +2411,8 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
           return {
             fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',
             fillRect(){},strokeRect(){},fillText(){},
-            drawImage(img){if(img&&img.src==='/assets/logo.png')drawnLogo=true;}
+            save(){},restore(){},beginPath(){},rect(){},clip(){},
+            drawImage(img,...rest){if(img&&img.src==='/assets/logo.png')drawnLogo=true;if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN')){drawnSkin=true;skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3]});}}
           };
         },
         toDataURL(){canvasHeight=c.height;return 'data:image/png;base64,AAAA';}
@@ -2453,17 +2457,43 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   assert.equal(downloadedName,'open-monza-m1-c1.png');
   assert.ok(canvasHeight>675,'La hauteur du canvas s’adapte aux 14 pilotes');
 
-  // 2) Classement (pilotes et équipes)
+  // 2) Classement (pilotes et équipes) : la colonne « Leader / écart au
+  // leader » est remplacée par la miniature du skin (skinColumn).
   vm.runInContext("ranktab='pilotes'",sandbox);
   const rankHtml=vm.runInContext('ranking()',sandbox);
   assert.match(rankHtml,/downloadRankingDiscordCard\(\)/);
   const rankCard=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
   assert.equal(rankCard.rows.length,14);
   assert.equal(rankCard.filename,'open-monza-classement-pilotes.png');
+  assert.equal(rankCard.skinColumn,true);
+  assert.ok(rankCard.rows.every(row=>!('meta' in row)&&'skinSrc' in row),'Aucune colonne Leader dans les lignes du classement');
+  assert.ok(!JSON.stringify(rankCard.rows).includes('Leader'),'Plus aucune mention Leader dans le PNG classement');
+  assert.equal(sessionCard.skinColumn,undefined,'La fiche manche garde sa colonne écart');
   vm.runInContext("ranktab='equipes'",sandbox);
   const teamCard=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
   assert.equal(teamCard.rows.length,2);
   assert.equal(teamCard.filename,'open-monza-classement-equipes.png');
+  assert.equal(teamCard.skinColumn,true);
+  assert.ok(teamCard.rows.every(row=>row.skinSrc===''),'Équipes : encadré à initiales, pas de skin unique');
+  // Miniatures admin des pilotes : elles doivent alimenter skinSrc puis
+  // être chargées et dessinées par le générateur PNG.
+  const photos=Object.fromEntries(Array.from({length:14},(_,i)=>['p'+(i+1),'data:image/png;base64,SKIN'+String.fromCharCode(65+i)+'AAA']));
+  vm.runInContext(`ranktab='pilotes';eventContext.data.driverPhotos=${JSON.stringify(photos)}`,sandbox);
+  const rankCardSkin=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
+  assert.equal(rankCardSkin.rows.find(row=>row.name==='Pilote 1').skinSrc,'data:image/png;base64,SKINAAAA');
+  assert.ok(rankCardSkin.rows.every(row=>row.skinSrc.startsWith('data:image/png;base64,SKIN')),'Chaque pilote a sa miniature');
+  await vm.runInContext('downloadRankingDiscordCard()',sandbox);
+  assert.ok(loadedSrcs.includes('data:image/png;base64,SKINAAAA'),'La miniature du skin est chargée pour le PNG');
+  assert.equal(drawnSkin,true,'La miniature du skin est dessinée dans le PNG classement');
+  // Podium : la vignette doit montrer la voiture entière (« contain » :
+  // image contenue dans l'encadré 124×42), jamais un recadrage
+  // « cover » qui tronquerait nez et queue du skin. Tableau : bandeau
+  // « cover » (132×32, image débordante recadrée).
+  const containDraws=skinDraws.filter(s=>s.dw<=124&&s.dh<=42);
+  const coverDraws=skinDraws.filter(s=>s.dw>=132&&s.dh>=32);
+  assert.equal(containDraws.length,3,'Podium : 3 miniatures entières (contain)');
+  assert.equal(coverDraws.length,14,'Tableau : 14 bandeaux cover');
+  assert.equal(downloadedName,'open-monza-classement-pilotes.png');
 
   // 3) Global
   const globalHtml=vm.runInContext('globalRankingSync()',sandbox);

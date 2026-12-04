@@ -3023,9 +3023,51 @@ function loadGdspLogoImage(){
   return __gdspLogoImgPromise;
 }
 
+// Miniature du skin d'un pilote pour les fiches Discord PNG.
+// Même priorité que les vignettes du site : miniature admin
+// (driverPhotos), puis skin de l'engagé (carSheets / aperçu AH),
+// puis visuel historique Lola T290. Chaîne vide = aucun visuel
+// (la carte dessine alors un encadré à initiales).
+function discordSkinSrc(d){
+  if(!d)return '';
+  try{const photo=typeof driverPhoto==='function'?driverPhoto(d.id):'';if(photo)return photo;}catch(_){}
+  try{const skin=typeof driverSkin==='function'?driverSkin(d):'';if(skin)return skin;}catch(_){}
+  try{
+    const isLola=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;
+    if(isLola&&typeof livery==='function'){
+      const liv=livery(d.name);
+      if(liv&&liv[1])return `/assets/${liv[1]}.jpg?v=6`;
+    }
+  }catch(_){}
+  return '';
+}
+function loadDiscordSkinImage(src){
+  if(!src||typeof Image==='undefined')return Promise.resolve(null);
+  return new Promise(resolve=>{
+    let settled=false,timer=null;
+    const finish=value=>{if(settled)return;settled=true;if(timer)clearTimeout(timer);resolve(value);};
+    try{
+      const img=new Image();
+      img.crossOrigin='anonymous';
+      img.onload=()=>finish(img);
+      img.onerror=()=>finish(null);
+      timer=setTimeout(()=>finish(null),4000);
+      img.src=src;
+    }catch(_){finish(null);}
+  });
+}
+async function loadDiscordSkinImages(rows){
+  const map=new Map();
+  const srcs=[...new Set((rows||[]).map(row=>row&&row.skinSrc).filter(Boolean))];
+  if(!srcs.length||typeof Image==='undefined')return map;
+  await Promise.all(srcs.map(async src=>{map.set(src,await loadDiscordSkinImage(src));}));
+  return map;
+}
+
 async function renderDiscordCardPng(card){
   if(!card||!Array.isArray(card.rows)||!card.rows.length){alert('Aucun résultat disponible pour générer la carte.');return;}
   const logoImg=await loadGdspLogoImage();
+  const skinImages=card.skinColumn?await loadDiscordSkinImages(card.rows):new Map();
   const canvas=document.createElement('canvas');
   const W=1280;
   const rowCount=card.rows.length;
@@ -3037,6 +3079,39 @@ async function renderDiscordCardPng(card){
   const ctx=canvas.getContext&&canvas.getContext('2d');
   if(!ctx){alert('Canvas 2D indisponible sur ce navigateur.');return;}
   const trunc=(str,max)=>{const s=String(str||'');return s.length>max?s.slice(0,max-1)+'…':s;};
+
+  // Miniature du skin (remplace la colonne « Leader / écart au leader »
+  // sur les fiches classement) : recadrage « cover » dans l'encadré
+  // pour le bandeau du tableau, « contain » (voiture entière, sans
+  // tronquer nez/queue) pour la vignette du podium ; repli sur les
+  // initiales si l'image est absente ou illisible.
+  const drawSkinThumb=(img,x,y,w,h,label,fit='cover')=>{
+    ctx.fillStyle='#e9e1cf';ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle='#ded3bd';ctx.lineWidth=1;ctx.strokeRect(x,y,w,h);
+    const iw=img&&(img.naturalWidth||img.width),ih=img&&(img.naturalHeight||img.height);
+    if(iw&&ih){
+      let dw,dh,dx,dy;
+      if(fit==='contain'){
+        const pad=3,innerW=Math.max(1,w-pad*2),innerH=Math.max(1,h-pad*2);
+        const scale=Math.min(innerW/iw,innerH/ih);
+        dw=iw*scale;dh=ih*scale;dx=x+(w-dw)/2;dy=y+(h-dh)/2;
+      }else{
+        const scale=Math.max(w/iw,h/ih);dw=iw*scale;dh=ih*scale;
+        dx=x-(dw-w)/2;dy=y-(dh-h)/2;
+      }
+      const canClip=typeof ctx.save==='function'&&typeof ctx.beginPath==='function'&&typeof ctx.rect==='function'&&typeof ctx.clip==='function'&&typeof ctx.restore==='function';
+      if(canClip){ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();}
+      try{ctx.drawImage(img,dx,dy,dw,dh);}catch(_){}
+      if(canClip){try{ctx.restore();}catch(_){}}
+      ctx.strokeStyle='#cbbfa8';ctx.strokeRect(x,y,w,h);
+    }else{
+      const initials=String(label||'').trim().split(/[\s._-]+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join('')||'—';
+      ctx.font=`bold ${Math.max(10,Math.round(h*0.42))}px Arial, sans-serif`;
+      ctx.fillStyle='#8a8f8a';ctx.textAlign='center';
+      ctx.fillText(initials,x+w/2,y+h/2+Math.round(h*0.15));
+      ctx.textAlign='left';
+    }
+  };
 
   // Fond papier GDSP + bandeau encre supérieur
   ctx.fillStyle='#f4ecd8';ctx.fillRect(0,0,W,H);
@@ -3080,12 +3155,17 @@ async function renderDiscordCardPng(card){
     ctx.fillText(podLabels[i],62,y+44);
     if(row){
       ctx.font='bold 21px Arial, sans-serif';ctx.fillStyle='#102a32';
-      ctx.fillText(trunc(row.name,23),126,y+38);
+      ctx.fillText(trunc(row.name,card.skinColumn?18:23),126,y+38);
       ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
-      ctx.fillText(trunc(row.sub||'',32),126,y+62);
+      ctx.fillText(trunc(row.sub||'',card.skinColumn?26:32),126,y+62);
       ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
-      const podStat=[row.meta,row.right].filter(Boolean).join('  ·  ');
+      // Fiches classement : plus de « Leader / écart au leader » au
+      // podium non plus, seulement les points et la miniature du skin.
+      const podStat=card.skinColumn?(row.right||'—'):[row.meta,row.right].filter(Boolean).join('  ·  ');
       ctx.fillText(trunc(podStat,36),126,y+84);
+      // Miniature large et courte, en « contain » : la voiture entière
+      // reste visible (le « cover » tronquait nez et queue du skin).
+      if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,370,y+28,124,42,row.name,'contain');
     }else{
       ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
       ctx.fillText('—',126,y+52);
@@ -3127,8 +3207,15 @@ async function renderDiscordCardPng(card){
       ctx.font=fontMeta;ctx.fillStyle='#6d726c';
       ctx.fillText(trunc(row.sub,18),rightX+290,textY);
     }
-    ctx.font=fontMeta;ctx.fillStyle='#4a5450';
-    ctx.fillText(trunc(row.meta||'',20),rightX+445,textY);
+    if(card.skinColumn){
+      // La colonne « Leader / écart au leader » est remplacée par la
+      // miniature du skin du pilote (encadré à initiales si absente).
+      const thumbW=132,thumbH=Math.max(18,rowH-8);
+      drawSkinThumb(skinImages.get(row.skinSrc)||null,rightX+430,ry+Math.round((rowH-thumbH)/2),thumbW,thumbH,row.name);
+    }else{
+      ctx.font=fontMeta;ctx.fillStyle='#4a5450';
+      ctx.fillText(trunc(row.meta||'',20),rightX+445,textY);
+    }
     ctx.font=fontRight;ctx.fillStyle=row.rightMuted?'#7a827e':'#3b6341';
     ctx.textAlign='right';
     ctx.fillText(trunc(row.right||'—',16),rightX+rightW-18,textY);
@@ -3238,12 +3325,13 @@ function buildRankingDiscordCardData(){
     });
     const arr=[...teams.values()].map(t=>({...t,total:t.rounds.reduce((a,b)=>a+b,0)+t.pointsAdj,joker:jokerTotal(t.rounds)+t.pointsAdj})).sort((a,b)=>b.joker-a.joker||a.name.localeCompare(b.name));
     if(!arr.length)return null;
-    const leaderPts=arr[0].joker;
+    // Une équipe n'a pas de skin unique : encadré à initiales à la
+    // place de l'ancienne colonne « Leader / écart au leader ».
     rows=arr.map((t,i)=>({
       pos:i+1,
       name:t.name,
       sub:`${t.count} pilote${t.count>1?'s':''}`,
-      meta:i===0?'Leader':(leaderPts-t.joker>0?`-${leaderPts-t.joker} pts`:'À égalité'),
+      skinSrc:'',
       pts:t.joker,
       right:`${t.joker} pts`,
       rightMuted:!(t.joker>0)
@@ -3253,12 +3341,11 @@ function buildRankingDiscordCardData(){
     footerVal=`${arr.length} équipe${arr.length>1?'s':''} · ${roundCountLabel}`;
   }else if(tabKey==='merite'){
     const arr=ds.slice().sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));
-    const leaderPts=arr[0]?.meritTotal||0;
     rows=arr.map((d,i)=>({
       pos:i+1,
       name:d.name,
       sub:String(d.team||'Indépendant'),
-      meta:i===0?'Leader mérite':(leaderPts-d.meritTotal>0?`-${leaderPts-d.meritTotal} pt${leaderPts-d.meritTotal>1?'s':''}`:'À égalité'),
+      skinSrc:discordSkinSrc(d),
       pts:d.meritTotal,
       right:`${d.meritTotal} pts`,
       rightMuted:!(d.meritTotal>0)
@@ -3270,15 +3357,13 @@ function buildRankingDiscordCardData(){
     const isJoker=tabKey==='joker';
     const valKey=isJoker?'joker':'total';
     const arr=ds.slice().sort((a,b)=>b[valKey]-a[valKey]||a.name.localeCompare(b.name));
-    const leaderPts=arr[0]?.[valKey]||0;
     rows=arr.map((d,i)=>{
       const val=d[valKey];
-      const diff=leaderPts-val;
       return {
         pos:i+1,
         name:d.name,
         sub:String(d.team||'Indépendant'),
-        meta:i===0?'Leader':(diff>0?`-${diff} pts`:'À égalité'),
+        skinSrc:discordSkinSrc(d),
         pts:val,
         right:`${val} pts`,
         rightMuted:!(val>0)
@@ -3291,6 +3376,7 @@ function buildRankingDiscordCardData(){
   const fileSafe=((currentSlug||'gdsp')+'-classement-'+tabKey+'.png').replace(/[^a-z0-9._-]+/gi,'-').toLowerCase();
   return {
     eventTitle,tabKey,rows,
+    skinColumn:true,
     eyebrow,
     title:eventTitle,
     subtitle:`${eyebrow}  ·  ${roundCountLabel}`,
