@@ -2637,3 +2637,63 @@ test('Commission sur les pages événement : absente sur Open et Fiesta, absente
   assert.match(archShell,/1 décision/);
 });
 
+
+test('Onglet Replay des événements : une vidéo MP4 par course, lecture intégrée, et envoi MP4 depuis l’administration', async () => {
+  const videos={files:[
+    {name:'champ-1-m1-course-1.mp4',slug:'champ-1',round:1,course:1,size:52428800,modified:'2026-12-01T20:00:00.000Z',url:'/api/videos/champ-1-m1-course-1.mp4'},
+    {name:'champ-1-m2-course-2.mp4',slug:'champ-1',round:2,course:2,size:104857600,modified:'2026-12-01T20:00:00.000Z',url:'/api/videos/champ-1-m2-course-2.mp4'},
+    {name:'autre-m1-course-1.mp4',slug:'autre',round:1,course:1,size:1,modified:'2026-12-01T20:00:00.000Z',url:'/api/videos/autre-m1-course-1.mp4'}
+  ]};
+  const {sandbox}=makeBrowser([],(url)=>{
+    if(url==='/api/videos')return response(videos);
+    return null;
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  // Deux manches importées, deux courses chacune (qualification + course 1 + course 2).
+  vm.runInContext(`
+    sessions=[
+      {type:'QUALIFY',date:'2026-11-05T20:00:00+02:00',track:'monza',results:[],laps:[]},
+      {type:'RACE',date:'2026-11-05T21:00:00+02:00',track:'monza',results:[],laps:[]},
+      {type:'RACE',date:'2026-11-05T22:30:00+02:00',track:'monza',results:[],laps:[]},
+      {type:'RACE',date:'2026-11-19T21:00:00+02:00',track:'spa',results:[],laps:[]},
+      {type:'RACE',date:'2026-11-19T22:30:00+02:00',track:'spa',results:[],laps:[]}
+    ];
+    eventContext={slug:'champ-1',name:'Champ Vidéos',kind:'championship',data:{}};currentSlug='champ-1';penMap={};eventVideosCache=null;eventVideosPending=null;page='event'
+  `,sandbox);
+  await vm.runInContext('loadEventVideos()',sandbox);
+  assert.equal(vm.runInContext('eventVideoCount()',sandbox),2,'Seules les vidéos de l’événement courant comptent');
+
+  // Sous-onglet Replay avec le nombre de vidéos, et lien direct /evenements/<slug>/replay
+  const shell=vm.runInContext("renderEventShell()",sandbox);
+  assert.match(shell,/setEventSubTab\('replay'\)/);
+  assert.match(shell,/Replay <span class="ev-subtab-badge">2 🎬<\/span>/);
+  assert.equal(vm.runInContext("eventSubTabUrl('replay')",sandbox),'/evenements/champ-1/replay');
+  assert.equal(vm.runInContext("isEventPage('replay')",sandbox),true);
+
+  // Onglet : un lecteur par vidéo présente, un encadré « à venir » par course sans vidéo, jamais l'autre événement
+  const tab=vm.runInContext("page='replay';eventReplayTab()",sandbox);
+  assert.equal((tab.match(/<video /g)||[]).length,2);
+  assert.match(tab,/<video controls preload="metadata" playsinline src="\/api\/videos\/champ-1-m1-course-1\.mp4"/);
+  assert.match(tab,/<video controls preload="metadata" playsinline src="\/api\/videos\/champ-1-m2-course-2\.mp4"/);
+  assert.equal((tab.match(/Vidéo à venir/g)||[]).length,2);
+  assert.doesNotMatch(tab,/autre-m1-course-1/);
+  assert.match(tab,/>50 Mo</);
+  assert.match(tab,/>100 Mo</);
+  assert.match(tab,/\/api\/replays\/champ-1-m2-course-1\.acreplay/,'Le replay Assetto Corsa reste proposé à côté de la vidéo');
+
+  // Accueil : bouton ▶ uniquement pour les courses qui ont une vidéo
+  const home=vm.runInContext("page='event';eventHome()",sandbox);
+  assert.equal((home.match(/>▶ Course \d+<\/a>/g)||[]).length,2);
+  assert.match(home,/href="\/evenements\/champ-1\/replay"[^>]*>▶ Course 1<\/a>/);
+
+  // Administration : section d'envoi MP4, une ligne par course (2 manches × 2 courses) + ligne libre
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin'",sandbox);
+  const adminHtml=vm.runInContext('renderEventsAdmin()',sandbox);
+  assert.match(adminHtml,/Vidéos des courses \(MP4\)/);
+  assert.equal((adminHtml.match(/triggerEventVideoUpload\(\d,\d\)/g)||[]).length,4);
+  assert.match(adminHtml,/triggerEventVideoUpload\(2,2\)/);
+  assert.match(adminHtml,/triggerFreeEventVideoUpload\(\)/);
+  assert.match(adminHtml,/<input type="file" id="event-video-input" accept="video\/mp4,\.mp4"/);
+  assert.match(adminHtml,/go\('replay'\)/);
+});

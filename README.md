@@ -14,6 +14,13 @@ Site de championnat GDSP servi par Node/Express, notamment sur le PC Windows der
 
 Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installation Windows, les vérifications Caddy, les limites et les sauvegardes. Détail API : [tools/events/README.md](tools/events/README.md).
 
+## Vidéos des courses (onglet Replay)
+
+- Chaque événement a un onglet **Replay** : une vidéo MP4 par course (deux par manche), lue directement dans le navigateur (`<video>`, flux avec `Range`), avec le replay `.acreplay` à côté. L'accueil de l'événement ajoute un bouton **▶ Course N** au calendrier dès qu'une vidéo existe.
+- Envoi et suppression depuis **Administration → Événements → Création & modification d'événement → « Vidéos des courses (MP4) »** : une ligne par course importée, plus une ligne libre (manche/course) pour un événement sans résultats. Session administrateur et nonce CSRF exigés, progression d'envoi affichée.
+- Fichiers nommés par le serveur `<slug>-m<manche>-course-<course>.mp4`, hors de la base (trop volumineux). Dossier : `VIDEO_DIR` (Windows : `E:\gdspvideo` par défaut, sinon `data/videos/`), plafond : `VIDEO_MAX_UPLOAD_BYTES` (4 Go par défaut). `UPLOAD_REQUEST_TIMEOUT_MS` (30 min) borne la réception d'un envoi. MP4 H.264 recommandé : aucune conversion côté serveur.
+- Routes : `GET /api/videos` (liste publique), `GET /api/videos/:name` (flux, 206 avec `Range`), `GET /api/admin/videos`, `POST /api/admin/videos/upload` (multipart `video` + `eventSlug`, `round`, `course`), `DELETE /api/admin/videos/:name`.
+
 ## Développement et vérification
 
 - L’accueil GDSP est la page d’entrée ; les résultats s’ouvrent depuis l’onglet **Résultats**.

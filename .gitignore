@@ -205,6 +205,8 @@ data/global-exclusions.json.*
 # Réglages locaux et fichiers replay générés/chargés via la page /replays
 data/replays-settings.json
 data/replays/
+# Vidéos MP4 des courses (onglet Replay) téléversées depuis l'administration
+data/videos/
 
 # Archives PostgreSQL privées : ne jamais versionner les sauvegardes
 *.dump
