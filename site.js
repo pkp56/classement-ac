@@ -3219,10 +3219,57 @@ async function loadDiscordSkinImages(rows){
   return map;
 }
 
+// Drapeau de nationalité (annuaire pilotes) pour les fiches Discord PNG :
+// SVG local assets/flags/<code>.svg, chaîne vide si aucune nationalité saisie.
+function discordFlagSrc(id){
+  const code=typeof driverNationality==='function'?driverNationality(id):'';
+  return code?`/assets/flags/${code.toLowerCase()}.svg`:'';
+}
+// Certains navigateurs (Safari) ne dessinent pas sur un canvas un SVG sans
+// dimensions explicites : on lit le texte, on fixe width/height (viewBox) et
+// on charge une data URL. En cas d'échec, chargement direct ; repli (null) à 4 s.
+function loadDiscordFlagImage(src){
+  if(!src||typeof Image==='undefined')return Promise.resolve(null);
+  return new Promise(resolve=>{
+    let settled=false;
+    const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
+    const timer=setTimeout(()=>finish(null),4000);
+    const load=url=>{
+      try{
+        const img=new Image();img.crossOrigin='anonymous';
+        img.onload=()=>finish(img);
+        img.onerror=()=>{if(url!==src)load(src);else finish(null);};
+        img.src=url;
+      }catch(_){finish(null);}
+    };
+    if(typeof fetch!=='function')return load(src);
+    fetch(src,{cache:'force-cache'})
+      .then(r=>r&&r.ok?r.text():Promise.reject(Error('HTTP')))
+      .then(text=>{
+        const svg=String(text||'');
+        if(!/<svg[\s>]/i.test(svg))throw Error('svg');
+        const vb=svg.match(/viewBox=["']\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+        const w=vb&&Number(vb[3])>0?Math.round(Number(vb[3])):36,h=vb&&Number(vb[4])>0?Math.round(Number(vb[4])):36;
+        const sized=svg.replace(/<svg\b([^>]*)>/i,(m,attrs)=>(/\swidth=/i.test(attrs)&&/\sheight=/i.test(attrs))?m:`<svg${attrs} width="${w}" height="${h}">`);
+        load('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(sized));
+      })
+      .catch(()=>load(src));
+  });
+}
+async function loadDiscordFlagImages(rows){
+  const map=new Map();
+  const srcs=[...new Set((rows||[]).map(row=>row&&row.flagSrc).filter(Boolean))];
+  if(!srcs.length||typeof Image==='undefined')return map;
+  await Promise.all(srcs.map(async src=>{map.set(src,await loadDiscordFlagImage(src));}));
+  return map;
+}
 async function renderDiscordCardPng(card){
   if(!card||!Array.isArray(card.rows)||!card.rows.length){alert('Aucun résultat disponible pour générer la carte.');return;}
   const logoImg=await loadGdspLogoImage();
   const skinImages=card.skinColumn?await loadDiscordSkinImages(card.rows):new Map();
+  // Drapeaux de nationalité : colonne réservée dès qu'un pilote en a un (alignement des noms).
+  const flagImages=await loadDiscordFlagImages(card.rows);
+  const flagColumn=card.rows.some(row=>row&&row.flagSrc);
   const canvas=document.createElement('canvas');
   const W=1280;
   const rowCount=card.rows.length;
@@ -3268,6 +3315,14 @@ async function renderDiscordCardPng(card){
     }
   };
 
+  // Drapeau carré (SVG Twemoji), léger filet pour se détacher du papier.
+  const drawFlag=(img,x,y,size)=>{
+    if(!img)return false;
+    try{ctx.drawImage(img,x,y,size,size);}catch(_){return false;}
+    try{ctx.strokeStyle='#cbbfa8';ctx.lineWidth=1;ctx.strokeRect(x+0.5,y+0.5,size-1,size-1);}catch(_){}
+    return true;
+  };
+
   // Fond papier GDSP + bandeau encre supérieur
   ctx.fillStyle='#f4ecd8';ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#102a32';ctx.fillRect(0,0,W,132);
@@ -3309,15 +3364,17 @@ async function renderDiscordCardPng(card){
     ctx.font='bold 28px Impact, Arial Narrow, sans-serif';ctx.fillStyle=podColors[i];
     ctx.fillText(podLabels[i],62,y+44);
     if(row){
+      const nameX=126+(flagColumn?32:0);
+      if(row.flagSrc)drawFlag(flagImages.get(row.flagSrc)||null,126,y+20,26);
       ctx.font='bold 21px Arial, sans-serif';ctx.fillStyle='#102a32';
-      ctx.fillText(trunc(row.name,card.skinColumn?18:23),126,y+38);
+      ctx.fillText(trunc(row.name,card.skinColumn?18:23),nameX,y+38);
       ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
-      ctx.fillText(trunc(row.sub||'',card.skinColumn?26:32),126,y+62);
+      ctx.fillText(trunc([row.country,row.sub].filter(Boolean).join(' · '),card.skinColumn?26:32),nameX,y+62);
       ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
       // Fiches classement : plus de « Leader / écart au leader » au
       // podium non plus, seulement les points et la miniature du skin.
       const podStat=card.skinColumn?(row.right||'—'):[row.meta,row.right].filter(Boolean).join('  ·  ');
-      ctx.fillText(trunc(podStat,36),126,y+84);
+      ctx.fillText(trunc(podStat,36),nameX,y+84);
       // Miniature large et courte, en « contain » : la voiture entière
       // reste visible (le « cover » tronquait nez et queue du skin).
       if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,370,y+28,124,42,row.name,'contain');
@@ -3356,8 +3413,10 @@ async function renderDiscordCardPng(card){
     const textY=ry+Math.round(rowH*0.66);
     ctx.font=fontPos;ctx.fillStyle=idx<3?'#9c3021':'#102a32';
     ctx.fillText(String(row.pos).padStart(2,'0'),rightX+16,textY);
+    const flagSize=Math.min(22,rowH-8),nameX=rightX+54+(flagColumn?flagSize+6:0);
+    if(row.flagSrc)drawFlag(flagImages.get(row.flagSrc)||null,rightX+54,ry+Math.round((rowH-flagSize)/2),flagSize);
     ctx.font=fontName;ctx.fillStyle='#102a32';
-    ctx.fillText(trunc(row.name,26),rightX+54,textY);
+    ctx.fillText(trunc(row.name,26),nameX,textY);
     if(row.sub){
       ctx.font=fontMeta;ctx.fillStyle='#6d726c';
       ctx.fillText(trunc(row.sub,18),rightX+290,textY);
@@ -3422,6 +3481,8 @@ function buildSessionPodiumCardData(){
     const gap=rowGap(x,i);
     return {
       pos:i+1,
+      flagSrc:discordFlagSrc(x.id),
+      country:x.id?countryLabel(driverNationality(x.id)):'',
       name:String(x.name||'Pilote'),
       team:String(x.team||'Indépendant'),
       sub:String(x.team||'Indépendant'),
@@ -3498,6 +3559,8 @@ function buildRankingDiscordCardData(){
     const arr=ds.slice().sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));
     rows=arr.map((d,i)=>({
       pos:i+1,
+      flagSrc:discordFlagSrc(d.id),
+      country:countryLabel(driverNationality(d.id)),
       name:d.name,
       sub:String(d.team||'Indépendant'),
       skinSrc:discordSkinSrc(d),
@@ -3516,6 +3579,8 @@ function buildRankingDiscordCardData(){
       const val=d[valKey];
       return {
         pos:i+1,
+        flagSrc:discordFlagSrc(d.id),
+        country:countryLabel(driverNationality(d.id)),
         name:d.name,
         sub:String(d.team||'Indépendant'),
         skinSrc:discordSkinSrc(d),
@@ -3561,6 +3626,8 @@ function buildGlobalDiscordCardData(){
     const det=d.details||{};
     return {
       pos:i+1,
+      flagSrc:discordFlagSrc(d.id),
+      country:countryLabel(driverNationality(d.id)),
       name:String(d.name||'Pilote'),
       level:d.level,
       sub:lvlNames[d.level]||'Niv. 4',

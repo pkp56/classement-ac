@@ -2866,14 +2866,24 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   let drawnLogo=false;
   let drawnSkin=false;
   const skinDraws=[];
+  const flagDraws=[];
+  const texts=[];
   let downloadedName=null;
   let canvasHeight=0;
   class FakeImage{
-    constructor(){this.naturalWidth=138;this.naturalHeight=161;this._src='';}
+    constructor(){this.naturalWidth=36;this.naturalHeight=36;this._src='';}
     set src(v){this._src=v;loadedSrcs.push(v);if(v==='/assets/logo.png')loadedLogoSrc=v;setImmediate(()=>this.onload&&this.onload());}
     get src(){return this._src;}
   }
-  const {sandbox}=makeBrowser([],null,{Image:FakeImage});
+  // Les SVG de drapeaux sont relus depuis le disque (texte) : le générateur fixe width/height puis charge une data URL.
+  const flagSvg=name=>fs.readFileSync(path.join(root,'assets','flags',name+'.svg'),'utf8');
+  // Nationalités (annuaire global servi au démarrage) : Pilote 1 français, Pilote 2 belge, les autres sans saisie.
+  const {sandbox}=makeBrowser([],(url,opts={})=>{
+    const m=/^\/assets\/flags\/([a-z]{2})\.svg$/.exec(url);
+    if(m)return {ok:true,status:200,text:async()=>flagSvg(m[1])};
+    if(url==='/api/global-drivers'&&(!opts.method||opts.method==='GET'))return response({drivers:{p1:{nationality:'fr'},p2:{nationality:'be'}}});
+    return null;
+  },{Image:FakeImage});
   sandbox.document.createElement=tag=>{
     if(tag==='canvas'){
       const c={
@@ -2881,9 +2891,9 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
         getContext(){
           return {
             fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',
-            fillRect(){},strokeRect(){},fillText(){},
+            fillRect(){},strokeRect(){},fillText(text,x){texts.push({text:String(text),x});},
             save(){},restore(){},beginPath(){},rect(){},clip(){},
-            drawImage(img,...rest){if(img&&img.src==='/assets/logo.png')drawnLogo=true;if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN')){drawnSkin=true;skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3]});}}
+            drawImage(img,...rest){if(img&&img.src==='/assets/logo.png')drawnLogo=true;if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN')){drawnSkin=true;skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3]});}if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/svg+xml'))flagDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3],svg:decodeURIComponent(img.src.split(',').slice(1).join(','))});}
           };
         },
         toDataURL(){canvasHeight=c.height;return 'data:image/png;base64,AAAA';}
@@ -2922,11 +2932,26 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   assert.equal(sessionCard.rows[13].gap,'+1 t');
   assert.deepEqual(sessionCard.bestLap,{name:'Pilote 2',time:'1:28.900'});
   assert.equal(sessionCard.filename,'open-monza-m1-c1.png');
+  // Nationalités (annuaire global) : drapeau local + nom du pays pour les pilotes renseignés seulement.
+  assert.equal(sessionCard.rows[0].flagSrc,'/assets/flags/fr.svg');assert.equal(sessionCard.rows[0].country,'France');
+  assert.equal(sessionCard.rows[1].flagSrc,'/assets/flags/be.svg');assert.equal(sessionCard.rows[1].country,'Belgique');
+  assert.equal(sessionCard.rows[2].flagSrc,'');assert.equal(sessionCard.rows[2].country,'');
   await vm.runInContext('downloadSessionPodiumCard()',sandbox);
   assert.equal(loadedLogoSrc,'/assets/logo.png');
   assert.equal(drawnLogo,true);
   assert.equal(downloadedName,'open-monza-m1-c1.png');
   assert.ok(canvasHeight>675,'La hauteur du canvas s’adapte aux 14 pilotes');
+  // Drapeaux : SVG relu, dimensions explicites ajoutées (canvas Safari), data URL chargée, dessinée au podium et dans le tableau.
+  const flagSrcs=loadedSrcs.filter(src=>src.startsWith('data:image/svg+xml'));
+  assert.equal(flagSrcs.length,2,'un SVG par nationalité (fr, be)');assert.ok(flagSrcs.every(src=>decodeURIComponent(src).includes('width="36" height="36"')),'dimensions explicites injectées');
+  assert.equal(flagDraws.length,4,'podium (P1, P2) + tableau (2 lignes)');assert.ok(flagDraws.every(f=>f.dw===f.dh&&f.dw>0));
+  assert.deepEqual(flagDraws.filter(f=>f.dx===126).map(f=>f.dw),[26,26],'podium : drapeaux 26×26 avant le nom');
+  assert.deepEqual(flagDraws.filter(f=>f.dx===594).map(f=>f.dw),[22,22],'tableau : drapeaux 22×22 avant le nom');
+  assert.match(flagDraws[0].svg,/<svg[^>]*viewBox="0 0 36 36"[^>]*width="36" height="36">/);
+  // Noms décalés d'une colonne (alignement), pays ajouté à la ligne d'équipe du podium.
+  assert.ok(texts.some(t=>t.text==='Pilote 1'&&t.x===158),'podium : nom après le drapeau');assert.ok(texts.some(t=>t.text==='France · Team Or'&&t.x===158),'podium : pays · équipe');
+  assert.ok(texts.some(t=>t.text==='Pilote 3'&&t.x===622),'tableau : colonne drapeau réservée, noms alignés (pilote sans drapeau compris)');
+  assert.ok(texts.filter(t=>t.text==='Pilote 1'&&t.x===126).length===0,'aucun nom sous le drapeau');
 
   // 2) Classement (pilotes et équipes) : la colonne « Leader / écart au
   // leader » est remplacée par la miniature du skin (skinColumn).
@@ -2951,6 +2976,7 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   const photos=Object.fromEntries(Array.from({length:14},(_,i)=>['p'+(i+1),'data:image/png;base64,SKIN'+String.fromCharCode(65+i)+'AAA']));
   vm.runInContext(`ranktab='pilotes';eventContext.data.driverPhotos=${JSON.stringify(photos)}`,sandbox);
   const rankCardSkin=JSON.parse(vm.runInContext('JSON.stringify(buildRankingDiscordCardData())',sandbox));
+  assert.equal(rankCardSkin.rows.find(row=>row.name==='Pilote 1').flagSrc,'/assets/flags/fr.svg','classement : drapeau par identifiant de l’annuaire');
   assert.equal(rankCardSkin.rows.find(row=>row.name==='Pilote 1').skinSrc,'data:image/png;base64,SKINAAAA');
   assert.ok(rankCardSkin.rows.every(row=>row.skinSrc.startsWith('data:image/png;base64,SKIN')),'Chaque pilote a sa miniature');
   await vm.runInContext('downloadRankingDiscordCard()',sandbox);
@@ -2971,7 +2997,29 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   assert.match(globalHtml,/downloadGlobalDiscordCard\(\)/);
   const globalCard=JSON.parse(vm.runInContext('JSON.stringify(buildGlobalDiscordCardData())',sandbox));
   assert.equal(globalCard.rows.length,14);
+  assert.ok(globalCard.rows.some(row=>row.flagSrc==='/assets/flags/be.svg'&&row.country==='Belgique'),'global : drapeau de l’annuaire inter-événements');
+  assert.ok(teamCard.rows.every(row=>row.flagSrc===undefined&&row.country===undefined),'équipes : pas de drapeau');
   assert.match(globalCard.filename,/^gdsp-global-\d{4}-\d{2}-\d{2}\.png$/);
+});
+
+test('Fiches Discord PNG : drapeau SVG — repli chargement direct si le texte est illisible, null si image indisponible',async()=>{
+  class FakeImage{constructor(){this._src='';}set src(v){this._src=v;setImmediate(()=>{if(v.includes('FAIL'))this.onerror&&this.onerror();else this.onload&&this.onload();});}get src(){return this._src;}}
+  // fetch sans text() (réponse inattendue) → chargement direct du SVG du dossier flags.
+  const {sandbox}=makeBrowser([],null,{Image:FakeImage});
+  await new Promise(r=>setImmediate(r));
+  const direct=await vm.runInContext("loadDiscordFlagImage('/assets/flags/it.svg')",sandbox);
+  assert.equal(direct&&direct.src,'/assets/flags/it.svg');
+  // Image en échec → null (la carte se dessine sans drapeau, jamais bloquée).
+  assert.equal(await vm.runInContext("loadDiscordFlagImage('/assets/flags/FAIL.svg')",sandbox),null);
+  assert.equal(await vm.runInContext("loadDiscordFlagImage('')",sandbox),null);
+  const noImage=makeBrowser();await new Promise(r=>setImmediate(r));
+  noImage.sandbox.Image=undefined;
+  assert.equal(await vm.runInContext("loadDiscordFlagImage('/assets/flags/it.svg')",noImage.sandbox),null);
+  // Aucune nationalité : aucune image de drapeau chargée.
+  vm.runInContext("globalDriverRegistry={}",sandbox);
+  const map=await vm.runInContext("loadDiscordFlagImages([{flagSrc:''},{name:'x'}])",sandbox);
+  assert.equal(map.size,0);
+  assert.equal(vm.runInContext("discordFlagSrc('inconnu')",sandbox),'');
 });
 
 test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 clic et message 429 anti brute-force',async()=>{
