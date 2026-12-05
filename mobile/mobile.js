@@ -308,7 +308,7 @@
         const engine=window.gdspMobileProfiles,views=window.gdspMobileProfileViews;if(!engine||!views)throw new Error('Moteur de profils indisponible. Recharge l’application.');
         const computed=engine.event(ev);
         if(driverRoute){const driver=computed.drivers.find(d=>d.id===driverId);if(!driver)throw new Error('Pilote introuvable dans cet événement.');
-          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,photo:views.driverImage(ev,driver,computed.drivers)});
+          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,event:ev,photo:views.driverImage(ev,driver,computed.drivers)});
         }else html=views.eventList(ev,computed);
       }else if(view&&['detail','car','circuit','replay'].includes(view[1])){
         const slug=view[2];if(!validSlug(slug))throw new Error('Événement invalide.');

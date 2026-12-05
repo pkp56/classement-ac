@@ -177,6 +177,7 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
     penMap:{'0:0:alice':{timeAdd:3},'0:0:bob':{timeAdd:6},'champ:alice:1':{driverId:'alice',driverName:'Alice',pointsDelta:-2,note:'sanction'},'champ:bob:1':{driverId:'bob',driverName:'Bob',pointsDelta:2,note:'bonus'}},
     manualDrivers:{alice:{name:'Alice',team:'A modifiée'},bob:{name:'Bob',team:'B'}},
     driverPhotos:{alice:'data:image/png;base64,AAAA',bob:'data:image/png;base64,BBBB'},
+    driverNationalities:{alice:'FR',bob:'BE'},
     ahEntrants:[{name:'Alice',team:'A',car:'car_a'},{name:'Bob',team:'B',car:'car_b'},{name:'Charlie',team:'C',car:'car_c'}]
   }};
   let typed='Alice';
@@ -197,7 +198,8 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
   assert.ok(!saved.sessions.flatMap(s=>s.laps).some(l=>l.id==='alice'),'Alice retirée des tours');
   assert.ok(saved.sessions.flatMap(s=>s.events).some(e=>e.aid==='alice'&&e.bid==='bob'),'le journal brut est conservé');
   assert.deepEqual(saved.ahEntrants.map(e=>e.name),['Bob','Charlie']);assert.ok(!saved.driverPhotos.alice);assert.equal(saved.driverPhotos.bob,'data:image/png;base64,BBBB');
-  assert.ok(!saved.manualDrivers.alice);assert.equal(saved.manualDrivers.bob.team,'B');assert.deepEqual(Object.keys(saved.penMap),['0:0:bob','champ:bob:1']);
+  assert.ok(!saved.manualDrivers.alice);assert.equal(saved.manualDrivers.bob.team,'B');
+  assert.ok(!saved.driverNationalities.alice,'nationalité du pilote supprimé retirée');assert.equal(saved.driverNationalities.bob,'BE');assert.deepEqual(Object.keys(saved.penMap),['0:0:bob','champ:bob:1']);
   typed='Charlie';
   await vm.runInContext("deleteDriverFromEvent(entrantOnlyDeletionCandidates()[0].id)",sandbox);
   saved=calls.filter(c=>c.url==='/api/events/delete-driver/data'&&c.method==='POST').at(-1).body;
@@ -1103,6 +1105,80 @@ test('Point du meilleur tour : rappel du barème sur les Classements, badge sur 
   assert.match(vm.runInContext('fastestLapDiagnosis()',sandbox),/bonus à 0 dans le barème/);
   await vm.runInContext("go('classement')",sandbox);
   assert.match(getElementById('app').innerHTML,/meilleur tour en course aucun · 75 % de distance/);
+});
+
+test('Nationalité des pilotes : saisie administrateur par code pays, drapeau sur les Classements, Résultats, Pilotes et la fiche',async()=>{
+  const custom={slug:'flags-cup',name:'Coupe Drapeaux',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8,6]},data:{
+    sessions:[{type:'RACE',date:'2026-11-01T21:00:00Z',track:'spa',results:[{id:'alice',name:'Alice',team:'A',grid:1,laps:12,best:89000,time:1200000},{id:'bob',name:'Bob',team:'B',grid:2,laps:12,best:90000,time:1210000}],laps:[{id:'alice',time:89000},{id:'bob',time:90000}],events:[]}],
+    penMap:{},driverNationalities:{alice:' fr ',bob:'ZZ',carol:42},
+    ahEntrants:[{name:'Charlie',team:'C',car:'car_c'}]
+  }};
+  const {sandbox,getElementById,calls}=makeBrowser([custom],(url,opts={})=>{
+    if(url==='/api/events/flags-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/events/flags-cup/data'&&opts.method==='POST'){custom.data=JSON.parse(opts.body);return response({ok:true});}
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext("switchEvent('flags-cup')",sandbox);
+  const run=src=>vm.runInContext(src,sandbox);
+  // Valeurs stockées : normalisées, sinon ignorées (aucune image cassée, aucun chemin externe).
+  assert.equal(run("driverNationality('alice')"),'FR');assert.equal(run("driverNationality('bob')"),'','code hors liste ignoré');assert.equal(run("driverNationality('carol')"),'','valeur non textuelle ignorée');assert.equal(run("driverNationality('inconnu')"),'');
+  const flag='<img class="driver-flag" src="/assets/flags/fr.svg" alt="Drapeau : France" title="France" loading="lazy">';
+  assert.equal(run("driverFlag('alice')"),flag);assert.equal(run("driverFlag('bob')"),'');assert.equal(run("driverFlag('inconnu')"),'');
+  assert.equal(run("countryLabel('BE')"),'Belgique');
+  // Classements : drapeau devant le nom, dans chaque tableau ; rien pour Bob.
+  await run("go('classement')");
+  let html=getElementById('app').innerHTML;
+  assert.ok(html.includes('<td>'+flag+'<b>Alice</b>'),'classement : drapeau devant Alice');assert.ok(html.includes('<td><b>Bob</b>'),'classement : pas de drapeau pour Bob');
+  assert.doesNotMatch(html,/flags\/zz\.svg/,'aucun drapeau pour un code hors liste');
+  // Résultats de la course : même drapeau devant le nom.
+  run('openEventRoundResult(0)');
+  html=getElementById('app').innerHTML;
+  assert.ok(html.includes('<td>'+flag+'<b>Alice</b>'),'résultats : drapeau devant Alice');assert.ok(html.includes('<td><b>Bob</b>'),'résultats : pas de drapeau pour Bob');
+  // Pilotes : vignette et fiche.
+  run("driverId='';page='pilotes';render()");
+  html=getElementById('app').innerHTML;
+  assert.ok(html.includes('<h3>'+flag+'Alice</h3>'),'vignette pilote : drapeau');assert.ok(html.includes('<h3>Bob</h3>'),'vignette pilote : pas de drapeau pour Bob');
+  run("driverId='alice';page='pilotes';render()");
+  html=getElementById('app').innerHTML;
+  assert.ok(html.includes('<h1>'+flag+'Alice</h1><div class="drv-team-line">France · A</div>'),'fiche pilote : drapeau et pays');
+  // Administration / Pilotes : champ code pays avec suggestions, valeur courante, bouton dédié.
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  html=getElementById('app').innerHTML;
+  assert.match(html,/<datalist id="adm-nationality-options"><option value="AC">[^<]+<\/option>/);assert.match(html,/<option value="FR">France<\/option><option value="GA">Gabon<\/option>/);assert.match(html,/<option value="GB">Royaume-Uni<\/option>/);assert.equal((html.match(/<option value="[A-Z]{2}">/g)||[]).length,vm.runInContext('eventFlagCodes.size',sandbox),'une suggestion par code pays');
+  assert.match(html,/aria-label="Nationalité de Alice"[^>]*list="adm-nationality-options"[^>]*value="FR"/);assert.match(html,/aria-label="Nationalité de Bob"[^>]*value=""/);
+  assert.ok((html.match(/saveDriverNationality\(this\)/g)||[]).length>=2,'un bouton Nationalité par pilote');
+  // Enregistrement : code saisi normalisé, persisté dans data.driverNationalities, lu par le rendu.
+  sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:' be '})}};
+  await run('saveDriverNationality(button)');
+  let saved=calls.findLast(c=>c.url.endsWith('/data')).body;
+  assert.equal(saved.driverNationalities.alice,'BE');assert.equal(custom.data.driverNationalities.alice,'BE');
+  assert.equal(run("driverNationality('alice')"),'BE');assert.equal(run("driverFlag('alice')"),flag.replace('fr.svg','be.svg').replace(/France/g,'Belgique'));
+  assert.match(getElementById('event-poster-status').textContent,/Nationalité enregistrée pour Alice \(Belgique\)/);
+  // Retrait : champ vidé → entrée supprimée, plus de drapeau.
+  sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:''})}};
+  await run('saveDriverNationality(button)');
+  saved=calls.findLast(c=>c.url.endsWith('/data')).body;
+  assert.ok(!('alice' in saved.driverNationalities),'entrée retirée');assert.equal(run("driverFlag('alice')"),'');
+  // Inscrit AssettoHosting sans résultat : même champ, calé sur l'identifiant de sa fiche pilote.
+  const charlieId=run("eventDrivers().find(d=>d.name==='Charlie').id");
+  assert.match(charlieId,/^ah-entrant-/);
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  html=getElementById('app').innerHTML;
+  assert.match(html,new RegExp('<label data-driver-id="'+charlieId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*><input aria-label="Nationalité de Charlie"'));
+  const deletionRow={dataset:{id:'ah-entrant:charlie'},querySelector:()=>({value:' ch '})};
+  sandbox.button={parentElement:deletionRow,closest:sel=>sel==='[data-driver-id]'?{dataset:{driverId:charlieId},querySelector:()=>({value:' ch '})}:deletionRow};
+  await run('saveDriverNationality(button)');
+  assert.equal(calls.findLast(c=>c.url.endsWith('/data')).body.driverNationalities[charlieId],'CH');
+  assert.equal(run("driverNationality("+JSON.stringify(charlieId)+")"),'CH');assert.ok(run('driverGrid(eventDrivers())').includes('<h3><img class="driver-flag" src="/assets/flags/ch.svg" alt="Drapeau : Suisse" title="Suisse" loading="lazy">Charlie</h3>'),'vignette de l’inscrit : drapeau');
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  assert.match(getElementById('app').innerHTML,new RegExp('aria-label="Nationalité de Charlie"[^>]*value="CH"'));
+  // Code invalide : rien n'est enregistré, message explicite.
+  const before=calls.filter(c=>c.url.endsWith('/data')).length;
+  sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:'XX'})}};
+  await run('saveDriverNationality(button)');
+  assert.equal(calls.filter(c=>c.url.endsWith('/data')).length,before,'aucune sauvegarde pour un code invalide');
+  assert.match(getElementById('event-poster-status').textContent,/Code pays invalide pour Alice/);
 });
 
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
