@@ -3089,7 +3089,8 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   assert.match(html,/<div class="pilot-grid" id="drivers">[\s\S]*Alice/,'aperçu de la grille avec les vignettes de l’événement');
   // Vignettes du site (fiche pilote, classements, pilotes engagés) : champs + aperçu aux dimensions choisies ; variables CSS posées sur <html>.
   assert.match(html,/Vignettes du site \(hors grille Pilotes\)/);
-  assert.match(html,/id="lay-site-sheet-w"[^>]*value="500"/);assert.match(html,/id="lay-site-rank-w"[^>]*value="140"/);assert.match(html,/id="lay-site-entrants-w"[^>]*value="128"/);
+  assert.equal(run('LAYOUT_RULES.site.rankingThumbW.max'),500);
+  assert.match(html,/id="lay-site-sheet-w"[^>]*value="500"/);assert.match(html,/id="lay-site-rank-w" min="60" max="500" step="1" value="140"/);assert.match(html,/id="lay-site-entrants-w"[^>]*value="128"/);
   assert.match(html,/id="lay-site-preview" style="--car-thumb-w:140px;--car-thumb-h:38px;--drv-car-max-w:500px;--drv-car-max-h:175px;--entrant-skin-w:128px;--entrant-skin-h:72px"/);
   assert.equal((html.match(/<img class="(?:driver-car|car-thumb|ev-entrant-skin)"/g)||[]).length,3,'aperçu : une vignette par emplacement');
   assert.deepEqual(rootVars,{'--pilot-cols':'5','--pilot-ratio':'2.4','--pilot-pad':'14px','--drv-car-max-w':'500px','--drv-car-max-h':'175px','--car-thumb-w':'140px','--car-thumb-h':'38px','--entrant-skin-w':'128px','--entrant-skin-h':'72px'});
@@ -3149,9 +3150,9 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings)',booted.sandbox)),{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:100},pilots:{columns:4,ratio:2.4,padding:14},site:{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128}});
   // Hors bornes : défaut (site.rankingThumbW 9999 → 140).
-  const booted2=makeBrowser([],(url,opts={})=>url==='/api/layout-settings'&&(!opts.method||opts.method==='GET')?response({site:{rankingThumbW:9999,sheetCarW:640}}):null);
+  const booted2=makeBrowser([],(url,opts={})=>url==='/api/layout-settings'&&(!opts.method||opts.method==='GET')?response({site:{rankingThumbW:500,entrantsThumbW:9999}}):null);
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings.site)',booted2.sandbox)),{sheetCarW:640,rankingThumbW:140,entrantsThumbW:128});
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings.site)',booted2.sandbox)),{sheetCarW:500,rankingThumbW:500,entrantsThumbW:128},'miniature des classements acceptée jusqu’à 500 px');
   const css=fs.readFileSync(path.join(root,'assets/pilot-grid.css'),'utf8'),index=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(css,/repeat\(var\(--pilot-cols,5\),minmax\(0,1fr\)\)/);assert.match(css,/aspect-ratio:var\(--pilot-ratio,2\.4\)/);assert.match(css,/padding:var\(--pilot-pad,14px\)/);
   assert.match(index,/pilot-grid\.css\?v=2/);

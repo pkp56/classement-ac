@@ -529,7 +529,7 @@ const LAYOUT_RULES = {
   // Vignettes du site hors grille Pilotes : fiche pilote, colonne Voiture des classements, livrée de « Pilotes engagés ».
   site: {
     sheetCarW:      { min: 200, max: 900, def: 500, label: 'largeur maximale de la voiture dans la fiche pilote (px)' },
-    rankingThumbW:  { min: 60,  max: 220, def: 140, label: 'largeur de la miniature Voiture des classements (px)' },
+    rankingThumbW:  { min: 60,  max: 500, def: 140, label: 'largeur de la miniature Voiture des classements (px)' },
     entrantsThumbW: { min: 64,  max: 240, def: 128, label: 'largeur de la livrée dans Pilotes engagés (px)' }
   }
 };
