@@ -243,12 +243,12 @@ test('local : mise en page (vignettes PNG, grille Pilotes, vignettes du site) �
   const {call,login,layout}=await server(t);
   const headers={'content-type':'application/json'};
   let r=await call('/api/layout-settings');assert.equal(r.status,200);let j=await r.json();
-  assert.deepEqual(j.png,{podiumThumbW:150,podiumThumbH:80,tableThumbW:100});assert.deepEqual(j.pilots,{columns:5,ratio:2.4,padding:14});assert.deepEqual(j.site,{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128});assert.equal(j.updated_at,null);assert.equal(j.rules.png.podiumThumbW.min,80);assert.equal(j.rules.site.sheetCarW.min,200);
+  assert.deepEqual(j.png,{podiumThumbW:150,podiumThumbH:80,tableThumbW:100});assert.deepEqual(j.pilots,{columns:5,ratio:2.4,padding:14});assert.deepEqual(j.site,{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128});assert.equal(j.updated_at,null);assert.equal(j.rules.png.podiumThumbW.min,80);assert.equal(j.rules.site.sheetCarW.min,200);assert.equal(j.rules.site.rankingThumbW.max,500);
   assert.equal((await call('/api/layout-settings',{method:'PUT',headers,body:'{"png":{"tableThumbW":80}}'})).status,401);
   await assert.rejects(fs.readFile(layout),'ENOENT');
   const token=await login();const auth={...headers,authorization:'Bearer '+token};
   // Hors bornes / non numériques / groupe invalide : 400 avec message, rien d'écrit.
-  for(const body of ['{"png":{"podiumThumbW":500}}','{"pilots":{"columns":"beaucoup"}}','{"pilots":{"ratio":0.5}}','{"png":[]}','{"pilots":{"padding":-1}}','{"site":{"rankingThumbW":9999}}','{"site":{"sheetCarW":"large"}}','{"site":{"entrantsThumbW":10}}','{"site":[]}']){
+  for(const body of ['{"png":{"podiumThumbW":500}}','{"pilots":{"columns":"beaucoup"}}','{"pilots":{"ratio":0.5}}','{"png":[]}','{"pilots":{"padding":-1}}','{"site":{"rankingThumbW":9999}}','{"site":{"rankingThumbW":501}}','{"site":{"sheetCarW":"large"}}','{"site":{"entrantsThumbW":10}}','{"site":[]}']){
     r=await call('/api/layout-settings',{method:'PUT',headers:auth,body});assert.equal(r.status,400,body);assert.equal((await r.json()).code,'invalid-layout');
   }
   await assert.rejects(fs.readFile(layout),'ENOENT');
@@ -263,4 +263,7 @@ test('local : mise en page (vignettes PNG, grille Pilotes, vignettes du site) �
   j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,150);assert.equal(j.pilots.columns,3);assert.equal(j.site.entrantsThumbW,72);assert.equal(j.site.rankingThumbW,140);
   await fs.writeFile(layout,'broken');r=await call('/api/layout-settings');assert.equal(r.status,503);assert.equal((await r.json()).code,'layout-unavailable');
   assert.equal((await call('/api/layout-settings',{method:'PUT',headers:auth,body:'{}'})).status,200,'réenregistrement possible après fichier illisible');
+  // Miniature des classements : jusqu'à 500 px (borne haute demandée), 501 refusé (voir plus haut).
+  r=await call('/api/layout-settings',{method:'PUT',headers:auth,body:JSON.stringify({site:{rankingThumbW:500}})});assert.equal(r.status,200);j=await r.json();assert.equal(j.site.rankingThumbW,500);
+  j=await (await call('/api/layout-settings')).json();assert.equal(j.site.rankingThumbW,500);assert.equal(j.png.podiumThumbW,150,'les autres groupes absents reprennent leur défaut');
 });
