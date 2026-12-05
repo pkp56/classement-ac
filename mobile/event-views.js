@@ -133,5 +133,38 @@
     }).join('');
     return `${back(ev)}<div class="eyebrow">${esc(ev.name)}</div><h1 class="page-title">Fiches circuit</h1>${cards||'<section class="panel"><p>Aucune fiche circuit disponible pour cet événement.</p></section>'}`;
   }
-  return {formatTime,resultStatus,resultView,carView,circuitView,carsFor,mergeCircuitRounds,safeMedia};
+  // Replays vidéo : une vidéo MP4 par course (deux par manche), servie en flux
+  // par /api/videos. `videos` = liste publique filtrée sur l'événement ; seules
+  // les URLs locales /api/videos/*.mp4 sont acceptées dans le lecteur.
+  function formatBytes(bytes){
+    const n=Number(bytes)||0;
+    if(n<=0)return '—';
+    if(n<1024*1024)return Math.max(1,Math.round(n/1024))+' Ko';
+    if(n<1024*1024*1024)return (n/(1024*1024)).toFixed(n<10*1024*1024?1:0)+' Mo';
+    return (n/(1024*1024*1024)).toFixed(2)+' Go';
+  }
+  function replayView(ev,calculated,videos){
+    const rounds=Array.isArray(calculated?.rounds)?calculated.rounds:[];
+    const files=(Array.isArray(videos)?videos:[]).filter(v=>v&&ev&&v.slug===ev.slug&&typeof v.url==='string'&&/^\/api\/videos\/[A-Za-z0-9._-]+\.mp4$/.test(v.url));
+    const find=(round,course)=>files.find(v=>Number(v.round)===Number(round)&&Number(v.course)===Number(course))||null;
+    const sections=rounds.map(r=>{
+      const races=(r.sessions||[]).filter(s=>s.type==='RACE');
+      if(!races.length)return '';
+      const cards=races.map((_,i)=>{
+        const video=find(r.number,i+1),title=`${ev.name} · Manche ${r.number} · Course ${i+1}`;
+        const replay=`/api/replays/${encodeURIComponent(ev.slug)}-m${r.number}-course-${i+1}.acreplay`;
+        return `<section class="panel replay-card"><div class="eyebrow">Course ${i+1}</div>`
+          +(video
+            ?`<video controls preload="metadata" playsinline src="${esc(video.url)}" title="${esc(title)}"></video><p class="muted">${esc(formatBytes(video.size))} · <a href="${esc(video.url)}" download>Télécharger la vidéo</a></p>`
+            :`<div class="replay-empty"><span aria-hidden="true">🎬</span>Vidéo à venir</div>`)
+          +`<a class="more-link" href="${esc(replay)}">Replay Assetto Corsa (.acreplay) ↓</a></section>`;
+      }).join('');
+      return `<div class="replay-round"><div class="replay-round-head"><b>M${esc(r.number)}</b><span>${esc(readable(r.track)||'Circuit à confirmer')} <small class="muted">· ${esc(dateLabel(r.date))}</small></span></div>${cards}</div>`;
+    }).join('');
+    const count=files.length;
+    return `${back(ev)}<div class="eyebrow">${esc(ev.name)}</div><h1 class="page-title">Replays vidéo</h1>`
+      +`<p class="muted">${count?`${count} vidéo${count>1?'s':''} disponible${count>1?'s':''} · une par course, lecture intégrée.`:'Aucune vidéo pour le moment : les courses apparaîtront ici dès leur publication.'}</p>`
+      +(sections||'<section class="panel"><p>Aucune manche importée pour cet événement.</p></section>');
+  }
+  return {formatTime,resultStatus,resultView,carView,circuitView,replayView,formatBytes,carsFor,mergeCircuitRounds,safeMedia};
 });

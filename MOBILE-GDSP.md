@@ -10,6 +10,10 @@ statut d'archive provient toujours des données et n'est pas modifié ici.
 
 Les résultats, classements, fiches pilotes d'événement, fiches voiture et circuit
 sont présentés par des écrans adaptés au téléphone, sans page PC embarquée.
+La section **Replay** de l'événement lit les vidéos MP4 des courses (une par
+course) directement dans l'application, en flux depuis `/api/videos` ; sans vidéo,
+la course reste annoncée « à venir ». L'envoi des fichiers se fait dans
+l'administration du site (voir README), pas depuis l'application.
 L'onglet Global présente le classement inter-événements et ses fiches pilotes.
 Les calculs reprennent les règles du site PC sur des copies des données reçues ;
 les fonctions de performance dupliquées sont contrôlées par un test de parité.
