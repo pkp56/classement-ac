@@ -130,6 +130,12 @@ Détails, variables d'environnement, simulateur de test et limites :
 - **Fiches Discord PNG** (Résultat complet d'une manche, Classement, Global) : le drapeau est dessiné devant le nom au podium et dans le tableau (colonne réservée dès qu'un pilote a une nationalité), et le nom du pays complète la ligne d'équipe du podium. Le SVG est relu avec des dimensions explicites (dessin fiable sur canvas, Safari compris) ; drapeau indisponible → carte sans drapeau, jamais bloquée.
 - Images : SVG Twemoji locaux (`assets/flags/<code>.svg`, même dossier que les drapeaux des circuits), jamais de CDN ; survol = nom du pays.
 
+## Mise en page des vignettes (fiches Discord PNG, grille Pilotes)
+
+- **Administration → Outils du paddock → Mise en page** : taille des vignettes du skin dans les **fiches Discord PNG** (largeur/hauteur de la vignette du podium, largeur des miniatures du tableau complet — bord droit fixe, noms adaptés) et dans la **grille Pilotes** du site (vignettes par ligne, format largeur ÷ hauteur, marge autour de la voiture). Chaque champ a son aperçu (fiche PNG rendue en direct, grille reprise avec les vignettes de l'événement sélectionné), boutons **Enregistrer** / **Valeurs par défaut**.
+- Stockage : fichier serveur `data/layout-settings.json` (`LAYOUT_SETTINGS_FILE`), `GET /api/layout-settings` (tous les visiteurs, avec les bornes) et `PUT /api/layout-settings` (administrateur ; valeurs hors bornes ou non numériques refusées en 400, champs absents = défaut). Écriture atomique, incluse dans la **sauvegarde complète**. La grille Pilotes lit les variables CSS `--pilot-cols`, `--pilot-ratio`, `--pilot-pad` (`assets/pilot-grid.css`) posées au chargement.
+- Défauts : podium 150×80, tableau 100 px, grille 5 colonnes, format 2.4, marge 14 px — soit la mise en page actuelle.
+
 ## Référencement — première étape (accueil et événements)
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans

@@ -1,9 +1,11 @@
-/* Liste des pilotes : vignettes compactes, sans modifier les fiches. */
-#drivers.pilot-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px 18px}
+/* Liste des pilotes : vignettes compactes, sans modifier les fiches.
+   Taille réglable (Administration → Outils du paddock → Mise en page) via les variables
+   --pilot-cols, --pilot-ratio et --pilot-pad posées sur <html> ; défauts ci-dessous. */
+#drivers.pilot-grid{display:grid;grid-template-columns:repeat(var(--pilot-cols,5),minmax(0,1fr));gap:13px 18px}
 #drivers .pilot-tile{position:relative;display:flex;flex-direction:column;min-width:0;padding:0;background:#fffdf8;border:1px solid #d6d8d5;border-top:3px solid #193e49;border-radius:9px;overflow:hidden;box-shadow:0 3px 9px #213b3308;cursor:default;transition:box-shadow .2s,border-color .2s}
 #drivers .pilot-tile:hover{transform:none;border-color:#b48a43;box-shadow:0 8px 24px #14343e22}
-#drivers .pilot-visual{position:relative;aspect-ratio:2.4;background:radial-gradient(ellipse at center,#f7f6f0,#e4e9e8);border-bottom:2px solid #b48a43;overflow:hidden}
-#drivers .pilot-visual img{display:block;width:100%;height:100%;object-fit:contain;padding:14px 5px 15px}
+#drivers .pilot-visual{position:relative;aspect-ratio:var(--pilot-ratio,2.4);background:radial-gradient(ellipse at center,#f7f6f0,#e4e9e8);border-bottom:2px solid #b48a43;overflow:hidden}
+#drivers .pilot-visual img{display:block;width:100%;height:100%;object-fit:contain;padding:var(--pilot-pad,14px) calc(var(--pilot-pad,14px) * .4)}
 #drivers .pilot-number{position:absolute;top:5px;left:6px;display:grid;place-items:center;width:23px;height:23px;border-radius:5px;background:#163944;color:#f5dfaa;border:1px solid #bc9654;font:bold 13px Georgia,serif}
 #drivers .pilot-series{position:absolute;bottom:4px;left:7px;font:bold 6px Arial,sans-serif;letter-spacing:1px;color:#244853}
 #drivers .pilot-initials{display:grid;place-items:center;height:100%;font:30px Georgia,serif;color:#244853}
