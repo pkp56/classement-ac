@@ -3367,17 +3367,17 @@ async function renderDiscordCardPng(card){
       const nameX=126+(flagColumn?32:0);
       if(row.flagSrc)drawFlag(flagImages.get(row.flagSrc)||null,126,y+20,26);
       ctx.font='bold 21px Arial, sans-serif';ctx.fillStyle='#102a32';
-      ctx.fillText(trunc(row.name,card.skinColumn?18:23),nameX,y+38);
+      ctx.fillText(trunc(row.name,card.skinColumn?15:23),nameX,y+38);
       ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
-      ctx.fillText(trunc([row.country,row.sub].filter(Boolean).join(' · '),card.skinColumn?26:32),nameX,y+62);
+      ctx.fillText(trunc([row.country,row.sub].filter(Boolean).join(' · '),card.skinColumn?22:32),nameX,y+62);
       ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
       // Fiches classement : plus de « Leader / écart au leader » au
       // podium non plus, seulement les points et la miniature du skin.
       const podStat=card.skinColumn?(row.right||'—'):[row.meta,row.right].filter(Boolean).join('  ·  ');
       ctx.fillText(trunc(podStat,36),nameX,y+84);
-      // Miniature large et courte, en « contain » : la voiture entière
+      // Grande vignette du podium (150×80), en « contain » : la voiture entière
       // reste visible (le « cover » tronquait nez et queue du skin).
-      if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,370,y+28,124,42,row.name,'contain');
+      if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,344,y+9,150,80,row.name,'contain');
     }else{
       ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
       ctx.fillText('—',126,y+52);
@@ -3424,8 +3424,8 @@ async function renderDiscordCardPng(card){
     if(card.skinColumn){
       // La colonne « Leader / écart au leader » est remplacée par la
       // miniature du skin du pilote (encadré à initiales si absente).
-      const thumbW=132,thumbH=Math.max(18,rowH-8);
-      drawSkinThumb(skinImages.get(row.skinSrc)||null,rightX+430,ry+Math.round((rowH-thumbH)/2),thumbW,thumbH,row.name);
+      const thumbW=100,thumbH=Math.max(16,rowH-12),thumbX=rightX+562-thumbW;
+      drawSkinThumb(skinImages.get(row.skinSrc)||null,thumbX,ry+Math.round((rowH-thumbH)/2),thumbW,thumbH,row.name);
     }else{
       ctx.font=fontMeta;ctx.fillStyle='#4a5450';
       ctx.fillText(trunc(row.meta||'',20),rightX+445,textY);

@@ -2982,14 +2982,19 @@ test('Fiches Discord PNG (Manche complète, Classement et Global) : vrai logo /a
   await vm.runInContext('downloadRankingDiscordCard()',sandbox);
   assert.ok(loadedSrcs.includes('data:image/png;base64,SKINAAAA'),'La miniature du skin est chargée pour le PNG');
   assert.equal(drawnSkin,true,'La miniature du skin est dessinée dans le PNG classement');
-  // Podium : la vignette doit montrer la voiture entière (« contain » :
-  // image contenue dans l'encadré 124×42), jamais un recadrage
-  // « cover » qui tronquerait nez et queue du skin. Tableau : bandeau
-  // « cover » (132×32, image débordante recadrée).
-  const containDraws=skinDraws.filter(s=>s.dw<=124&&s.dh<=42);
-  const coverDraws=skinDraws.filter(s=>s.dw>=132&&s.dh>=32);
-  assert.equal(containDraws.length,3,'Podium : 3 miniatures entières (contain)');
+  // Podium : grande vignette « contain » (encadré 150×80, image contenue,
+  // voiture entière), jamais un recadrage « cover » qui tronquerait nez et queue.
+  // Tableau : petits bandeaux « cover » (100×22 pour 14 lignes, image débordante recadrée).
+  // Image de test carrée 36×36 : « contain » dans 150×80 → 74×74 centré (x=344+38) ;
+  // « cover » dans 100×28 (lignes de 40 px) → 100×100 recadré (x=1002). Ancien podium : 36×36 seulement.
+  const containDraws=skinDraws.filter(s=>s.dx===382);
+  const coverDraws=skinDraws.filter(s=>s.dx===1002);
+  assert.equal(containDraws.length,3,'Podium : 3 grandes vignettes (contain)');
+  assert.ok(containDraws.every(s=>s.dw===74&&s.dh===74),'Podium : image contenue dans 150×80 (74×74 pour un carré, 2× l’ancienne vignette)');
+  assert.deepEqual(containDraws.map(s=>s.dy),[204,316,428],'Podium : vignettes centrées verticalement dans chaque carte');
   assert.equal(coverDraws.length,14,'Tableau : 14 bandeaux cover');
+  assert.ok(coverDraws.every(s=>s.dw===100&&s.dh===100),'Tableau : image 100×100 recadrée en bandeau 100×22');
+  assert.deepEqual(coverDraws.map(s=>s.dy).slice(0,2),[170,210],'Tableau : bandeaux centrés dans chaque ligne (40 px, encadré 100×28)');
   assert.equal(downloadedName,'open-monza-classement-pilotes.png');
 
   // 3) Global
