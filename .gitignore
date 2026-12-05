@@ -204,6 +204,8 @@ data/global-exclusions.json
 data/global-exclusions.json.*
 data/global-drivers.json
 data/global-drivers.json.*
+data/layout-settings.json
+data/layout-settings.json.*
 # Réglages locaux et fichiers replay générés/chargés via la page /replays
 data/replays-settings.json
 data/replays/

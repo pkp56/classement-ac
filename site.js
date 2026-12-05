@@ -3263,8 +3263,12 @@ async function loadDiscordFlagImages(rows){
   await Promise.all(srcs.map(async src=>{map.set(src,await loadDiscordFlagImage(src));}));
   return map;
 }
-async function renderDiscordCardPng(card){
-  if(!card||!Array.isArray(card.rows)||!card.rows.length){alert('Aucun résultat disponible pour générer la carte.');return;}
+async function renderDiscordCardPng(card,options){
+  const preview=!!(options&&options.preview);
+  if(!card||!Array.isArray(card.rows)||!card.rows.length){if(!preview)alert('Aucun résultat disponible pour générer la carte.');return preview?'':undefined;}
+  // Tailles des vignettes : réglage « Mise en page » (ou valeurs du formulaire pour l'aperçu).
+  const pngLay=Object.assign({},layoutSettings.png,(options&&options.png)||{});
+  const podiumW=Math.max(80,Math.min(200,Number(pngLay.podiumThumbW)||150)),podiumH=Math.max(40,Math.min(90,Number(pngLay.podiumThumbH)||80)),tableW=Math.max(60,Math.min(160,Number(pngLay.tableThumbW)||100));
   const logoImg=await loadGdspLogoImage();
   const skinImages=card.skinColumn?await loadDiscordSkinImages(card.rows):new Map();
   // Drapeaux de nationalité : colonne réservée dès qu'un pilote en a un (alignement des noms).
@@ -3364,20 +3368,23 @@ async function renderDiscordCardPng(card){
     ctx.font='bold 28px Impact, Arial Narrow, sans-serif';ctx.fillStyle=podColors[i];
     ctx.fillText(podLabels[i],62,y+44);
     if(row){
-      const nameX=126+(flagColumn?32:0);
+      const nameX=126+(flagColumn?32:0),podiumX=494-podiumW;
       if(row.flagSrc)drawFlag(flagImages.get(row.flagSrc)||null,126,y+20,26);
+      // Place laissée au texte : bord droit fixe (494), largeur de vignette réglable.
+      const podTextW=card.skinColumn?podiumX-nameX:364;
+      const nameChars=Math.max(10,Math.min(23,Math.floor(podTextW/11.7))),subChars=Math.max(12,Math.min(32,Math.floor(podTextW/6.6)));
       ctx.font='bold 21px Arial, sans-serif';ctx.fillStyle='#102a32';
-      ctx.fillText(trunc(row.name,card.skinColumn?15:23),nameX,y+38);
+      ctx.fillText(trunc(row.name,nameChars),nameX,y+38);
       ctx.font='13px Arial, sans-serif';ctx.fillStyle='#5c6863';
-      ctx.fillText(trunc([row.country,row.sub].filter(Boolean).join(' · '),card.skinColumn?22:32),nameX,y+62);
+      ctx.fillText(trunc([row.country,row.sub].filter(Boolean).join(' · '),subChars),nameX,y+62);
       ctx.font='bold 14px Arial, sans-serif';ctx.fillStyle='#9c3021';
       // Fiches classement : plus de « Leader / écart au leader » au
       // podium non plus, seulement les points et la miniature du skin.
       const podStat=card.skinColumn?(row.right||'—'):[row.meta,row.right].filter(Boolean).join('  ·  ');
       ctx.fillText(trunc(podStat,36),nameX,y+84);
-      // Grande vignette du podium (150×80), en « contain » : la voiture entière
-      // reste visible (le « cover » tronquait nez et queue du skin).
-      if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,344,y+9,150,80,row.name,'contain');
+      // Grande vignette du podium (réglable, 150×80 par défaut), en « contain » : la voiture
+      // entière reste visible (le « cover » tronquait nez et queue du skin).
+      if(card.skinColumn)drawSkinThumb(skinImages.get(row.skinSrc)||null,podiumX,y+Math.round((98-podiumH)/2),podiumW,podiumH,row.name,'contain');
     }else{
       ctx.font='italic 16px Arial, sans-serif';ctx.fillStyle='#8a8f8a';
       ctx.fillText('—',126,y+52);
@@ -3424,7 +3431,7 @@ async function renderDiscordCardPng(card){
     if(card.skinColumn){
       // La colonne « Leader / écart au leader » est remplacée par la
       // miniature du skin du pilote (encadré à initiales si absente).
-      const thumbW=100,thumbH=Math.max(16,rowH-12),thumbX=rightX+562-thumbW;
+      const thumbW=tableW,thumbH=Math.max(16,rowH-12),thumbX=rightX+562-thumbW;
       drawSkinThumb(skinImages.get(row.skinSrc)||null,thumbX,ry+Math.round((rowH-thumbH)/2),thumbW,thumbH,row.name);
     }else{
       ctx.font=fontMeta;ctx.fillStyle='#4a5450';
@@ -3436,6 +3443,7 @@ async function renderDiscordCardPng(card){
     ctx.textAlign='left';
   });
 
+  if(preview)return canvas.toDataURL?canvas.toDataURL('image/png'):'';
   const trigger=href=>{const a=document.createElement('a');a.href=href;a.download=card.filename||'gdsp-card.png';a.click();};
   if(canvas.toBlob){
     canvas.toBlob(blob=>{
@@ -5109,6 +5117,108 @@ function renderDriverDirectory(){
   const rows=drivers.map(d=>`<tr data-search="${esc((d.name+' '+(d.team||'')+' '+d.id).toLocaleLowerCase('fr'))}"><td>${driverFlag(d.id)}<b>${esc(d.name)}</b></td><td>${d.team?esc(d.team):'<span class="muted">—</span>'}</td><td>${d.events.map(s=>esc(eventNameOf(s))).join(' · ')}</td><td>${driverNationalityField(d)}</td></tr>`).join('');
   return `${globalDriversStatus()}<h2>Annuaire des pilotes</h2><p class="note">Tous les pilotes de tous les événements, dans une liste <b>indépendante des événements</b>. Les résultats Assetto Corsa / AssettoHosting ne contiennent aucune nationalité : renseigne le code pays (deux lettres, ex. FR, BE, IT, CH, CA, GB, US) puis <b>🌍 Nationalité</b> ; le drapeau s'affiche partout (classements, résultats, vignettes, fiches, site et mobile). Un champ vidé retire le drapeau. La liste est <b>sauvegardée sur le serveur</b> et partagée entre les administrateurs.</p>${loading?'<p class="note">Chargement des événements… la liste se complète automatiquement.</p>':''}<p class="note">${drivers.length} pilote(s) · ${withFlag} nationalité(s) renseignée(s)</p>${driverNationalityDatalist()}<p class="controls"><input type="search" aria-label="Filtrer l’annuaire" placeholder="Filtrer par nom, équipe ou identifiant" oninput="filterDriverDirectory(this.value)"></p>${drivers.length?`<div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Équipe</th><th>Événements</th><th>Nationalité</th></tr></thead><tbody id="adm-driverdir-rows">${rows}</tbody></table></div>`:'<p class="note">Aucun pilote : importe d’abord des résultats ou des inscrits AssettoHosting.</p>'}`;
 }
+// ---------- Mise en page : vignettes des fiches PNG et de la grille Pilotes ----------
+// Réglages numériques bornés, servis par /api/layout-settings (lecteurs : tous les visiteurs,
+// écriture : administrateurs). Variables CSS --pilot-* lues par assets/pilot-grid.css.
+const LAYOUT_RULES={png:{podiumThumbW:{min:80,max:200,def:150,label:'largeur de la vignette du podium'},podiumThumbH:{min:40,max:90,def:80,label:'hauteur de la vignette du podium'},tableThumbW:{min:60,max:160,def:100,label:'largeur des miniatures du tableau'}},pilots:{columns:{min:2,max:8,def:5,label:'nombre de vignettes par ligne'},ratio:{min:1.4,max:3.4,def:2.4,step:0.1,label:'format de la vignette (largeur ÷ hauteur)'},padding:{min:0,max:40,def:14,label:'marge autour de la voiture'}}};
+function layoutDefaults(){const out={png:{},pilots:{}};for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const [k,r] of Object.entries(rules))out[g][k]=r.def;return out;}
+let layoutSettings=layoutDefaults(),layoutSettingsWarning='';
+// Valeurs absentes = défaut ; hors bornes ou non numériques = défaut (le serveur refuse à l'écriture).
+function sanitizeLayoutSettings(input){
+  const out=layoutDefaults();
+  for(const [g,rules] of Object.entries(LAYOUT_RULES)){
+    const given=input&&typeof input==='object'?input[g]:null;
+    if(!given||typeof given!=='object'||Array.isArray(given))continue;
+    for(const [k,r] of Object.entries(rules)){
+      if(given[k]===undefined||given[k]===null||given[k]==='')continue;
+      const n=Number(given[k]);
+      if(!Number.isFinite(n)||n<r.min||n>r.max)continue;
+      out[g][k]=r.step?Math.round(n*10)/10:Math.round(n);
+    }
+  }
+  return out;
+}
+function applyPilotLayoutVars(target,settings){
+  const g=(settings||layoutSettings).pilots;
+  if(target&&typeof target.style.setProperty==='function'){target.style.setProperty('--pilot-cols',String(g.columns));target.style.setProperty('--pilot-ratio',String(g.ratio));target.style.setProperty('--pilot-pad',String(g.padding)+'px');}
+}
+function applyLayoutSettings(settings){
+  layoutSettings=sanitizeLayoutSettings(settings);
+  try{applyPilotLayoutVars(document.documentElement);}catch(_){}
+}
+async function loadLayoutSettings(){
+  try{
+    const r=await authFetch('/api/layout-settings',{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const j=await r.json();
+    if(!j||typeof j!=='object')throw Error('Format invalide');
+    applyLayoutSettings(j);layoutSettingsWarning='';return;
+  }catch(e){layoutSettingsWarning='Réglages de mise en page serveur indisponibles : valeurs par défaut utilisées.';applyLayoutSettings(layoutDefaults());}
+}
+async function saveLayoutSettings(settings){
+  if(!adminAuth)return false;
+  try{
+    const r=await apiPut('/api/layout-settings',settings);
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.error||('HTTP '+r.status));}
+    const j=await r.json().catch(()=>({}));
+    applyLayoutSettings(j);layoutSettingsWarning='';return true;
+  }catch(e){layoutSettingsWarning='Mise en page non enregistrée : '+(e&&e.message?e.message:e);return false;}
+}
+function layoutSettingsStatus(){
+  return layoutSettingsWarning?`<div class="panel" role="alert"><p>${esc(layoutSettingsWarning)}</p><button class="btn secondary" onclick="loadLayoutSettings().then(()=>render())">Relire le serveur</button></div>`:'';
+}
+// Aperçu de la grille Pilotes : vraies vignettes si un événement est sélectionné, sinon tuiles d'exemple.
+function pilotGridPreviewHtml(){
+  let tiles='';
+  try{if(eventContext)tiles=driverGrid(eventDrivers());}catch(_){tiles='';}
+  if(tiles)return tiles;
+  const demo=[['Alan','Écurie GDSP #1','alan'],['Alexou','Indépendant','alexou'],['Arthur','Écurie GDSP #2','arthur'],['Assassins','Syndicate','assassins'],['Cheucheu','BièreFrite','cheucheu'],['Jim Zplouch','Jaune piscé','alan']];
+  return `<div class="pilot-grid" id="drivers">${demo.map(([name,team,img],i)=>`<article class="driver pilot-tile"><div class="pilot-visual"><img loading="lazy" src="/assets/${img}.jpg?v=6" alt="Voiture de ${esc(name)}"><span class="pilot-number">${i+1}</span></div><div class="pilot-body"><h3>${esc(name)}</h3><div class="pilot-team">${esc(team)}</div><div class="pilot-stats"><div><span>Championnat</span><strong>P${i+1}</strong></div><div><span>Points</span><strong>${Math.max(0,30-i*4)}</strong></div></div></div></article>`).join('')}</div>`;
+}
+function layoutNumberField(id,label,value,rule,handler){
+  return `<label class="adm-layout-field"><span>${esc(label)} <small>${rule.min}–${rule.max}</small></span><input type="number" id="${id}" min="${rule.min}" max="${rule.max}" step="${rule.step||1}" value="${esc(value)}" ${handler}></label>`;
+}
+function renderLayoutAdmin(){
+  const p=layoutSettings.png,g=layoutSettings.pilots;
+  return `${layoutSettingsStatus()}<h2>Mise en page</h2><p class="note">Taille des vignettes dans les <b>fiches Discord PNG</b> (podium et tableau) et dans la <b>grille Pilotes</b> du site. Les réglages sont <b>enregistrés sur le serveur</b> et appliqués à tous les visiteurs ; les aperçus suivent les champs avant enregistrement.</p><div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><p class="note">Vignette du podium (P1–P3) et miniatures du tableau complet ; le bord droit reste fixe, les noms s'adaptent.</p><div class="adm-layout-fields">${layoutNumberField('lay-podium-w','Podium · largeur (px)',p.podiumThumbW,LAYOUT_RULES.png.podiumThumbW,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-podium-h','Podium · hauteur (px)',p.podiumThumbH,LAYOUT_RULES.png.podiumThumbH,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-table-w','Tableau · largeur (px)',p.tableThumbW,LAYOUT_RULES.png.tableThumbW,'onchange="previewDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="lay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="lay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><p class="note">Vignettes par ligne, format (largeur ÷ hauteur) et marge autour de la voiture.</p><div class="adm-layout-fields">${layoutNumberField('lay-pilots-cols','Vignettes par ligne',g.columns,LAYOUT_RULES.pilots.columns,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-ratio','Format (largeur ÷ hauteur)',g.ratio,LAYOUT_RULES.pilots.ratio,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-pad','Marge autour de la voiture (px)',g.padding,LAYOUT_RULES.pilots.padding,'oninput="applyPilotPreview()"')}</div><div class="adm-layout-preview" id="lay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div><p class="controls"><button type="button" class="btn" onclick="saveLayoutSettingsAdmin()">Enregistrer la mise en page</button> <button type="button" class="btn secondary" onclick="resetLayoutSettingsAdmin()">Valeurs par défaut</button> <span class="note" id="lay-status" role="status"></span></p>`;
+}
+function readLayoutForm(){
+  const v=id=>{const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(id):null;return el&&el.value!==undefined&&el.value!==''?Number(el.value):NaN;};
+  return {png:{podiumThumbW:v('lay-podium-w'),podiumThumbH:v('lay-podium-h'),tableThumbW:v('lay-table-w')},pilots:{columns:v('lay-pilots-cols'),ratio:v('lay-pilots-ratio'),padding:v('lay-pilots-pad')}};
+}
+// Champs vides ou hors bornes : valeur actuelle conservée (le serveur refuserait).
+function layoutFormSettings(){
+  const form=readLayoutForm(),out=JSON.parse(JSON.stringify(layoutSettings));
+  for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const [k,r] of Object.entries(rules)){const n=form[g][k];if(Number.isFinite(n)&&n>=r.min&&n<=r.max)out[g][k]=r.step?Math.round(n*10)/10:Math.round(n);}
+  return out;
+}
+function applyPilotPreview(){
+  const el=typeof document!=='undefined'&&document.getElementById?document.getElementById('lay-pilots-preview'):null;
+  applyPilotLayoutVars(el,layoutFormSettings());
+}
+async function previewDiscordCardPng(){
+  const status=document.getElementById('lay-png-status'),img=document.getElementById('lay-png-preview');
+  const settings=layoutFormSettings();
+  const card=(typeof buildRankingDiscordCardData==='function'&&buildRankingDiscordCardData())||(typeof buildSessionPodiumCardData==='function'&&buildSessionPodiumCardData());
+  if(!card){if(status)status.textContent='Aucune fiche à prévisualiser : sélectionne un événement avec des résultats.';return;}
+  if(status)status.textContent='Aperçu…';
+  const url=await renderDiscordCardPng(card,{preview:true,png:settings.png});
+  if(url&&img){img.src=url;img.hidden=false;}
+  if(status)status.textContent=url?'Aperçu à jour (non enregistré).':'Aperçu indisponible sur ce navigateur.';
+}
+async function saveLayoutSettingsAdmin(){
+  const status=document.getElementById('lay-status'),settings=layoutFormSettings();
+  if(status)status.textContent='Enregistrement…';
+  const ok=await saveLayoutSettings(settings);
+  render();
+  const el=document.getElementById('lay-status');
+  if(el)el.textContent=ok?'Mise en page enregistrée et appliquée à tous les visiteurs.':'Non enregistré : '+(layoutSettingsWarning||'réessaie.');
+}
+function resetLayoutSettingsAdmin(){
+  for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const [k,r] of Object.entries(rules)){const el=document.getElementById({png:{podiumThumbW:'lay-podium-w',podiumThumbH:'lay-podium-h',tableThumbW:'lay-table-w'},pilots:{columns:'lay-pilots-cols',ratio:'lay-pilots-ratio',padding:'lay-pilots-pad'}}[g][k]);if(el)el.value=String(r.def);}
+  applyPilotPreview();
+  const status=document.getElementById('lay-status');if(status)status.textContent='Valeurs par défaut rétablies dans les champs (à enregistrer).';
+}
 function exclusionsStatus(){
   return globalExclusionsWarning?`<div class="panel" role="alert"><p>${esc(globalExclusionsWarning)}</p><button class="btn secondary" onclick="loadGlobalHidden().then(()=>render())">Relire le serveur</button>${adminAuth?'<button class="btn secondary" onclick="saveGlobalHidden().then(()=>render())">Réessayer la sauvegarde locale vers le serveur</button>':''}</div>`:'';
 }
@@ -6711,7 +6821,7 @@ function renderChampPointsPanel(){
 
 const adminEventTools=[['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes','Engagés et miniatures voiture'],['teams','Équipes','Affectations des pilotes'],['adjust','Commission','Décisions et pénalités'],['data','Sauvegardes','Données de cet événement']];
-const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
+const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page','Vignettes PNG & Pilotes'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
   if(!slug)return;
   if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
@@ -6889,7 +6999,7 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(r.track)}</b><div class="muted">${date(r.date)} · ${info}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées en PostgreSQL (Render/Neon).</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="downloadFullPortalBackup()">💾 Sauvegarde complète du portail (1 clic)</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
 
@@ -7742,6 +7852,7 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
   let penMapRaw=JSON.parse(localStorage.getItem('gdsp_penalties')||'{}');
   await loadGlobalHidden();
   await loadGlobalDrivers();
+  await loadLayoutSettings();
   for(const k in penMapRaw){if('pts' in penMapRaw[k]&&!('timeAdd' in penMapRaw[k])&&!('warning' in penMapRaw[k]))delete penMapRaw[k]}
   penMap=penMapRaw;
   manualDrivers=JSON.parse(localStorage.getItem('gdsp_drivers')||'null');

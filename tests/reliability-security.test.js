@@ -10,10 +10,10 @@ const ROOT=path.resolve(__dirname,'..');
 async function server(t,env={}){
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'gdsp-safety-'));
   t.after(()=>fs.rm(temp,{recursive:true,force:true}));
-  const exclusions=path.join(temp,'exclusions.json'),drivers=path.join(temp,'drivers.json');
+  const exclusions=path.join(temp,'exclusions.json'),drivers=path.join(temp,'drivers.json'),layout=path.join(temp,'layout.json');
   const reservation=http.createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
   const port=reservation.address().port;await new Promise(r=>reservation.close(r));
-  const child=spawn(process.execPath,['app.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),EVENTS_SOURCE:'local',DATABASE_URL:'',EVENTS_DATABASE_URL:'',ADMIN_USERNAME:'staff',ADMIN_PASSWORD:'test-password-only',JWT_SECRET:'test-secret-local-with-enough-characters',GLOBAL_EXCLUSIONS_FILE:exclusions,GLOBAL_DRIVERS_FILE:drivers,LIVE_TIMING_ENABLED:'0',LIVE_MIRROR_FILE:'off',TELEMETRY_ENABLED:'0',TELEMETRY_DATABASE_URL:'',TELEMETRY_STORE_FILE:path.join(temp,'telemetry.json'),...env}});
+  const child=spawn(process.execPath,['app.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),EVENTS_SOURCE:'local',DATABASE_URL:'',EVENTS_DATABASE_URL:'',ADMIN_USERNAME:'staff',ADMIN_PASSWORD:'test-password-only',JWT_SECRET:'test-secret-local-with-enough-characters',GLOBAL_EXCLUSIONS_FILE:exclusions,GLOBAL_DRIVERS_FILE:drivers,LAYOUT_SETTINGS_FILE:layout,LIVE_TIMING_ENABLED:'0',LIVE_MIRROR_FILE:'off',TELEMETRY_ENABLED:'0',TELEMETRY_DATABASE_URL:'',TELEMETRY_STORE_FILE:path.join(temp,'telemetry.json'),...env}});
   t.after(()=>{child.kill()});
   await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('startup timeout')),10000);
@@ -26,7 +26,7 @@ async function server(t,env={}){
     const r=await call('/api/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'staff',password:'test-password-only'})});
     assert.equal(r.status,200);return (await r.json()).token;
   };
-  return {call,login,exclusions,drivers,url};
+  return {call,login,exclusions,drivers,layout,url};
 }
 test('local : exclusions lisibles, écriture authentifiée atomique et erreur de fichier visible',async t=>{
   const {call,login,exclusions}=await server(t);
@@ -158,7 +158,7 @@ test('headers compatibles inline, PDF stable, fichiers internes interdits et err
   const csp=r.headers.get('content-security-policy');assert.match(csp,/object-src 'none'/);assert.doesNotMatch(csp,/script-src/);
   assert.equal(r.headers.get('strict-transport-security'),null);
   const https=await call('/healthz',{headers:{'x-forwarded-proto':'https'}});assert.equal(https.headers.get('strict-transport-security'),'max-age=86400');
-  for(const p of ['/tools/events/api.js','/%74ools/events/api.js','/assets/..%2ftools/events/api.js','/data/%67lobal-exclusions.json','/tools/lib/local-mods.js','/app.js','/.git/config','/data/global-exclusions.json','/data/global-drivers.json','/data/%67lobal-drivers.json','/data/telemetry-store.json','/data/live-history.json'])assert.equal((await call(p)).status,404,p);
+  for(const p of ['/tools/events/api.js','/%74ools/events/api.js','/assets/..%2ftools/events/api.js','/data/%67lobal-exclusions.json','/tools/lib/local-mods.js','/app.js','/.git/config','/data/global-exclusions.json','/data/global-drivers.json','/data/%67lobal-drivers.json','/data/layout-settings.json','/data/telemetry-store.json','/data/live-history.json'])assert.equal((await call(p)).status,404,p);
   const pdf=await call('/docs/reglement-piste-gdsp-v2024-12.pdf');assert.equal(pdf.status,200);assert.match(pdf.headers.get('content-type'),/application\/pdf/);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
   const bad=await call('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:'{invalid'});assert.equal(bad.status,400);assert.equal((await bad.json()).code,'request-error');
@@ -237,4 +237,30 @@ test('local : annuaire pilotes lisible par tous, écriture administrateur valid�
   await fs.writeFile(drivers,'broken json');
   r=await call('/api/global-drivers');assert.equal(r.status,503);assert.equal((await r.json()).code,'drivers-unavailable');
   assert.equal(await fs.readFile(drivers,'utf8'),'broken json');
+});
+
+test('local : mise en page (vignettes PNG et grille Pilotes) — lecture de tous, écriture administrateur bornée, fichier illisible signalé',async t=>{
+  const {call,login,layout}=await server(t);
+  const headers={'content-type':'application/json'};
+  let r=await call('/api/layout-settings');assert.equal(r.status,200);let j=await r.json();
+  assert.deepEqual(j.png,{podiumThumbW:150,podiumThumbH:80,tableThumbW:100});assert.deepEqual(j.pilots,{columns:5,ratio:2.4,padding:14});assert.equal(j.updated_at,null);assert.equal(j.rules.png.podiumThumbW.min,80);
+  assert.equal((await call('/api/layout-settings',{method:'PUT',headers,body:'{"png":{"tableThumbW":80}}'})).status,401);
+  await assert.rejects(fs.readFile(layout),'ENOENT');
+  const token=await login();const auth={...headers,authorization:'Bearer '+token};
+  // Hors bornes / non numériques / groupe invalide : 400 avec message, rien d'écrit.
+  for(const body of ['{"png":{"podiumThumbW":500}}','{"pilots":{"columns":"beaucoup"}}','{"pilots":{"ratio":0.5}}','{"png":[]}','{"pilots":{"padding":-1}}']){
+    r=await call('/api/layout-settings',{method:'PUT',headers:auth,body});assert.equal(r.status,400,body);assert.equal((await r.json()).code,'invalid-layout');
+  }
+  await assert.rejects(fs.readFile(layout),'ENOENT');
+  // Valeurs valides (partielles : les autres gardent leur défaut), arrondis, fichier + horodatage.
+  r=await call('/api/layout-settings',{method:'PUT',headers:auth,body:JSON.stringify({png:{podiumThumbW:'199.6',podiumThumbH:60},pilots:{columns:4,ratio:1.85,padding:0}})});
+  assert.equal(r.status,200);j=await r.json();assert.equal(j.ok,true);
+  assert.deepEqual(j.png,{podiumThumbW:200,podiumThumbH:60,tableThumbW:100});assert.deepEqual(j.pilots,{columns:4,ratio:1.9,padding:0});assert.ok(Date.parse(j.updated_at));
+  const onDisk=JSON.parse(await fs.readFile(layout,'utf8'));assert.equal(onDisk.pilots.columns,4);assert.equal(onDisk.updated_by,'staff');
+  j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,200);assert.equal(j.pilots.ratio,1.9);assert.equal(j.rules.pilots.ratio.step,0.1);
+  // Valeur hors bornes dans le fichier : défaut à la lecture (jamais de mise en page cassée), pas d'erreur 503.
+  await fs.writeFile(layout,JSON.stringify({png:{podiumThumbW:9999},pilots:{columns:3}}));
+  j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,150);assert.equal(j.pilots.columns,3);
+  await fs.writeFile(layout,'broken');r=await call('/api/layout-settings');assert.equal(r.status,503);assert.equal((await r.json()).code,'layout-unavailable');
+  assert.equal((await call('/api/layout-settings',{method:'PUT',headers:auth,body:'{}'})).status,200,'réenregistrement possible après fichier illisible');
 });

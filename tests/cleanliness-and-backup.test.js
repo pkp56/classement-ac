@@ -86,6 +86,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
   fs.writeFileSync(excFile, JSON.stringify({ ids: { steam_hidden_1: true } }), 'utf8');
   const drvFile = path.join(dir, 'drivers.json');
   fs.writeFileSync(drvFile, JSON.stringify({ drivers: { alice: { name: 'Alice', nationality: 'FR' } } }), 'utf8');
+  const layFile = path.join(dir, 'layout.json');
+  fs.writeFileSync(layFile, JSON.stringify({ png: { tableThumbW: 90 }, pilots: { columns: 4 } }), 'utf8');
   const advFile = path.join(dir, 'cleanliness-advisory.json');
 
   // Petit serveur mock backend pour tester la sauvegarde complète en 1 clic sans PostgreSQL réel
@@ -127,7 +129,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
       CLEANLINESS_TOKEN: 'clean-secret-123',
       CLEANLINESS_ADVISORY_FILE: advFile,
       GLOBAL_EXCLUSIONS_FILE: excFile,
-      GLOBAL_DRIVERS_FILE: drvFile
+      GLOBAL_DRIVERS_FILE: drvFile,
+      LAYOUT_SETTINGS_FILE: layFile
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -219,7 +222,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
       JWT_SECRET: jwtSecret,
       CLEANLINESS_ADVISORY_FILE: advFile,
       GLOBAL_EXCLUSIONS_FILE: excFile,
-      GLOBAL_DRIVERS_FILE: drvFile
+      GLOBAL_DRIVERS_FILE: drvFile,
+      LAYOUT_SETTINGS_FILE: layFile
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -243,4 +247,5 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
   assert.equal(backupJson.events[0].slug, 'open-test');
   assert.deepEqual(backupJson.globalExclusions, { ids: { steam_hidden_1: true } });
   assert.equal(backupJson.globalDrivers.alice.nationality, 'FR');assert.equal(backupJson.globalDrivers.alice.name, 'Alice');
+  assert.deepEqual(backupJson.layoutSettings, { png: { podiumThumbW: 150, podiumThumbH: 80, tableThumbW: 90 }, pilots: { columns: 4, ratio: 2.4, padding: 14 } });
 });

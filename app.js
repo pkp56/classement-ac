@@ -34,7 +34,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -510,6 +510,68 @@ function writeGlobalDrivers(drivers){
 app.get('/api/global-drivers',(_req,res)=>{
   try{ const j = readGlobalDrivers(); res.json({ drivers: j.drivers, updated_at: j.updated_at, source: 'local' }); }
   catch(e){ if(e.code==='ENOENT')return res.json({ drivers: {}, updated_at: null, source: 'local' }); res.set('Retry-After','30');res.status(503).json({ error: 'Annuaire des pilotes temporairement illisible. Aucune modification effectuée.', code: 'drivers-unavailable' }); }
+});
+// ---------- MISE EN PAGE (vignettes fiches PNG + grille Pilotes), réglages partagés ----------
+// Petits réglages numériques validés (bornes ci-dessous), lus par tous les visiteurs et
+// modifiés par les administrateurs depuis « Administration → Outils du paddock → Mise en page ».
+const LAYOUT_SETTINGS_PATH = process.env.LAYOUT_SETTINGS_FILE ? path.resolve(process.env.LAYOUT_SETTINGS_FILE) : path.join(ROOT, 'data', 'layout-settings.json');
+const LAYOUT_RULES = {
+  png: {
+    podiumThumbW: { min: 80, max: 200, def: 150, label: 'largeur de la vignette du podium' },
+    podiumThumbH: { min: 40, max: 90,  def: 80,  label: 'hauteur de la vignette du podium' },
+    tableThumbW:  { min: 60, max: 160, def: 100, label: 'largeur des miniatures du tableau' }
+  },
+  pilots: {
+    columns: { min: 2, max: 8, def: 5,   label: 'nombre de vignettes par ligne' },
+    ratio:   { min: 1.4, max: 3.4, def: 2.4, step: 0.1, label: 'format de la vignette (largeur ÷ hauteur)' },
+    padding: { min: 0, max: 40, def: 14,  label: 'marge autour de la voiture (px)' }
+  }
+};
+function layoutDefaults(){
+  const out = { png: {}, pilots: {} };
+  for (const [group, rules] of Object.entries(LAYOUT_RULES)) for (const [key, rule] of Object.entries(rules)) out[group][key] = rule.def;
+  return out;
+}
+// Valeurs absentes = défaut ; hors bornes ou non numériques = refusées (400 à l'écriture, défaut à la lecture).
+function cleanLayoutSettings(input, strict){
+  const out = layoutDefaults(), errors = [];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) { if (strict) errors.push('Corps invalide : objet { png: {…}, pilots: {…} } attendu.'); return { settings: out, errors }; }
+  for (const [group, rules] of Object.entries(LAYOUT_RULES)) {
+    const given = input[group];
+    if (given === undefined || given === null) continue;
+    if (typeof given !== 'object' || Array.isArray(given)) { errors.push(`${group} doit être un objet.`); continue; }
+    for (const [key, rule] of Object.entries(rules)) {
+      if (given[key] === undefined || given[key] === null || given[key] === '') continue;
+      const n = Number(given[key]);
+      if (!Number.isFinite(n)) { errors.push(`${group}.${key} (${rule.label}) doit être un nombre.`); continue; }
+      if (n < rule.min || n > rule.max) { errors.push(`${group}.${key} (${rule.label}) doit être entre ${rule.min} et ${rule.max}.`); continue; }
+      out[group][key] = rule.step ? Math.round(n * 10) / 10 : Math.round(n);
+    }
+  }
+  return { settings: out, errors };
+}
+function readLayoutSettings(){
+  try {
+    const j = JSON.parse(fs.readFileSync(LAYOUT_SETTINGS_PATH, 'utf8'));
+    return { settings: cleanLayoutSettings(j, false).settings, updated_at: typeof (j && j.updated_at) === 'string' ? j.updated_at : null };
+  } catch (e) { if (e.code === 'ENOENT') return { settings: layoutDefaults(), updated_at: null }; throw e; }
+}
+app.get('/api/layout-settings', (_req, res) => {
+  try { const j = readLayoutSettings(); res.set('Cache-Control', 'no-store').json({ ...j.settings, updated_at: j.updated_at, rules: LAYOUT_RULES, source: 'local' }); }
+  catch (e) { res.set('Retry-After', '30'); res.status(503).json({ error: 'Réglages de mise en page temporairement illisibles. Valeurs par défaut utilisées.', code: 'layout-unavailable' }); }
+});
+app.put('/api/layout-settings', async (req, res) => {
+  if (!(await verifyAdmin(req))) return res.status(401).json({ error: 'Connexion administrateur requise.' });
+  const { settings, errors } = cleanLayoutSettings(req.body, true);
+  if (errors.length) return res.status(400).json({ error: errors.join(' '), code: 'invalid-layout' });
+  const payload = { ...settings, updated_at: new Date().toISOString(), updated_by: process.env.ADMIN_USERNAME || 'admin' };
+  try {
+    fs.mkdirSync(path.dirname(LAYOUT_SETTINGS_PATH), { recursive: true });
+    const tmp = LAYOUT_SETTINGS_PATH + '.' + require('crypto').randomUUID() + '.tmp';
+    try { fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', 'utf8'); fs.renameSync(tmp, LAYOUT_SETTINGS_PATH); }
+    finally { try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') console.error('mise en page: nettoyage temporaire impossible'); } }
+  } catch (e) { console.error('layout settings save failed:', e.message); return res.status(503).json({ error: 'Sauvegarde des réglages impossible. Réessaie ; ne ferme pas la page.', code: 'save-failed' }); }
+  res.set('Cache-Control', 'no-store').json({ ok: true, ...settings, updated_at: payload.updated_at, source: 'local' });
 });
 // --- Événements & authentification, servis par CE service -------------------
 // L'API des événements vivait dans un service séparé (gdsp-render-backend).
@@ -1858,6 +1920,7 @@ app.get('/api/admin/full-backup', async(req,res)=>{
       events:fullEvents,
       globalExclusions:{ids:exclusions},
       globalDrivers:(()=>{try{return readGlobalDrivers().drivers}catch(_){return null}})(),
+      layoutSettings:(()=>{try{return readLayoutSettings().settings}catch(_){return null}})(),
       cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500}),
       commission:commissionBackup
     };
