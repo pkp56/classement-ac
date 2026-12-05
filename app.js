@@ -525,17 +525,24 @@ const LAYOUT_RULES = {
     columns: { min: 2, max: 8, def: 5,   label: 'nombre de vignettes par ligne' },
     ratio:   { min: 1.4, max: 3.4, def: 2.4, step: 0.1, label: 'format de la vignette (largeur ÷ hauteur)' },
     padding: { min: 0, max: 40, def: 14,  label: 'marge autour de la voiture (px)' }
+  },
+  // Vignettes du site hors grille Pilotes : fiche pilote, colonne Voiture des classements, livrée de « Pilotes engagés ».
+  site: {
+    sheetCarW:      { min: 200, max: 900, def: 500, label: 'largeur maximale de la voiture dans la fiche pilote (px)' },
+    rankingThumbW:  { min: 60,  max: 220, def: 140, label: 'largeur de la miniature Voiture des classements (px)' },
+    entrantsThumbW: { min: 64,  max: 240, def: 128, label: 'largeur de la livrée dans Pilotes engagés (px)' }
   }
 };
 function layoutDefaults(){
-  const out = { png: {}, pilots: {} };
+  const out = {};
+  for (const group of Object.keys(LAYOUT_RULES)) out[group] = {};
   for (const [group, rules] of Object.entries(LAYOUT_RULES)) for (const [key, rule] of Object.entries(rules)) out[group][key] = rule.def;
   return out;
 }
 // Valeurs absentes = défaut ; hors bornes ou non numériques = refusées (400 à l'écriture, défaut à la lecture).
 function cleanLayoutSettings(input, strict){
   const out = layoutDefaults(), errors = [];
-  if (!input || typeof input !== 'object' || Array.isArray(input)) { if (strict) errors.push('Corps invalide : objet { png: {…}, pilots: {…} } attendu.'); return { settings: out, errors }; }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) { if (strict) errors.push('Corps invalide : objet { png: {…}, pilots: {…}, site: {…} } attendu.'); return { settings: out, errors }; }
   for (const [group, rules] of Object.entries(LAYOUT_RULES)) {
     const given = input[group];
     if (given === undefined || given === null) continue;

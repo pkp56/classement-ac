@@ -2791,6 +2791,32 @@ test('Accueil événement : tableau des inscrits avec image de livrée (sans nom
   assert.equal(vm.runInContext('eventContext.data.ahEntrants[0].car',sandbox),'alfa_romeo_giulietta_spider');
 });
 
+test('Accueil événement : « Pilotes engagés » montre la photo dédiée du pilote comme les classements, sinon la livrée importée, sinon l’aperçu AssettoHosting',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const localImg='assets/mod-previews/'+'b'.repeat(64)+'.jpg';
+  const html=vm.runInContext(`
+    eventContext={slug:'ent-photos',name:'Cup',kind:'cup',data:{
+      ahEntrantsServer:'fr2',
+      ahEntrants:[{name:'Alice',team:'A',car:'alfa',skin:'gara'},{name:'Bob',team:'B',car:'alfa',skin:'gara'},{name:'Chloé',team:'C',car:'alfa',skin:'other'},{name:'Double',team:'D',car:'alfa',skin:'gara'}],
+      carSheets:[{id:'alfa',liveries:[{id:'gara',image:${JSON.stringify(localImg)},name:'Gara'}]}],
+      driverPhotos:{alice:'data:image/png;base64,QUJD',double:'data:image/png;base64,QUJD'}
+    }};
+    allDrivers=()=>[{id:'alice',name:'Alice',team:'A'},{id:'bob',name:'Bob',team:'B'},{id:'d1',name:'Double',team:'D'},{id:'d2',name:'Double',team:'D'}];
+    rounds=()=>[];eventHome();`,sandbox);
+  const panel=html.match(/<section class="panel ev-entrants"[\s\S]*?<\/section>/)[0];
+  const row=name=>{const m=panel.match(new RegExp('<th scope="row">'+name+'<\\/th><\\/tr>|<th scope="row">'+name+'<[\\s\\S]*?<\\/tr>'));assert.ok(m,'ligne '+name);return m[0];};
+  // Alice : photo dédiée (même visuel que la colonne Voiture des classements), avant la livrée importée et l'aperçu AH.
+  assert.match(row('Alice'),/<img class="ev-entrant-skin" src="data:image\/png;base64,QUJD" alt="Livrée de Alice"/);
+  assert.match(vm.runInContext("car('Alice','alice')",sandbox),/src="data:image\/png;base64,QUJD"/);
+  // Bob (sans photo) : livrée importée de la fiche voiture ; Chloé : aperçu AssettoHosting ; « Double » (nom ambigu dans les résultats) : pas de photo.
+  assert.match(row('Bob'),new RegExp('<img class="ev-entrant-skin" src="/'+localImg+'" alt="Livrée de Bob"'));
+  assert.match(row('Chloé'),/<img class="ev-entrant-skin" src="\/api\/ah-skin-preview\?server=fr2&amp;model=alfa&amp;skin=other" alt="Livrée de Chloé"/);
+  assert.match(row('Double'),new RegExp('<img class="ev-entrant-skin" src="/'+localImg+'" alt="Livrée de Double"'));
+  assert.doesNotMatch(panel,/background:#fff|border:1px solid/);
+  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  assert.match(index,/\.ev-entrant-skin\{[^}]*mix-blend-mode:multiply\}/,'livrée sans cadre blanc, fond fondu comme les classements');
+});
+
 test('Accueil événement : repli propre sans image de livrée disponible, aucun tableau si liste vide',async()=>{
   const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
   const html=vm.runInContext("eventContext={slug:'fallback',name:'Cup',kind:'cup',data:{ahEntrants:[{name:'Bob',car:'alfa_romeo_giulietta_spider'}]}};rounds=()=>[];allDrivers=()=>[];eventHome()",sandbox);
@@ -3053,6 +3079,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   await run("switchEvent('layout-cup')");
   // Valeurs par défaut tant que le serveur n'a rien enregistré.
   assert.equal(run('layoutSettings.png.podiumThumbW'),150);assert.equal(run('layoutSettings.pilots.columns'),5);
+  const rootVars={};sandbox.document.documentElement={style:{setProperty:(k,v)=>{rootVars[k]=String(v);}}};
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='layout';page='admin';render()");
   let html=getElementById('app').innerHTML;
   assert.match(html,/<h2>Mise en page par défaut<\/h2>/);assert.match(html,/Fiches Discord PNG/);assert.match(html,/Grille Pilotes du site/);assert.match(html,/Événements → Création &amp; modification d'événement → Mise en page des vignettes/);
@@ -3060,6 +3087,15 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   assert.match(html,/id="lay-pilots-cols"[^>]*value="5"/);assert.match(html,/id="lay-pilots-ratio"[^>]*value="2\.4"/);assert.match(html,/id="lay-pilots-pad"[^>]*value="14"/);
   assert.match(html,/id="lay-pilots-preview" style="--pilot-cols:5;--pilot-ratio:2\.4;--pilot-pad:14px"/);
   assert.match(html,/<div class="pilot-grid" id="drivers">[\s\S]*Alice/,'aperçu de la grille avec les vignettes de l’événement');
+  // Vignettes du site (fiche pilote, classements, pilotes engagés) : champs + aperçu aux dimensions choisies ; variables CSS posées sur <html>.
+  assert.match(html,/Vignettes du site \(hors grille Pilotes\)/);
+  assert.match(html,/id="lay-site-sheet-w"[^>]*value="500"/);assert.match(html,/id="lay-site-rank-w"[^>]*value="140"/);assert.match(html,/id="lay-site-entrants-w"[^>]*value="128"/);
+  assert.match(html,/id="lay-site-preview" style="--car-thumb-w:140px;--car-thumb-h:38px;--drv-car-max-w:500px;--drv-car-max-h:175px;--entrant-skin-w:128px;--entrant-skin-h:72px"/);
+  assert.equal((html.match(/<img class="(?:driver-car|car-thumb|ev-entrant-skin)"/g)||[]).length,3,'aperçu : une vignette par emplacement');
+  assert.deepEqual(rootVars,{'--pilot-cols':'5','--pilot-ratio':'2.4','--pilot-pad':'14px','--drv-car-max-w':'500px','--drv-car-max-h':'175px','--car-thumb-w':'140px','--car-thumb-h':'38px','--entrant-skin-w':'128px','--entrant-skin-h':'72px'});
+  getElementById('lay-site-rank-w').value='100';const sitePrev=getElementById('lay-site-preview');sitePrev.style.setProperty=(k,v)=>{sitePrev.style[k]=String(v);};run("applySiteLayoutPreview('lay-')");
+  assert.equal(sitePrev.style['--car-thumb-w'],'100px');assert.equal(sitePrev.style['--car-thumb-h'],'27px','hauteur au ratio actuel 140×38');
+  assert.equal(rootVars['--car-thumb-w'],'140px','l’aperçu ne touche pas au site tant que rien n’est enregistré');
   // Aperçu PNG : valeurs des champs (non enregistrées) appliquées à la fiche, sans téléchargement.
   getElementById('lay-podium-w').value='200';getElementById('lay-podium-h').value='90';getElementById('lay-table-w').value='120';
   await run('previewDiscordCardPng()');
@@ -3078,9 +3114,10 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   getElementById('lay-pilots-cols').value='40';getElementById('lay-pilots-ratio').value='1.8';getElementById('lay-pilots-pad').value='';
   await run('saveLayoutSettingsAdmin()');
   const put=calls.findLast(c=>c.url==='/api/layout-settings'&&c.method==='PUT');
-  assert.deepEqual(put.body,{png:{podiumThumbW:200,podiumThumbH:90,tableThumbW:120},pilots:{columns:5,ratio:1.8,padding:14}});
+  assert.deepEqual(put.body,{png:{podiumThumbW:200,podiumThumbH:90,tableThumbW:120},pilots:{columns:5,ratio:1.8,padding:14},site:{sheetCarW:500,rankingThumbW:100,entrantsThumbW:128}});
   assert.deepEqual(server.png,{podiumThumbW:200,podiumThumbH:90,tableThumbW:120});
   assert.equal(run('layoutSettings.png.podiumThumbW'),200);assert.equal(run('layoutSettings.pilots.ratio'),1.8);
+  assert.equal(rootVars['--car-thumb-w'],'100px','variable CSS du site mise à jour après enregistrement');assert.equal(rootVars['--car-thumb-h'],'27px');
   assert.match(getElementById('lay-status').textContent,/enregistrée et appliquée/);
   html=getElementById('app').innerHTML;assert.match(html,/id="lay-podium-w"[^>]*value="200"/);assert.match(html,/id="lay-pilots-preview" style="--pilot-cols:5;--pilot-ratio:1\.8;--pilot-pad:14px"/);
   // La fiche générée utilise désormais les réglages enregistrés.
@@ -3091,6 +3128,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='layout';page='admin';render()");
   run('resetLayoutSettingsAdmin()');
   assert.equal(getElementById('lay-podium-w').value,'150');assert.equal(getElementById('lay-pilots-ratio').value,'2.4');assert.equal(getElementById('lay-pilots-preview').style['--pilot-cols'],'5');
+  assert.equal(getElementById('lay-site-rank-w').value,'140');
   assert.match(getElementById('lay-status').textContent,/à enregistrer/);
   // Échec serveur : message explicite, réglages précédents conservés.
   getElementById('lay-podium-w').value='180';
@@ -3109,10 +3147,18 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   // Réglages serveur chargés au démarrage (valeurs hors bornes ignorées) ; CSS de la grille piloté par variables.
   const booted=makeBrowser([],(url,opts={})=>url==='/api/layout-settings'&&(!opts.method||opts.method==='GET')?response({png:{podiumThumbW:'180'},pilots:{columns:4,ratio:99}}):null);
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings)',booted.sandbox)),{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:100},pilots:{columns:4,ratio:2.4,padding:14}});
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings)',booted.sandbox)),{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:100},pilots:{columns:4,ratio:2.4,padding:14},site:{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128}});
+  // Hors bornes : défaut (site.rankingThumbW 9999 → 140).
+  const booted2=makeBrowser([],(url,opts={})=>url==='/api/layout-settings'&&(!opts.method||opts.method==='GET')?response({site:{rankingThumbW:9999,sheetCarW:640}}):null);
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings.site)',booted2.sandbox)),{sheetCarW:640,rankingThumbW:140,entrantsThumbW:128});
   const css=fs.readFileSync(path.join(root,'assets/pilot-grid.css'),'utf8'),index=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(css,/repeat\(var\(--pilot-cols,5\),minmax\(0,1fr\)\)/);assert.match(css,/aspect-ratio:var\(--pilot-ratio,2\.4\)/);assert.match(css,/padding:var\(--pilot-pad,14px\)/);
   assert.match(index,/pilot-grid\.css\?v=2/);
+  // Les trois vignettes du site sont pilotées par les variables CSS posées sur <html> (valeurs actuelles en repli).
+  assert.match(index,/\.car-thumb\{width:var\(--car-thumb-w,140px\);height:var\(--car-thumb-h,38px\);object-fit:contain;mix-blend-mode:multiply\}/);
+  assert.match(index,/\.drv-car-stage \.driver-car\{max-width:var\(--drv-car-max-w,500px\);max-height:var\(--drv-car-max-h,175px\)/);
+  assert.match(index,/\.ev-entrant-skin\{display:block;width:var\(--entrant-skin-w,128px\);height:var\(--entrant-skin-h,72px\);object-fit:contain;mix-blend-mode:multiply\}/);
 });
 
 test('Mise en page par événement : Création & modification d’événement → Mise en page des vignettes, enregistrée avec l’événement (prime sur les valeurs par défaut)',async()=>{
@@ -3138,18 +3184,25 @@ test('Mise en page par événement : Création & modification d’événement �
   };
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
   const run=src=>vm.runInContext(src,sandbox);
+  const rootVars={};sandbox.document.documentElement={style:{setProperty:(k,v)=>{rootVars[k]=String(v);}}};
   await run("switchEvent('layout-cup')");
   // Sans réglage propre : valeurs par défaut du serveur (tableau 90) + défauts intégrés ailleurs.
-  assert.deepEqual(JSON.parse(run('JSON.stringify(effectiveLayout())')),{png:{podiumThumbW:150,podiumThumbH:80,tableThumbW:90},pilots:{columns:5,ratio:2.4,padding:14}});
+  assert.deepEqual(JSON.parse(run('JSON.stringify(effectiveLayout())')),{png:{podiumThumbW:150,podiumThumbH:80,tableThumbW:90},pilots:{columns:5,ratio:2.4,padding:14},site:{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128}});
+  assert.equal(rootVars['--car-thumb-w'],'140px','site : vignette des classements aux valeurs par défaut');
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()");
   let html=getElementById('app').innerHTML;
   assert.match(html,/Mise en page des vignettes · cet événement/);assert.match(html,/enregistrés <b>avec cet événement<\/b>/);
   assert.match(html,/<span class="tag ">Valeurs par défaut<\/span>/);
   assert.match(html,/id="evlay-podium-w"[^>]*value="150"/);assert.match(html,/id="evlay-table-w"[^>]*value="90"/,'champ pré-rempli avec la valeur par défaut du serveur');assert.match(html,/id="evlay-pilots-cols"[^>]*value="5"/);
   assert.match(html,/id="evlay-pilots-preview" style="--pilot-cols:5;--pilot-ratio:2\.4;--pilot-pad:14px"/);assert.match(html,/<div class="pilot-grid" id="drivers">[\s\S]*Alice/);
+  assert.match(html,/Vignettes du site \(hors grille Pilotes\)/);assert.match(html,/id="evlay-site-sheet-w"[^>]*value="500"/);assert.match(html,/id="evlay-site-rank-w"[^>]*value="140"/);assert.match(html,/id="evlay-site-entrants-w"[^>]*value="128"/);
+  assert.match(html,/id="evlay-site-preview" style="--car-thumb-w:140px;--car-thumb-h:38px;--drv-car-max-w:500px;--drv-car-max-h:175px;--entrant-skin-w:128px;--entrant-skin-h:72px"/);
   assert.match(html,/onclick="resetEventLayoutForm\(\)" disabled/,'pas de réglage propre : retour désactivé');
   // Aperçu PNG avec les champs (non enregistrés) : podium 180×80 collé au bord droit (x=314).
-  getElementById('evlay-podium-w').value='180';getElementById('evlay-pilots-cols').value='4';
+  getElementById('evlay-podium-w').value='180';getElementById('evlay-pilots-cols').value='4';getElementById('evlay-site-rank-w').value='100';getElementById('evlay-site-sheet-w').value='600';
+  const sitePrev=getElementById('evlay-site-preview');sitePrev.style.setProperty=(k,v)=>{sitePrev.style[k]=String(v);};run("applySiteLayoutPreview('evlay-')");
+  assert.equal(sitePrev.style['--car-thumb-w'],'100px');assert.equal(sitePrev.style['--drv-car-max-w'],'600px');assert.equal(sitePrev.style['--drv-car-max-h'],'210px');
+  assert.equal(rootVars['--car-thumb-w'],'140px','rien d’appliqué au site avant enregistrement');
   await run('previewEventDiscordCardPng()');
   assert.equal(getElementById('evlay-png-preview').src,'data:image/png;base64,AAAA');assert.match(getElementById('evlay-png-status').textContent,/Aperçu à jour \(non enregistré\)/);
   assert.ok(skinDraws.some(d=>d.dx===367&&d.dw===74),'aperçu : vignette du podium 180 px (image centrée)');
@@ -3158,23 +3211,27 @@ test('Mise en page par événement : Création & modification d’événement �
   // Enregistrement : stocké dans data.layout de l'événement (POST /data), jamais dans les réglages globaux.
   await run('saveEventLayoutForm()');
   const post=calls.findLast(c=>c.url==='/api/events/layout-cup/data'&&c.method==='POST');
-  assert.deepEqual(post.body.layout,{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:90},pilots:{columns:4,ratio:2.4,padding:14}});
+  assert.deepEqual(post.body.layout,{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:90},pilots:{columns:4,ratio:2.4,padding:14},site:{sheetCarW:600,rankingThumbW:100,entrantsThumbW:128}});
   assert.ok(calls.every(c=>c.url!=='/api/layout-settings'||c.method==='GET'),'les valeurs par défaut globales ne sont pas modifiées');
   assert.equal(run('effectiveLayout().png.podiumThumbW'),180);assert.equal(run('effectiveLayout().pilots.columns'),4);
+  assert.equal(rootVars['--car-thumb-w'],'100px','site : vignette des classements de cet événement');assert.equal(rootVars['--car-thumb-h'],'27px');assert.equal(rootVars['--drv-car-max-w'],'600px');
   assert.match(getElementById('event-poster-status').textContent,/Mise en page enregistrée pour cet événement/);
   html=getElementById('app').innerHTML;
   assert.match(html,/<span class="tag live">Réglages propres à cet événement<\/span>/);assert.match(html,/id="evlay-podium-w"[^>]*value="180"/);assert.match(html,/id="evlay-pilots-cols"[^>]*value="4"/);
+  assert.match(html,/id="evlay-site-preview" style="--car-thumb-w:100px;--car-thumb-h:27px;--drv-car-max-w:600px;--drv-car-max-h:210px;--entrant-skin-w:128px;--entrant-skin-h:72px"/,'aperçu du site aux réglages enregistrés de l’événement');
   // La fiche générée pour cet événement utilise ses réglages ; un autre événement garde les valeurs par défaut.
   skinDraws.length=0;await run('downloadRankingDiscordCard()');
   assert.ok(skinDraws.some(d=>d.dx===367&&d.dw===74),'fiche : podium 180 px');
   assert.ok(skinDraws.filter(d=>d.dy>=160&&d.dw===90).length===2,'fiche : miniatures du tableau à 90 px (valeur par défaut conservée)');
   vm.runInContext("eventContext={slug:'autre',name:'Autre',kind:'open',data:{}}",sandbox);
   assert.equal(run('effectiveLayout().png.podiumThumbW'),150,'autre événement sans réglage : valeurs par défaut');
+  run('refreshEventLayout()');assert.equal(rootVars['--car-thumb-w'],'140px','autre événement : vignettes du site aux valeurs par défaut');
   await run("switchEvent('layout-cup')");
   // Retour aux valeurs par défaut : data.layout retiré de l'événement.
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()");
   await run('resetEventLayoutForm()');
   assert.ok(!('layout' in custom.data),'réglage propre retiré');assert.equal(run('effectiveLayout().png.podiumThumbW'),150);assert.equal(run('effectiveLayout().png.tableThumbW'),90);
+  assert.equal(rootVars['--car-thumb-w'],'140px','site : retour aux valeurs par défaut');assert.equal(rootVars['--entrant-skin-w'],'128px');
   html=getElementById('app').innerHTML;assert.match(html,/<span class="tag ">Valeurs par défaut<\/span>/);
   // Échec serveur : message explicite, réglages courants conservés.
   getElementById('evlay-podium-w').value='170';
