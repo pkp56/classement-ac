@@ -84,6 +84,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
 
   const excFile = path.join(dir, 'exclusions.json');
   fs.writeFileSync(excFile, JSON.stringify({ ids: { steam_hidden_1: true } }), 'utf8');
+  const drvFile = path.join(dir, 'drivers.json');
+  fs.writeFileSync(drvFile, JSON.stringify({ drivers: { alice: { name: 'Alice', nationality: 'FR' } } }), 'utf8');
   const advFile = path.join(dir, 'cleanliness-advisory.json');
 
   // Petit serveur mock backend pour tester la sauvegarde complète en 1 clic sans PostgreSQL réel
@@ -124,7 +126,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
       TELEMETRY_TOKEN: 'tel-secret-999',
       CLEANLINESS_TOKEN: 'clean-secret-123',
       CLEANLINESS_ADVISORY_FILE: advFile,
-      GLOBAL_EXCLUSIONS_FILE: excFile
+      GLOBAL_EXCLUSIONS_FILE: excFile,
+      GLOBAL_DRIVERS_FILE: drvFile
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -215,7 +218,8 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
       BACKEND_URL: `http://127.0.0.1:${backendPort}`,
       JWT_SECRET: jwtSecret,
       CLEANLINESS_ADVISORY_FILE: advFile,
-      GLOBAL_EXCLUSIONS_FILE: excFile
+      GLOBAL_EXCLUSIONS_FILE: excFile,
+      GLOBAL_DRIVERS_FILE: drvFile
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -238,4 +242,5 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
   assert.equal(backupJson.eventsCount, 1);
   assert.equal(backupJson.events[0].slug, 'open-test');
   assert.deepEqual(backupJson.globalExclusions, { ids: { steam_hidden_1: true } });
+  assert.equal(backupJson.globalDrivers.alice.nationality, 'FR');assert.equal(backupJson.globalDrivers.alice.name, 'Alice');
 });

@@ -937,8 +937,9 @@ function hub(){
 }
 
 // Global ranking across all events — shown only in multi mode, built on demand
-async function globalRanking(){
-  // Charger les data de tous les événements qui n'ont pas encore leurs sessions en mémoire
+// Charge les data de tous les événements qui n'ont pas encore leurs sessions en mémoire
+// (classement global, annuaire pilotes). Renvoie false si un événement n'a pas pu être chargé.
+async function loadAllEventsData(){
   const needFetch=events.filter(ev=>!ev.__loaded);
   if(needFetch.length){
     const results=await Promise.all(needFetch.map(ev=>{
@@ -954,6 +955,10 @@ async function globalRanking(){
       ev.__loaded=!!(j&&j.slug);
     });
   }
+  return !events.some(ev=>!ev.__loaded);
+}
+async function globalRanking(){
+  await loadAllEventsData();
   if(events.some(ev=>!ev.__loaded))return `<div class="panel" role="alert"><h2>Classement temporairement indisponible</h2><p>Tous les événements n’ont pas pu être chargés. Aucun classement partiel n’est présenté comme complet.</p><button class="btn secondary" onclick="go('global')">Réessayer</button></div>`;
   try{return globalRankingSync()}
   catch(e){console.error('globalRankingSync error:',e);return `<div class="panel"><p class="note" style="color:#9c3021">✗ Erreur lors du calcul : ${esc(e.message)}</p><pre style="font-size:11px;overflow:auto">${esc(e.stack||'')}</pre></div>`}
@@ -976,7 +981,7 @@ function globalRankingSync(){
   function trendArrow(t){return `<span class="muted" style="font-size:10px">${t.conductReviewed} examen(s) Commission · ${t.conductAuto||0} auto</span>`}
   // Blocs tiers (3 colonnes pour 1/2/3-4 ? Mieux 4 colonnes)
   const tierCards=[1,2,3,4].map(l=>{
-    const list=tiers[l].slice(0,18).map(d=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #dbd0ba;cursor:pointer" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')"><span><b>${esc(d.name)}</b></span><span class="muted" style="font-size:12px">${d.count}c · ${d.score.toFixed(0)}</span></div>`).join('');
+    const list=tiers[l].slice(0,18).map(d=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #dbd0ba;cursor:pointer" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')"><span>${driverFlag(d.id)}<b>${esc(d.name)}</b></span><span class="muted" style="font-size:12px">${d.count}c · ${d.score.toFixed(0)}</span></div>`).join('');
     return `<div class="lvl-block"><div style="margin-bottom:8px">${levelBadge(l,72)}</div><h2 style="margin-top:10px">${tierLabel[l]}</h2><p class="note">${tierDesc[l]}</p><p class="note" style="margin:10px 0"><b>${tiers[l].length}</b> pilote${tiers[l].length>1?'s':''} · top ${tiers[l][0]?tiers[l][0].score.toFixed(0):'—'} → ${tiers[l].length?tiers[l][tiers[l].length-1].score.toFixed(0):'—'}/100</p><div style="margin-top:8px">${list||'<p class="note" style="font-size:12px">—</p>'}</div></div>`;
   }).join('');
   const labels={regularite:'Rythme',proprete:'Propreté',vitesse:'Vitesse',resultats:'Résultats'};
@@ -998,7 +1003,7 @@ function globalRankingSync(){
       return `<span class="gdsp-tip gdsp-bar" style="display:inline-block;width:34px;margin-right:3px"><span class="mini-bar"><i style="width:${Math.max(2,Math.min(100,v))}%"></i></span><span style="font-size:9px;color:#6d726c;display:block;text-align:center;margin-top:2px">${Math.round(v)}</span><span class="gdsp-bubble">${tipBody}</span></span>`;
     }).join('');
     const c=LVL_COLORS[d.level]||LVL_COLORS[4];
-    detailRows.push(`<tr style="cursor:pointer;background:${c.bg};border-left:4px solid ${c.bar}" onclick="globalDriverId=this.dataset.pid;go('gpilote')" data-pid="${esc(d.id)}"><td class="pos">${i+1}</td><td>${levelBadge(d.level,40)}</td><td><b>${esc(d.name)}</b></td><td>${d.count}<br><small>${d.retainedCount}/${d.windowCount} retenues</small></td><td><b>${d.score.toFixed(0)}</b><br><small>${d.provisional?'Provisoire / partiel':'Confirmé'}</small> ${trendArrow(d)}</td><td>${bars}</td></tr>`);
+    detailRows.push(`<tr style="cursor:pointer;background:${c.bg};border-left:4px solid ${c.bar}" onclick="globalDriverId=this.dataset.pid;go('gpilote')" data-pid="${esc(d.id)}"><td class="pos">${i+1}</td><td>${levelBadge(d.level,40)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b></td><td>${d.count}<br><small>${d.retainedCount}/${d.windowCount} retenues</small></td><td><b>${d.score.toFixed(0)}</b><br><small>${d.provisional?'Provisoire / partiel':'Confirmé'}</small> ${trendArrow(d)}</td><td>${bars}</td></tr>`);
   });
   return `${exclusionsStatus()}${head('global','Classement GLOBAL Discord','Niveau GDSP de 1 à 4, calculé en temps réel sur la base de tous les résultats de championnats et opens.')}
     <p class="note" style="margin-bottom:16px"><b>10 dernières courses disputées · 9 meilleures dès 10 participations.</b> Rythme, vitesse et résultats sur les courses retenues ; propreté sur toute la fenêtre (examen Commission prioritaire, sinon détection automatique : cuts +2, choc arrière = pertes ÷ 2, côte à côte non compté), joker compris. Pondéré selon le type d’événement (Championnat / Endurance ×1, Cup ×0.75, Open ×0.5 ; Fiesta / Trackday ×0 exclus), sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses pour apparaître. Avant 10 : provisoire. Données partielles si des décisions restent à qualifier ou des courses non examinées. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop & Go non évalués sans journaux.</b></p>
@@ -3901,7 +3906,6 @@ async function saveRemote(){
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
   if(baseData.driverPhotos)payload.driverPhotos=baseData.driverPhotos;
-  if(baseData.driverNationalities&&typeof baseData.driverNationalities==='object')payload.driverNationalities=baseData.driverNationalities;
   if(baseData.sheetTranslations)payload.sheetTranslations=baseData.sheetTranslations;
   if(Array.isArray(baseData.carSheets)&&baseData.carSheets.length)payload.carSheets=baseData.carSheets;
   // Fiches circuit importées (Drive ou mod local) : sans cette ligne, chaque
@@ -4327,9 +4331,6 @@ async function deleteDriverFromEvent(id){
     if(Array.isArray(nextData.ahEntrants))nextData.ahEntrants=nextData.ahEntrants.filter(e=>normalizePilotName(e?.name)!==driverName);
     if(nextData.driverPhotos&&typeof nextData.driverPhotos==='object'){
       const nextPhotos={...nextData.driverPhotos};delete nextPhotos[id];if(Object.keys(nextPhotos).length)nextData.driverPhotos=nextPhotos;else delete nextData.driverPhotos;
-    }
-    if(nextData.driverNationalities&&typeof nextData.driverNationalities==='object'){
-      const nextNat=nextDriverNationalities(nextData,id,'');if(nextNat)nextData.driverNationalities=nextNat;else delete nextData.driverNationalities;
     }
     nextData.sessions=sessions;nextData.penMap=penMap;nextData.manualDrivers=manualDrivers;nextData.customCalendar=customCalendar;
     eventContext={...eventContext,data:nextData};
@@ -4957,6 +4958,89 @@ async function toggleGlobalHidden(id,hide){
   if(!adminAuth)return;
   if(hide)globalHidden[id]=true;else delete globalHidden[id];
   await saveGlobalHidden();render();
+}
+// ---------- Annuaire pilotes : nationalités communes à tous les événements ----------
+// Liste globale (aucune nationalité dans les résultats AC/AH : saisie administrateur),
+// sauvegardée sur le serveur (/api/global-drivers) et partagée entre les administrateurs.
+let globalDriverRegistry={},globalDriversWarning='';
+function sanitizeGlobalDrivers(map){
+  const out={};
+  for(const [id,entry] of Object.entries(map&&typeof map==='object'&&!Array.isArray(map)?map:{})){
+    if(typeof id!=='string'||!id||id.length>120||!entry||typeof entry!=='object'||Array.isArray(entry))continue;
+    const code=String(entry.nationality||'').trim().toUpperCase();
+    if(!/^[A-Z]{2}$/.test(code)||!eventFlagCodes.has(code))continue;
+    out[id]={nationality:code};
+    if(typeof entry.name==='string'&&entry.name.trim())out[id].name=entry.name.trim().slice(0,120);
+  }
+  return out;
+}
+async function loadGlobalDrivers(){
+  try{
+    const r=await authFetch('/api/global-drivers',{cache:'no-store'});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const j=await r.json();
+    if(!j||!j.drivers||typeof j.drivers!=='object'||Array.isArray(j.drivers))throw Error('Format invalide');
+    globalDriverRegistry=sanitizeGlobalDrivers(j.drivers);globalDriversWarning='';
+    localStorage.setItem('gdsp_global_drivers',JSON.stringify(globalDriverRegistry));return;
+  }catch(e){globalDriversWarning='Annuaire pilotes serveur indisponible : copie locale utilisée, drapeaux potentiellement incomplets.';}
+  try{globalDriverRegistry=sanitizeGlobalDrivers(JSON.parse(localStorage.getItem('gdsp_global_drivers')||'{}'))}catch(e){globalDriverRegistry={}}
+}
+async function saveGlobalDrivers(){
+  if(!adminAuth)return false;
+  localStorage.setItem('gdsp_global_drivers',JSON.stringify(globalDriverRegistry));
+  try{
+    const r=await apiPut('/api/global-drivers',{drivers:globalDriverRegistry});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    globalDriversWarning='';return true;
+  }catch(e){
+    globalDriversWarning='Nationalités modifiées localement, mais sauvegarde serveur non confirmée. Réessaie avant de fermer cette page.';
+    return false;
+  }
+}
+async function toggleGlobalDriverReload(){await loadGlobalDrivers();render()}
+function globalDriversStatus(){
+  return globalDriversWarning?`<div class="panel" role="alert"><p>${esc(globalDriversWarning)}</p><button class="btn secondary" onclick="toggleGlobalDriverReload()">Relire le serveur</button>${adminAuth?'<button class="btn secondary" onclick="saveGlobalDrivers().then(()=>render())">Réessayer la sauvegarde locale vers le serveur</button>':''}</div>`:'';
+}
+// Tous les pilotes de tous les événements (résultats + inscrits AssettoHosting), par identifiant :
+// l'identifiant des résultats est le même d'un événement à l'autre pour un même pilote ; les inscrits
+// sans résultat ont l'identifiant synthétique des fiches pilotes (eventDrivers()).
+function allEventsDriverDirectory(){
+  const map=new Map(),names=new Set();
+  for(const ev of events){
+    const data=ev&&ev.data&&typeof ev.data==='object'?ev.data:{},manual=data.manualDrivers&&typeof data.manualDrivers==='object'?data.manualDrivers:{};
+    for(const s of (Array.isArray(data.sessions)?data.sessions:[]))for(const r of ((s&&Array.isArray(s.results))?s.results:[])){
+      if(!r||typeof r.id!=='string'||!r.id||r.id.length>120)continue;
+      const m=manual[r.id],entry=map.get(r.id)||{id:r.id,name:'',team:'',events:[]};
+      entry.name=m&&m.name?String(m.name):(r.name?String(r.name):entry.name);
+      if(entry.name)names.add(entry.name.trim().toLocaleLowerCase('fr'));
+      if(!entry.events.includes(ev.slug))entry.events.push(ev.slug);
+      if((m&&m.team)||r.team)entry.team=String((m&&m.team)||r.team||'');
+      map.set(r.id,entry);
+    }
+  }
+  for(const ev of events){
+    const data=ev&&ev.data&&typeof ev.data==='object'?ev.data:{},entrants=GDSPEntrantRoles.drivers(Array.isArray(data.ahEntrants)?data.ahEntrants:[]);
+    for(const e of entrants){
+      const name=String(e&&e.name||'').trim(),key=name.toLocaleLowerCase('fr');
+      if(!name||names.has(key))continue;
+      const id='ah-entrant-'+shaShort(key),entry=map.get(id)||{id,name,team:String(e.team||''),events:[]};
+      if(!entry.events.includes(ev.slug))entry.events.push(ev.slug);
+      map.set(id,entry);
+    }
+  }
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+}
+function eventNameOf(slug){const ev=events.find(x=>x.slug===slug);return ev&&ev.name?ev.name:slug}
+function filterDriverDirectory(query){
+  const q=String(query||'').trim().toLocaleLowerCase('fr');
+  for(const row of document.querySelectorAll('#adm-driverdir-rows tr[data-search]'))row.hidden=!!q&&!row.dataset.search.includes(q);
+}
+function renderDriverDirectory(){
+  const loading=!!events.length&&events.some(ev=>!ev.__loaded);
+  if(loading)loadAllEventsData().then(ok=>{if(adminTab==='driverdir'&&ok)render()}).catch(()=>{});
+  const drivers=allEventsDriverDirectory(),withFlag=drivers.filter(d=>driverNationality(d.id)).length;
+  const rows=drivers.map(d=>`<tr data-search="${esc((d.name+' '+(d.team||'')+' '+d.id).toLocaleLowerCase('fr'))}"><td>${driverFlag(d.id)}<b>${esc(d.name)}</b></td><td>${d.team?esc(d.team):'<span class="muted">—</span>'}</td><td>${d.events.map(s=>esc(eventNameOf(s))).join(' · ')}</td><td>${driverNationalityField(d)}</td></tr>`).join('');
+  return `${globalDriversStatus()}<h2>Annuaire des pilotes</h2><p class="note">Tous les pilotes de tous les événements, dans une liste <b>indépendante des événements</b>. Les résultats Assetto Corsa / AssettoHosting ne contiennent aucune nationalité : renseigne le code pays (deux lettres, ex. FR, BE, IT, CH, CA, GB, US) puis <b>🌍 Nationalité</b> ; le drapeau s'affiche partout (classements, résultats, vignettes, fiches, site et mobile). Un champ vidé retire le drapeau. La liste est <b>sauvegardée sur le serveur</b> et partagée entre les administrateurs.</p>${loading?'<p class="note">Chargement des événements… la liste se complète automatiquement.</p>':''}<p class="note">${drivers.length} pilote(s) · ${withFlag} nationalité(s) renseignée(s)</p>${driverNationalityDatalist()}<p class="controls"><input type="search" aria-label="Filtrer l’annuaire" placeholder="Filtrer par nom, équipe ou identifiant" oninput="filterDriverDirectory(this.value)"></p>${drivers.length?`<div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Équipe</th><th>Événements</th><th>Nationalité</th></tr></thead><tbody id="adm-driverdir-rows">${rows}</tbody></table></div>`:'<p class="note">Aucun pilote : importe d’abord des résultats ou des inscrits AssettoHosting.</p>'}`;
 }
 function exclusionsStatus(){
   return globalExclusionsWarning?`<div class="panel" role="alert"><p>${esc(globalExclusionsWarning)}</p><button class="btn secondary" onclick="loadGlobalHidden().then(()=>render())">Relire le serveur</button>${adminAuth?'<button class="btn secondary" onclick="saveGlobalHidden().then(()=>render())">Réessayer la sauvegarde locale vers le serveur</button>':''}</div>`:'';
@@ -6560,7 +6644,7 @@ function renderChampPointsPanel(){
 
 const adminEventTools=[['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes','Engagés et miniatures voiture'],['teams','Équipes','Affectations des pilotes'],['adjust','Commission','Décisions et pénalités'],['data','Sauvegardes','Données de cet événement']];
-const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
+const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
   if(!slug)return;
   if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
@@ -6595,6 +6679,9 @@ function driverPhoto(id){
 // rendue avec les drapeaux locaux (assets/flags). Les résultats Assetto Corsa / AssettoHosting
 // ne contiennent aucune nationalité : rien n'est deviné, un pilote sans saisie n'a pas de drapeau.
 function driverNationality(id){
+  const g=globalDriverRegistry&&globalDriverRegistry[id];
+  if(g&&typeof g==='object')return g.nationality;
+  // Saisies enregistrées dans l'événement avant l'annuaire global : toujours lues.
   const n=eventContext&&eventContext.data&&eventContext.data.driverNationalities&&eventContext.data.driverNationalities[id];
   if(typeof n!=='string')return '';
   const code=n.trim().toUpperCase();
@@ -6613,7 +6700,7 @@ function driverFlag(id){
 // (les inscrits AssettoHosting sans résultat ont un identifiant de suppression différent).
 function driverNationalityField(d,pageId){
   const did=pageId||d.id;
-  return `<label data-driver-id="${esc(did)}" style="display:inline-flex;align-items:center;gap:6px">${driverFlag(did)}<input aria-label="Nationalité de ${esc(d.name)}" class="admin-input adm-nationality" list="adm-nationality-options" maxlength="2" placeholder="Pays (FR, BE…)" value="${esc(driverNationality(did))}" style="width:7em"><button type="button" class="btn secondary small" onclick="saveDriverNationality(this)" title="Enregistre la nationalité : drapeau affiché dans les classements, résultats et fiche pilote">🌍 Nationalité</button></label>`;
+  return `<label data-driver-id="${esc(did)}" data-driver-name="${esc(d.name)}" style="display:inline-flex;align-items:center;gap:6px">${driverFlag(did)}<input aria-label="Nationalité de ${esc(d.name)}" class="admin-input adm-nationality" list="adm-nationality-options" maxlength="2" placeholder="Pays (FR, BE…)" value="${esc(driverNationality(did))}" style="width:7em"><button type="button" class="btn secondary small" onclick="saveDriverNationality(this)" title="Enregistre la nationalité : drapeau affiché dans les classements, résultats et fiche pilote">🌍 Nationalité</button></label>`;
 }
 function entrantPageDriverId(name){
   const key=normalizePilotName(name),found=eventDrivers().find(x=>normalizePilotName(x.name)===key);
@@ -6622,45 +6709,33 @@ function entrantPageDriverId(name){
 function driverNationalityDatalist(){
   return `<datalist id="adm-nationality-options">${[...eventFlagCodes].sort().map(code=>`<option value="${code}">${esc(countryLabel(code))}</option>`).join('')}</datalist>`;
 }
-function nextDriverNationalities(data,id,code){
-  const next=Object.assign({},(data&&data.driverNationalities&&typeof data.driverNationalities==='object')?data.driverNationalities:{});
-  if(code)next[id]=code;else delete next[id];
-  return Object.keys(next).length?next:null;
-}
 async function saveDriverNationality(button){
   if(!adminAuth)return;
-  const slug=currentSlug||LEGACY_DEFAULT_SLUG;
   const field=typeof button.closest==='function'?button.closest('[data-driver-id]'):null;
   const row=field||(typeof button.closest==='function'&&button.closest('[data-id]'))||button.parentElement;
-  const id=(field&&field.dataset.driverId)||(row&&row.dataset.id),d=eventDrivers().find(x=>x.id===id);
-  if(!d)return;
+  const id=(field&&field.dataset.driverId)||(row&&row.dataset.id);
+  if(!id||typeof id!=='string'||id.length>120)return;
+  const known=eventDrivers().find(x=>x.id===id);
+  const name=(field&&field.dataset.driverName)||(known&&known.name)||'';
   const input=row.querySelector?row.querySelector('.adm-nationality'):null;
   const raw=String((input&&input.value)||'').trim().toUpperCase();
   const code=raw&&/^[A-Z]{2}$/.test(raw)&&eventFlagCodes.has(raw)?raw:'';
   const status=()=>document.getElementById('event-poster-status');
   if(raw&&!code){
-    const el=status();if(el){el.style.color='var(--red)';el.textContent='Code pays invalide pour '+d.name+' : deux lettres (ex. FR, BE, IT, CH, CA, GB, US).';}
+    const el=status();if(el){el.style.color='var(--red)';el.textContent='Code pays invalide pour '+(name||'ce pilote')+' : deux lettres (ex. FR, BE, IT, CH, CA, GB, US).';}
     return;
   }
+  // Comme les exclusions globales : la modification est conservée localement même si le serveur ne
+  // confirme pas (bandeau d'alerte + bouton « Réessayer la sauvegarde locale vers le serveur »).
+  const previous=globalDriverRegistry[id];
+  if(code)globalDriverRegistry[id]={nationality:code,...(name?{name}:previous&&previous.name?{name:previous.name}:{})};else delete globalDriverRegistry[id];
   button.disabled=true;
-  try{
-    if(backendMulti){
-      await saveEventHomePatch(slug,data=>{const next=nextDriverNationalities(data,id,code);if(next)data.driverNationalities=next;else delete data.driverNationalities;});
-      if((currentSlug||LEGACY_DEFAULT_SLUG)!==slug)return;
-    }else{
-      if(!eventContext)eventContext={slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290 — 2026',kind:'championship',pointsConfig:DEFAULT_POINTS,data:{}};
-      if(!eventContext.data)eventContext.data={};
-      const next=nextDriverNationalities(eventContext.data,id,code);
-      if(next)eventContext.data.driverNationalities=next;else delete eventContext.data.driverNationalities;
-      saveState({remote:false});
-      if(adminToken)await saveRemote();
-      render();
-    }
-    const el=status();
-    if(el){el.style.color='#3b6341';el.textContent=code?'Nationalité enregistrée pour '+d.name+' ('+countryLabel(code)+') : drapeau affiché dans les classements, résultats et sa fiche.':'Nationalité retirée pour '+d.name+'.';}
-  }catch(err){
-    button.disabled=false;
-    const el=status();if(el){el.style.color='var(--red)';el.textContent='Nationalité non enregistrée : '+(err&&err.message?err.message:err);}
+  const saved=await saveGlobalDrivers();
+  render();
+  const el=status();
+  if(el){
+    el.style.color=saved?'#3b6341':'var(--red)';
+    el.textContent=saved?(code?'Nationalité enregistrée pour '+(name||'ce pilote')+' ('+countryLabel(code)+') : drapeau affiché dans tous les événements.':'Nationalité retirée pour '+(name||'ce pilote')+'.'):'Nationalité non enregistrée sur le serveur : '+(globalDriversWarning||'réessaie.');
   }
 }
 async function updateDriverPhoto(id,input){
@@ -6682,7 +6757,7 @@ async function updateDriverPhoto(id,input){
 function adminRoster(teams){
   const drivers=allDrivers().sort((a,b)=>a.name.localeCompare(b.name,'fr'));
   const groups=[...new Set(drivers.map(d=>d.team).filter(Boolean))],entrantOnly=entrantOnlyDeletionCandidates();
-  return `<h2>${teams?'Équipes':'Pilotes'}</h2><p class="note">${teams?'Choisis une équipe existante ou saisis un nouveau nom. Un champ vide correspond à un pilote indépendant.':'La miniature voiture est propre au pilote et à cet événement ; la nationalité (code pays à deux lettres, ex. FR, BE, IT) affiche le drapeau du pilote dans les classements, résultats et sa fiche. Supprimer retire le pilote des inscrits et des résultats de cet événement.'}</p><p id="event-poster-status" role="status"></p>`
+  return `${teams?'':globalDriversStatus()}<h2>${teams?'Équipes':'Pilotes'}</h2><p class="note">${teams?'Choisis une équipe existante ou saisis un nouveau nom. Un champ vide correspond à un pilote indépendant.':'La miniature voiture est propre au pilote et à cet événement ; la nationalité (code pays à deux lettres, ex. FR, BE, IT) est enregistrée dans l’annuaire global des pilotes (tous événements) et affiche le drapeau dans les classements, résultats et fiches. Supprimer retire le pilote des inscrits et des résultats de cet événement.'}</p><p id="event-poster-status" role="status"></p>`
     +(drivers.length||(!teams&&entrantOnly.length)?'':'<p>Aucun pilote : importe d’abord une session.</p>')
     +(teams?`<datalist id="adm-team-options">${groups.map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>`:driverNationalityDatalist())
     +drivers.map(d=>`<div class="adm-driver" data-id="${esc(d.id)}"><b>${esc(d.name)}</b>`+(teams?`<input aria-label="Équipe de ${esc(d.name)}" class="admin-input" list="adm-team-options" maxlength="120" value="${esc(d.team)}"><button class="btn small" onclick="saveDriverTeam(this)">Enregistrer</button>`:
@@ -6747,7 +6822,7 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(r.track)}</b><div class="muted">${date(r.date)} · ${info}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées en PostgreSQL (Render/Neon).</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="downloadFullPortalBackup()">💾 Sauvegarde complète du portail (1 clic)</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
 
@@ -7486,7 +7561,7 @@ function globalDriverProfile(){
   const kpi=(label,value,sub,cls='')=>`<div class="drv-kpi ${cls}"><span class="label">${label}</span><strong>${value}</strong><span class="drv-kpi-sub">${sub}</span></div>`;
   const portrait=(items,positive)=>`<div class="panel drv-portrait-card ${positive?'drv-portrait-pos':'drv-portrait-axe'}"><div class="drv-portrait-head"><span class="drv-portrait-ico ${positive?'pos':'axe'}">${positive?'✓':'↗'}</span><div><div class="eyebrow">${positive?'Points forts':'Axes de progression'}</div><h3>${positive?'Ce qui fonctionne en piste':'Points de vigilance'}</h3></div></div><ul class="drv-portrait-list">${items.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`;
   return `${globalRatingAudit(r)}${trueSkillPilotHtml(id)}<div class="drv-topbar"><button class="btn secondary" onclick="go('global')">← Retour au classement Global</button><div class="drv-quick-switch"><span class="label">Fiche pilote Global</span><select aria-label="Choisir un pilote Global" onchange="globalDriverId=this.value;render()">${ratings.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
-    <div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">GLOBAL GDSP · TOUS ÉVÉNEMENTS</div><div class="drv-id-main"><div class="drv-roundel drv-roundel-txt">${esc(initials)}</div><div><h1>${esc(r.name)}</h1><div class="drv-team-line">Profil inter-événements · Classement GLOBAL Discord</div></div></div><div class="drv-hero-stamps"><span class="tag">${races.length} courses enregistrées</span><span class="tag">${esc(levelLabels[r.level]||'')} · ${r.score.toFixed(0)} / 100</span></div></div>
+    <div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">GLOBAL GDSP · TOUS ÉVÉNEMENTS</div><div class="drv-id-main"><div class="drv-roundel drv-roundel-txt">${esc(initials)}</div><div><h1>${driverFlag(id)}${esc(r.name)}</h1><div class="drv-team-line">${[driverNationality(id)?countryLabel(driverNationality(id)):'','Profil inter-événements · Classement GLOBAL Discord'].filter(Boolean).join(' · ')}</div></div></div><div class="drv-hero-stamps"><span class="tag">${races.length} courses enregistrées</span><span class="tag">${esc(levelLabels[r.level]||'')} · ${r.score.toFixed(0)} / 100</span></div></div>
     <div class="drv-hero-car drv-global-level"><div class="drv-car-head"><span class="label">Niveau GLOBAL ${gdspTip(PROFILE_TIPS.niveauGlobal,'gdsp-tip-left')}</span><span class="drv-car-num">${esc(levelLabels[r.level]||'')}</span></div><div class="drv-car-stage">${levelBadge(r.level,180)}</div><div class="drv-car-foot"><span>Score <b>${r.score.toFixed(0)} / 100</b></span><span>Arrivée moy. ${gdspTip(PROFILE_TIPS.avgPos,'gdsp-tip-right')} <b>P${avgPos.toFixed(1)}</b></span></div></div></div>
     <div class="drv-kpis">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
     <div class="section-head"><div><div class="eyebrow">Évaluation GLOBALE</div><h2>Profil de performance &amp; rythme</h2></div></div>
@@ -7599,6 +7674,7 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
   loadDeletedEventSlugs();
   let penMapRaw=JSON.parse(localStorage.getItem('gdsp_penalties')||'{}');
   await loadGlobalHidden();
+  await loadGlobalDrivers();
   for(const k in penMapRaw){if('pts' in penMapRaw[k]&&!('timeAdd' in penMapRaw[k])&&!('warning' in penMapRaw[k]))delete penMapRaw[k]}
   penMap=penMapRaw;
   manualDrivers=JSON.parse(localStorage.getItem('gdsp_drivers')||'null');

@@ -202,6 +202,8 @@ data/live-history.json
 # Exclusions et sauvegardes privées générées sur le PC serveur
 data/global-exclusions.json
 data/global-exclusions.json.*
+data/global-drivers.json
+data/global-drivers.json.*
 # Réglages locaux et fichiers replay générés/chargés via la page /replays
 data/replays-settings.json
 data/replays/

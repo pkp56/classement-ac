@@ -8,7 +8,14 @@
 })(typeof window!=='undefined'?window:null,function(roles,flags){
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Drapeau de nationalité du pilote (saisie admin de l'événement) : '' si absent.
-  const driverFlag=(ev,id)=>flags.img(ev&&ev.data&&ev.data.driverNationalities&&typeof ev.data.driverNationalities==='object'?ev.data.driverNationalities[id]:'');
+  // Nationalité : annuaire global (tous événements) d'abord, sinon saisie antérieure stockée dans l'événement.
+  let globalDrivers={};
+  const driverFlag=(ev,id)=>{
+    const g=globalDrivers[id];
+    if(g&&typeof g==='object'&&flags.normalize(g.nationality))return flags.img(g.nationality);
+    return flags.img(ev&&ev.data&&ev.data.driverNationalities&&typeof ev.data.driverNationalities==='object'?ev.data.driverNationalities[id]:'');
+  };
+  function setGlobalDrivers(registry){globalDrivers=flags.sanitizeRegistry(registry);}
   const text=value=>typeof value==='string'?value.trim():'';
   const readable=value=>String(value||'').replace(/[_-]+/g,' ').trim();
   const value=v=>v==null?'':String(v).trim();
@@ -169,5 +176,5 @@
       +`<p class="muted">${count?`${count} vidéo${count>1?'s':''} disponible${count>1?'s':''} · une par course, lecture intégrée.`:'Aucune vidéo pour le moment : les courses apparaîtront ici dès leur publication.'}</p>`
       +(sections||'<section class="panel"><p>Aucune manche importée pour cet événement.</p></section>');
   }
-  return {formatTime,resultStatus,resultView,carView,circuitView,replayView,formatBytes,carsFor,mergeCircuitRounds,safeMedia};
+  return {formatTime,resultStatus,resultView,carView,circuitView,replayView,formatBytes,carsFor,mergeCircuitRounds,safeMedia,setGlobalDrivers};
 });

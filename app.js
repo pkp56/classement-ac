@@ -34,7 +34,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -461,6 +461,56 @@ app.get('/api/global-exclusions',(_req,res)=>{
   try{res.json({ids:readGlobalExc(),source:'local'});}
   catch(e){res.set('Retry-After','30');res.status(503).json({error:'Exclusions temporairement illisibles. Aucune modification effectuée.',code:'exclusions-unavailable'});}
 });
+// ---------- ANNUAIRE PILOTES (nationalités, commun à tous les événements) ----------
+// Même principe que les exclusions : un fichier JSON sur le serveur, partagé entre tous les
+// administrateurs et navigateurs. Les résultats Assetto Corsa / AssettoHosting ne contiennent
+// aucune nationalité : chaque entrée vient d'une saisie administrateur (code pays ISO 3166-1
+// alpha-2, doit avoir un drapeau local assets/flags/<code>.svg).
+const GLOBAL_DRIVERS_PATH = process.env.GLOBAL_DRIVERS_FILE ? path.resolve(process.env.GLOBAL_DRIVERS_FILE) : path.join(ROOT, 'data', 'global-drivers.json');
+const COUNTRY_CODE_RE = /^[A-Z]{2}$/;
+function hasLocalFlag(code){
+  try { return COUNTRY_CODE_RE.test(code) && fs.existsSync(path.join(ROOT, 'assets', 'flags', code.toLowerCase() + '.svg')); }
+  catch (_) { return false; }
+}
+// Entrée valide : { id: { name?, nationality } } — toute entrée invalide est ignorée (jamais renvoyée).
+function cleanGlobalDrivers(input){
+  const out = Object.create(null);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const [id, entry] of Object.entries(input)) {
+    if (typeof id !== 'string' || !id || id.length > 120) continue;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const code = String(entry.nationality || '').trim().toUpperCase();
+    if (!hasLocalFlag(code)) continue;
+    const clean = { nationality: code };
+    if (typeof entry.name === 'string' && entry.name.trim()) clean.name = entry.name.trim().slice(0, 120);
+    if (typeof entry.updated_at === 'string' && entry.updated_at.length <= 40) clean.updated_at = entry.updated_at;
+    out[id] = clean;
+  }
+  return out;
+}
+function readGlobalDrivers(){
+  const j = JSON.parse(fs.readFileSync(GLOBAL_DRIVERS_PATH,'utf8'));
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw Error('invalid-drivers');
+  const drivers = cleanGlobalDrivers(j.drivers);
+  return { drivers, updated_at: typeof j.updated_at === 'string' ? j.updated_at : null };
+}
+function writeGlobalDrivers(drivers){
+  const now = new Date().toISOString();
+  for (const entry of Object.values(drivers)) entry.updated_at = now;
+  const payload = { drivers, updated_at: now, updated_by: process.env.ADMIN_USERNAME || 'admin' };
+  fs.mkdirSync(path.dirname(GLOBAL_DRIVERS_PATH), { recursive: true });
+  const tmp = GLOBAL_DRIVERS_PATH + '.' + require('crypto').randomUUID() + '.tmp';
+  try {
+    if (fs.existsSync(GLOBAL_DRIVERS_PATH)) fs.copyFileSync(GLOBAL_DRIVERS_PATH, GLOBAL_DRIVERS_PATH + '.bak');
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8');
+    fs.renameSync(tmp, GLOBAL_DRIVERS_PATH);
+  } finally { try { fs.unlinkSync(tmp) } catch (e) { if (e.code !== 'ENOENT') console.error('annuaire pilotes: nettoyage temporaire impossible'); } }
+  return payload;
+}
+app.get('/api/global-drivers',(_req,res)=>{
+  try{ const j = readGlobalDrivers(); res.json({ drivers: j.drivers, updated_at: j.updated_at, source: 'local' }); }
+  catch(e){ if(e.code==='ENOENT')return res.json({ drivers: {}, updated_at: null, source: 'local' }); res.set('Retry-After','30');res.status(503).json({ error: 'Annuaire des pilotes temporairement illisible. Aucune modification effectuée.', code: 'drivers-unavailable' }); }
+});
 // --- Événements & authentification, servis par CE service -------------------
 // L'API des événements vivait dans un service séparé (gdsp-render-backend).
 // Elle est reprise ici : même base PostgreSQL, mêmes tables, même contrat JSON.
@@ -635,6 +685,19 @@ app.put('/api/global-exclusions', async (req,res)=>{
   }
   try{writeGlobalExc(clean)}catch(e){return res.status(503).json({error:'Sauvegarde des exclusions impossible. Réessaie ; ne ferme pas la page.',code:'save-failed'});}
   res.json({ok:true, count:Object.keys(clean).length, updated_at:new Date().toISOString(), source:'local'});
+});
+// Annuaire pilotes : remplacement complet de la liste (même contrat que les exclusions).
+// Les entrées sans code pays valide ou sans drapeau local sont écartées et signalées.
+app.put('/api/global-drivers', async (req,res)=>{
+  if(!(await verifyAdmin(req))) return res.status(401).json({error:'Connexion administrateur requise.'});
+  const body=req.body||{};
+  const input=body.drivers;
+  if(!input || typeof input!=='object'||Array.isArray(input)) return res.status(400).json({error:'drivers doit être un objet { id: { name, nationality } }.'});
+  if(Object.keys(input).length>5000) return res.status(400).json({error:'Trop de pilotes (5000 max).'});
+  const clean=cleanGlobalDrivers(input);
+  const rejected=Object.keys(input).filter(id=>!Object.prototype.hasOwnProperty.call(clean,id));
+  try{ const payload=writeGlobalDrivers(clean);res.json({ ok:true, count:Object.keys(clean).length, rejected, updated_at:payload.updated_at, source:'local' }); }
+  catch(e){ return res.status(503).json({ error:'Sauvegarde de l\'annuaire pilotes impossible. Réessaie ; ne ferme pas la page.', code:'save-failed' }); }
 });
 
 // Endpoint de réinitialisation TOTALE (doit être déclaré AVANT le générique /api/*) :
@@ -1794,6 +1857,7 @@ app.get('/api/admin/full-backup', async(req,res)=>{
       eventsCount:fullEvents.length,
       events:fullEvents,
       globalExclusions:{ids:exclusions},
+      globalDrivers:(()=>{try{return readGlobalDrivers().drivers}catch(_){return null}})(),
       cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500}),
       commission:commissionBackup
     };

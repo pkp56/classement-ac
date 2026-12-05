@@ -36,5 +36,18 @@
     const name=label(c),large=!!(options&&options.large);
     return '<img class="driver-flag'+(large?' large':'')+'" src="'+src(c)+'" alt="'+esc('Drapeau : '+name)+'" title="'+esc(name)+'" loading="lazy">';
   }
-  return {codes,normalize,label,src,img};
+  // Annuaire global (serveur /api/global-drivers) : { id: { name?, nationality } }.
+  // Garde uniquement les entrées valides (code pays à deux lettres de la liste).
+  function sanitizeRegistry(map){
+    const out={};
+    for(const [id,entry] of Object.entries(map&&typeof map==='object'&&!Array.isArray(map)?map:{})){
+      if(typeof id!=='string'||!id||id.length>120||!entry||typeof entry!=='object'||Array.isArray(entry))continue;
+      const code=normalize(entry.nationality);
+      if(!code)continue;
+      out[id]={nationality:code};
+      if(typeof entry.name==='string'&&entry.name.trim())out[id].name=entry.name.trim().slice(0,120);
+    }
+    return out;
+  }
+  return {codes,normalize,label,src,img,sanitizeRegistry};
 });

@@ -25,3 +25,12 @@ test('drapeaux pilotes : la liste des codes est identique à celle du site (even
   assert.deepEqual([...flags.codes].sort(),m[1].split(' ').sort(),'assets/driver-flags.js et site.js doivent partager la même liste de codes');
   for(const code of ['fr','be','it','ch','ca','gb','us','de','es','pt','nl'])assert.ok(fs.existsSync(path.join(__dirname,'..','assets','flags',code+'.svg')),'assets/flags/'+code+'.svg manquant');
 });
+
+test('annuaire global : seules les entrées valides sont conservées (identifiant court, code pays de la liste, nom optionnel)',()=>{
+  const clean=flags.sanitizeRegistry({
+    alice:{name:' Alice ',nationality:' fr '},bob:{nationality:'be'},bad1:{nationality:'XX'},bad2:{nationality:'F'},bad3:'fr',bad4:null,
+    '':{nationality:'fr'},[ 'x'.repeat(121) ]:{nationality:'fr'},['ok']:{name:42,nationality:'IT'}
+  });
+  assert.equal(JSON.stringify(clean),JSON.stringify({alice:{nationality:'FR',name:'Alice'},bob:{nationality:'BE'},ok:{nationality:'IT'}}));
+  assert.equal(JSON.stringify(flags.sanitizeRegistry(null)),'{}');assert.equal(JSON.stringify(flags.sanitizeRegistry([1,2])),'{}');assert.equal(JSON.stringify(flags.sanitizeRegistry({a:{}})),'{}');
+});

@@ -42,3 +42,24 @@ test('nationalité pilote (mobile) : drapeau dans la liste et la fiche, rien san
   const injected=views.profile({id:'e',name:'Eve',team:''},null,[],{slug:'cup',eventName:'Cup',event:{slug:'cup',name:'Cup',data:{driverNationalities:{e:'fr" onerror="alert(1)'}}}});
   assert.doesNotMatch(injected,/onerror|driver-flag/);
 });
+
+test('nationalité pilote (mobile) : l’annuaire global prime sur l’événement et s’applique au profil global',()=>{
+  const d={id:'a&b',name:'Alice',team:'A'};
+  const ev={slug:'cup',name:'Cup',data:{driverNationalities:{'a&b':'fr'}}};
+  views.setGlobalDrivers({'a&b':{name:'Alice',nationality:'be'},bad:{nationality:'ZZ'},bad2:'fr'});
+  const list=views.eventList(ev,{drivers:[d]});
+  assert.match(list,/\/assets\/flags\/be\.svg" alt="Drapeau : Belgique" title="Belgique" loading="lazy"><strong>Alice/);
+  assert.equal((list.match(/driver-flag/g)||[]).length,1);
+  const html=views.profile(d,null,[],{slug:'cup',eventName:ev.name,event:ev});
+  assert.match(html,/<h1 class="page-title"><img class="driver-flag large" src="\/assets\/flags\/be\.svg"[^>]*>Alice<\/h1><p>Belgique · A<\/p>/);
+  // Profil inter-événements : le drapeau vient de l'annuaire (commun à tous les événements).
+  const global=views.profile(rating,rating,history,{global:true});
+  assert.doesNotMatch(global,/driver-flag/,'sans entrée dans l’annuaire : rien');
+  views.setGlobalDrivers({[rating.id]:{nationality:'it'}});
+  assert.match(views.profile(rating,rating,history,{global:true}),/<h1 class="page-title"><img class="driver-flag large" src="\/assets\/flags\/it\.svg"[^>]*>/);
+  assert.match(views.globalList({ratings:[rating]}),/<div class="global-driver-name"><img class="driver-flag" src="\/assets\/flags\/it\.svg"[^>]*><strong>/);
+  // Annuaire vidé : retombée sur la saisie antérieure de l'événement, rien sur le profil global.
+  views.setGlobalDrivers({});
+  assert.match(views.eventList(ev,{drivers:[d]}),/\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><strong>Alice/);
+  assert.doesNotMatch(views.profile(rating,rating,history,{global:true}),/driver-flag/);
+});

@@ -78,3 +78,14 @@ test('résultats mobiles : drapeau de nationalité devant le pilote (classement 
   const legacy=views.resultView({slug:'cup',name:'Cup',data:{}},computed);
   assert.doesNotMatch(legacy,/driver-flag/,'événement sans nationalité : rendu inchangé');
 });
+
+test('résultats mobiles : l’annuaire global des nationalités prime sur la saisie de l’événement',()=>{
+  const ev={slug:'cup',name:'Cup',data:{driverNationalities:{alice:'fr'}}};
+  const computed={standings:[{id:'alice',name:'Alice',team:'A',total:42},{id:'bob',name:'Bob',team:'B',total:30}],rounds:[{number:1,date:'2026-09-23',track:'riverside',sessions:[{type:'RACE',results:[{id:'alice',name:'Alice',team:'A',laps:5,finalTime:123000,points:10},{id:'bob',name:'Bob',team:'B',laps:5,finalTime:124000,points:8}]}]}]};
+  views.setGlobalDrivers({alice:{nationality:'be'},bob:{nationality:'ZZ'}});
+  const html=views.resultView(ev,computed);
+  assert.match(html,/<img class="driver-flag" src="\/assets\/flags\/be\.svg" alt="Drapeau : Belgique" title="Belgique" loading="lazy"><a class="driver-link" href="#driver=cup&amp;id=alice">Alice<\/a>/);
+  assert.doesNotMatch(html,/flags\/fr\.svg/,'l’annuaire prime sur l’événement');assert.doesNotMatch(html,/flags\/zz\.svg/);
+  views.setGlobalDrivers({});
+  assert.match(views.resultView(ev,computed),/<img class="driver-flag" src="\/assets\/flags\/fr\.svg"[^>]*><a class="driver-link" href="#driver=cup&amp;id=alice">Alice<\/a>/,'retombée sur l’événement');
+});
