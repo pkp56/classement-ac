@@ -48,6 +48,7 @@ function defaultGlobalCoefForKind(kind) {
 const DEFAULT_POINTS = {
   pointsScale: [41, 38, 35, 32, 30, 28, 26, 24, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
   polePoints: 1,
+  fastestLapPoints: 0,
   doubleLongRaces: false,
   longRaceMinutes: 60,
   minPercentDistance: 0.75,

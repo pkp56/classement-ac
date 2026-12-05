@@ -211,6 +211,49 @@ test('the pole point is awarded once to qualifying P1, not to a race grid leader
   assert.deepEqual(endRace, { pole: 82, short: 0 });
 });
 
+test('the event barème fastest-lap bonus is awarded per race to the fastest lap among classed drivers only', () => {
+  const ctx = makeContext();
+  vm.runInContext(`
+    eventContext.pointsConfig = {pointsScale:[10,8,6],polePoints:1,fastestLapPoints:1,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:0,globalCoef:1};
+    sessions = [
+      {date:'2026-11-11T20:00:00Z',track:'test_track',type:'QUALIFY',results:[
+        {id:'a',name:'Driver A',team:'',laps:4,best:90000,time:400000,grid:1},
+        {id:'b',name:'Driver B',team:'',laps:4,best:91000,time:401000,grid:2},
+        {id:'c',name:'Driver C',team:'',laps:4,best:92000,time:402000,grid:3}
+      ]},
+      {date:'2026-11-11T21:00:00Z',track:'test_track',type:'RACE',results:[
+        {id:'a',name:'Driver A',team:'',laps:10,best:99000,time:1000000,grid:1},
+        {id:'b',name:'Driver B',team:'',laps:10,best:100000,time:1010000,grid:2},
+        {id:'c',name:'Driver C',team:'',laps:10,best:101000,time:1020000,grid:3}
+      ]},
+      {date:'2026-11-11T22:00:00Z',track:'test_track',type:'RACE',results:[
+        {id:'b',name:'Driver B',team:'',laps:10,best:100000,time:1000000,grid:1},
+        {id:'c',name:'Driver C',team:'',laps:10,best:102000,time:1010000,grid:2},
+        {id:'a',name:'Driver A',team:'',laps:4,best:98000,time:400000,grid:3}
+      ]}
+    ];
+    penMap = {};
+  `, ctx);
+
+  // Course 1 : A gagne avec le meilleur tour → 10 + 1. Course 2 : A a le meilleur tour absolu
+  // mais n'est pas classée (4 tours < 75 % de 10) → le bonus reste attribué au meilleur tour des classés (B).
+  const [race1, race2] = Array.from(vm.runInContext('rounds()[0].sessions.slice(1).map(s=>Array.from(sessionPoints(s)))', ctx))
+    .map(entries => Object.fromEntries(entries));
+  assert.deepEqual(race1, { a: 11, b: 8, c: 6 });
+  assert.deepEqual(race2, { b: 11, c: 8, a: 0 });
+
+  // Championnat : pole A +1, course 1 (A 11, B 8, C 6), course 2 (B 11, C 8).
+  const totals = Object.fromEntries(vm.runInContext('calculate().map(d=>[d.id,d.rounds[0]])', ctx));
+  assert.deepEqual(totals, { a: 12, b: 19, c: 14 });
+
+  // Sans l'option (0 ou absente) : comportement inchangé, aucun point du meilleur tour.
+  vm.runInContext('eventContext.pointsConfig = {...eventContext.pointsConfig, fastestLapPoints: 0};', ctx);
+  const [r1, r2] = Array.from(vm.runInContext('rounds()[0].sessions.slice(1).map(s=>Array.from(sessionPoints(s)))', ctx))
+    .map(entries => Object.fromEntries(entries));
+  assert.deepEqual(r1, { a: 10, b: 8, c: 6 });
+  assert.deepEqual(r2, { b: 10, c: 8, a: 0 });
+});
+
 test('championship point bonuses and deductions apply to both total and Joker without being dropped as a round', async () => {
   const ctx = makeContext();
   await vm.runInContext('loadEvent()', ctx);
