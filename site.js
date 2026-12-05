@@ -105,6 +105,21 @@ function shouldDropWorstJoker(){
   const slug=eventContext&&eventContext.slug;
   return slug==='lola-t290-gdsp-championnat-2026'||slug==='lola-t290-2026';
 }
+// Le classement Joker est activé ou non par événement (réglage explicite du barème).
+// Sans réglage explicite : activé pour le Lola (pire manche décomptée) ou si un nombre
+// de meilleures manches est configuré ; désactivé pour les Opens, Fiestas et Trackdays.
+const JOKERLESS_KINDS=['open','fiesta','trackday'];
+function jokerEnabledFor(ev,cfg){
+  const c=cfg||{};
+  if(typeof c.jokerEnabled==='boolean')return c.jokerEnabled;
+  const slug=ev&&ev.slug;
+  if(!slug||slug===LEGACY_DEFAULT_SLUG||slug===ACTIVE_LOLA_SLUG)return true;
+  if(ev&&JOKERLESS_KINDS.includes(ev.kind))return false;
+  return Number(c.jokerCount)>0;
+}
+function jokerEnabled(){
+  return jokerEnabledFor(eventContext||{slug:LEGACY_DEFAULT_SLUG},pointsConfig());
+}
 function jokerTotal(roundScores){
   const scores=Array.isArray(roundScores)?roundScores.filter(Number.isFinite):[];
   const configured=Number(pointsConfig().jokerCount)||0;
@@ -1467,10 +1482,18 @@ function home(){
 const liveries=[['pistol','pistol','01'],['kimy','kimy','07'],['zplouch','jim','08'],['streetbike','streetbike','09'],['fmherrou','fmherrou','10'],['lenain','lenain','11'],['ponge','thomas','13'],['yohana','yohana','14'],['tofusan','tofusan','21'],['holden','holden','23'],['assassin','assassins','25'],['elouan','elouan','27'],['harryth','harry','28'],['jenkweed','jenkweed','29'],['erwann','erwann','30'],['arthur maus','arthur','31'],['alexou','alexou','33'],['orthopedux','victor','35'],['superslipos','superslipos','42'],['51r gilles','gilles','55'],['51r sherman','sherman','56'],['richard','richard','66'],['cheucheu','cheucheu','69'],['karl74','karl','74'],['neutraliz','neutraliz','77'],['alan mc','alan','84'],['pierre','pierre','86'],['kant-1','kant','88'],['[apr] christophe','holden','23'],['christophe [apr]','holden','23'],['christophe legendre','holden','23'],['kami_kaze31','kami',''],['tx3rony68z','rony',''],['pikoupok','pikoupok',''],['thibjedi','thibjedi','']];
 function livery(name){return liveries.find(x=>(name||'').toLocaleLowerCase('fr').includes(x[0]))}
 function car(name,id){
-  const photo=driverPhoto(id);if(photo)return `<img class="car-thumb" src="${esc(photo)}" alt="Voiture de ${esc(name)}">`;
+  // Classements : miniature de la livrée (skin) du pilote — photo dédiée, livrée importée
+  // de la fiche voiture ou aperçu AssettoHosting — à défaut le nom du modèle.
+  const d=Object.assign({id,name},allDrivers().find(x=>x.id===id)||{});
+  const src=discordSkinSrc(d);
+  if(src){
+    const remote=String(src).startsWith('/api/ah-skin-preview?');
+    return `<img class="car-thumb" src="${esc(src)}" alt="Voiture de ${esc(name)}" loading="lazy"${remote?' onerror="this.hidden=true;this.nextElementSibling.hidden=false"':''}>`
+      +(remote?`<span class="muted" hidden>${esc(carModel(name)||'Aperçu indisponible')}</span>`:'');
+  }
   const isLola=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;
   if(!isLola)return `<span class="muted">${esc(carModel(name)||'—')}</span>`;
-  let l=livery(name);return l?`<img class="car-thumb" src="/assets/${l[1]}.jpg?v=6" alt="Voiture${l[2]?' n° '+esc(l[2]):''} de ${esc(name)}">`:'<span class="muted">Visuel à ajouter</span>'
+  return '<span class="muted">Visuel à ajouter</span>';
 }
 function carModel(name){
   // find model from current event sessions
@@ -1601,8 +1624,10 @@ function calculate(){
 function meritRows(){let rs=rounds(),ds=calculate();ds.sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));const isL=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;const carCol=isL?'Voiture':'Modèle';return table(['Pos.','N°','Pilote',carCol,...rs.map(x=>'M'+x.number),'Total mérite'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.merit.map(p=>`<td>${p}</td>`).join('')}<td><b>${d.meritTotal}</b></td></tr>`))}
 function ranking(){
   if(backendMulti&&!eventContext)return hub();
+  const jokerOn=jokerEnabled();
+  if(ranktab==='joker'&&!jokerOn)ranktab='pilotes';
   let ds=calculate(),r=rounds(),value=ranktab==='joker'?'joker':'total';
-  let tabshtml=tabs([['pilotes','Pilotes'],['joker',jokerTabLabel()],['equipes','Équipes'],['merite','Trophée du mérite']],ranktab,'showrank');
+  let tabshtml=tabs([['pilotes','Pilotes'],...(jokerOn?[['joker',jokerTabLabel()]]:[]),['equipes','Équipes'],['merite','Trophée du mérite']],ranktab,'showrank');
   const shareRankBtn=`<button type="button" class="btn secondary small" onclick="downloadRankingDiscordCard()">📸 Fiche Classement (Discord PNG)</button>`;
   if(ranktab==='merite')return `${head('classements','La course aux points','Pilotes, équipes et Trophée du mérite.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Trophée du mérite</h2>${shareRankBtn}</div><p class="note">Course terminée, meilleur tour en course, meilleur temps en course qu'en qualification, progression depuis la grille, résultat meilleur que son classement général à partir de la manche 2, et absence de pénalité post-course. Les manches d'une heure rapportent le double.</p>${meritRows()}</div>`;
   let rows;
@@ -1610,15 +1635,15 @@ function ranking(){
     let teams=new Map;
     ds.forEach(d=>{let t=(d.team||'').trim();if(!t||/indépendant/i.test(t))return;let key=t.toLocaleLowerCase('fr');if(!teams.has(key))teams.set(key,{name:t,rounds:Array(r.length).fill(0),pointsAdj:0,count:0});let team=teams.get(key);team.count++;team.pointsAdj+=(d.pointsAdj||0);for(let j=0;j<r.length;j++)team.rounds[j]+=d.rounds[j]});
     const hasTeamAdj=[...teams.values()].some(t=>t.pointsAdj);
-    let arr=[...teams.values()].map(t=>({...t,total:t.rounds.reduce((a,b)=>a+b,0)+t.pointsAdj,joker:jokerTotal(t.rounds)+t.pointsAdj})).sort((a,b)=>b.joker-a.joker);
-    rows=table(['Pos.','Équipe issue des fichiers','Pilotes',...r.map(x=>'M'+x.number),...(hasTeamAdj?['Ajust.']:[]),'Total Joker'],arr.map((t,i)=>`<tr><td class="pos">${i+1}</td><td><b>${esc(t.name)}</b></td><td>${t.count}</td>${t.rounds.map(p=>`<td>${p}</td>`).join('')}${hasTeamAdj?pointsAdjCell(t.pointsAdj):''}<td><b>${t.joker}</b></td></tr>`));
+    let arr=[...teams.values()].map(t=>({...t,total:t.rounds.reduce((a,b)=>a+b,0)+t.pointsAdj,joker:jokerTotal(t.rounds)+t.pointsAdj})).sort((a,b)=>jokerOn?(b.joker-a.joker):(b.total-a.total));
+    rows=table(['Pos.','Équipe issue des fichiers','Pilotes',...r.map(x=>'M'+x.number),...(hasTeamAdj?['Ajust.']:[]),jokerOn?'Total Joker':'Total'],arr.map((t,i)=>`<tr><td class="pos">${i+1}</td><td><b>${esc(t.name)}</b></td><td>${t.count}</td>${t.rounds.map(p=>`<td>${p}</td>`).join('')}${hasTeamAdj?pointsAdjCell(t.pointsAdj):''}<td><b>${jokerOn?t.joker:t.total}</b></td></tr>`));
   }else{
     ds.sort((a,b)=>b[value]-a[value]||a.name.localeCompare(b.name));
-    const carHead=(!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG)?'Voiture':'Modèle';
+    const carHead='Voiture';
     const hasAdj=ds.some(d=>d.pointsAdj);
     rows=table(['Pos.','N°','Pilote',carHead,...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),ranktab==='joker'?'Total Joker':'Total'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d[value]}</b></td></tr>`));
   }
-  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p>${rows}</div>`;
+  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?(jokerOn?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:'Points des pilotes cumulés par équipe, toutes manches comprises.'):ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p>${rows}</div>`;
 }
 
 // ---------- Espace Événement unifié (Accueil événement + Classements + Résultats + Pilotes) ----------
@@ -1691,9 +1716,10 @@ function renderEventRichText(value){
 }
 function defaultSportingRules(ev,infoObj,cfg){
   const points=cfg&&Array.isArray(cfg.pointsScale)?cfg.pointsScale:DEFAULT_POINTS.pointsScale;
-  const joker=ev&&['open','fiesta','trackday'].includes(ev.kind)
-    ?`Sans Joker (${eventKindMeta(ev.kind).label.toLowerCase()})`
-    :(shouldDropWorstJoker()?'1 pire manche décomptée':(Number(cfg&&cfg.jokerCount)>0?`${cfg.jokerCount} meilleures manches`:'Toutes les manches'));
+  const jokerless=!!(ev&&JOKERLESS_KINDS.includes(ev.kind));
+  const joker=jokerEnabledFor(ev,cfg)&&!jokerless
+    ?(shouldDropWorstJoker()?'1 pire manche décomptée':(Number(cfg&&cfg.jokerCount)>0?`${cfg.jokerCount} meilleures manches`:'Toutes les manches'))
+    :(jokerless?`Sans Joker (${eventKindMeta(ev.kind).label.toLowerCase()})`:'Sans Joker');
   return [
     {label:'Catégorie',value:infoObj.car},
     {label:'Distribution des points',value:points.join(' - ')},
@@ -4725,9 +4751,10 @@ async function createEventPrompt(){
   const scale=String(scaleS).split(/[,;\s–-]+/).filter(Boolean).map(Number).filter(x=>Number.isFinite(x)&&x>=0).slice(0,28);
   if(!scale.length)return alert('Barème invalide : indique au moins une valeur de points.');
   const long2=confirm('Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui');
-  const joker=+prompt('Nombre de meilleures manches retenues pour le Joker (0 = toutes les manches) ?','5')||0;
+  const jokerOn=confirm('Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker');
+  const joker=jokerOn?(+prompt('Nombre de meilleures manches retenues pour le Joker (0 = toutes les manches) ?','5')||0):0;
   const fastestLap=Math.max(0,Math.round(+prompt('Bonus meilleur tour en course : points ajoutés au championnat par course (0 = aucun, 1 = +1 pt) ?','0')||0));
-  const cfg={pointsScale:scale,polePoints:1,fastestLapPoints:fastestLap,doubleLongRaces:long2,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:joker,globalCoef};
+  const cfg={pointsScale:scale,polePoints:1,fastestLapPoints:fastestLap,doubleLongRaces:long2,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:joker,jokerEnabled:jokerOn,globalCoef};
   // Lire les cases au dernier moment : elles représentent exactement le plateau
   // choisi pour ce nouvel événement, sans dépendre d'une ancienne sélection.
   const chosenMods=readLocalModSelection()||{version:1,cars:[],track:null,tracks:[]};
@@ -6169,6 +6196,7 @@ function renderEventPointsEditor(){
       <label>Meilleur tour en course (pts par course, 0 = aucun)<input id="evpts-fastest-lap" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label>
       <label>Distance minimale pour marquer (%)<input id="evpts-minpct" type="number" min="10" max="100" step="1" value="${Math.round((cfg.minPercentDistance||0.75)*100)}"></label>
       <label>Joker : meilleures manches retenues (0 = toutes)<input id="evpts-joker" type="number" min="0" max="99" step="1" value="${Number(cfg.jokerCount)||0}"></label>
+      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;cursor:pointer"><input id="evpts-joker-on" type="checkbox" ${jokerEnabledFor(eventContext,cfg)?'checked':''} style="width:auto;margin:0"><span><b>Classement Joker activé</b> <small class="muted">(onglet « ${esc(jokerTabLabel())} » des Classements${shouldDropWorstJoker()?' · 1 pire manche décomptée':''} ; décoché = pas d'onglet Joker, cumuls sur toutes les manches)</small></span></label>
       <label>Coefficient Global<input id="evpts-coef" type="number" min="0" max="2" step="0.05" value="${esc(coef)}"></label>
       <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;cursor:pointer"><input id="evpts-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} style="width:auto;margin:0"><span><b>Course unique d'1 h : points doublés</b> <small class="muted">(barème, pole et meilleur tour ×2)</small></span></label>
     </div>
@@ -6227,6 +6255,7 @@ async function saveEventPointsConfigForm(){
     fastestLapPoints:Math.round(num('evpts-fastest-lap',0,20,Number(cfg.fastestLapPoints)||0)),
     minPercentDistance:Math.round(num('evpts-minpct',10,100,Math.round((cfg.minPercentDistance||0.75)*100)))/100,
     jokerCount:Math.round(num('evpts-joker',0,99,Number(cfg.jokerCount)||0)),
+    jokerEnabled:!!(field('evpts-joker-on')&&field('evpts-joker-on').checked),
     globalCoef:num('evpts-coef',0,2,Number(cfg.globalCoef??eventKindMeta(eventContext.kind).coef)),
     doubleLongRaces:!!(field('evpts-double')&&field('evpts-double').checked)
   });
@@ -7014,6 +7043,7 @@ async function ahCreateEvent(server,uuid,slug){
       longRaceMinutes:60,
       minPercentDistance:(c.minDistancePct/100)||0.75,
       jokerCount:c.ignoreWorst>0?c.numEvents-c.ignoreWorst:c.numEvents,
+      jokerEnabled:(c.ignoreWorst>0?c.numEvents-c.ignoreWorst:c.numEvents)>0,
       globalCoef:eventKindMeta(c.kind||'championship').coef,
       secondRaceMultiplier:c.secondRaceMultiplier||1
     };

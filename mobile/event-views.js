@@ -34,7 +34,7 @@
     const jokers=standings.slice().sort((a,b)=>b.joker-a.joker||String(a.name||'').localeCompare(String(b.name||'')));
     const merits=standings.slice().sort((a,b)=>b.meritTotal-a.meritTotal||String(a.name||'').localeCompare(String(b.name||'')));
     const teams=Array.isArray(calculated?.teamStandings)?calculated.teamStandings:[];
-    const other=standings.length?`<details class="session-detail"><summary>Classement Joker</summary>${scoreRows(jokers,'joker')}</details><details class="session-detail"><summary>Trophée du mérite</summary>${scoreRows(merits,'meritTotal')}</details>${teams.length?`<details class="session-detail"><summary>Classement équipes · Joker</summary>${scoreRows(teams,'joker')}</details>`:''}`:'';
+    const other=standings.length?`${calculated.jokerEnabled!==false?`<details class="session-detail"><summary>Classement Joker</summary>${scoreRows(jokers,'joker')}</details>`:''}<details class="session-detail"><summary>Trophée du mérite</summary>${scoreRows(merits,'meritTotal')}</details>${teams.length?`<details class="session-detail"><summary>Classement équipes · Joker</summary>${scoreRows(teams,'joker')}</details>`:''}`:'';
     const sections=rounds.map(r=>{
       const items=(r.sessions||[]).map((s,i)=>{
         const label=s.type==='QUALIFY'?'Qualifications':`Course ${(r.sessions||[]).filter((x,j)=>x.type==='RACE'&&j<=i).length}`;

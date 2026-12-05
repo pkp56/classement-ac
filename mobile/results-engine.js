@@ -22,6 +22,9 @@ function allDrivers(){
   for(const s of sessions)for(const r of s.results){if(!map.has(r.id))map.set(r.id,{...r});}
   return [...map.values()].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
 }
+// Même règle que le site : Joker activé/désactivé par événement (réglage explicite du barème),
+// sinon activé pour le Lola ou si un nombre de meilleures manches est configuré, désactivé pour les Opens/Fiestas/Trackdays.
+function jokerEnabledFor(ev,cfg){const c=cfg||{};if(typeof c.jokerEnabled==='boolean')return c.jokerEnabled;const slug=ev&&ev.slug;if(!slug||['lola-t290-gdsp-championnat-2026','lola-t290-2026'].includes(slug))return true;if(ev&&['open','fiesta','trackday'].includes(ev.kind))return false;return Number(c.jokerCount)>0;}
 function jokerTotal(scores){
   const values=Array.isArray(scores)?scores.filter(Number.isFinite):[];
   const configured=Number(pointsConfig().jokerCount)||0;
@@ -54,6 +57,6 @@ window.gdspMobileResults={
       const points=window.sessionPoints(s);
       return {...s,results:s.results.map(p=>({...p,points:points.get(p.id)||0}))};
     })}));
-    return {standings,teamStandings,rounds:resultRounds};
+    return {standings,teamStandings,rounds:resultRounds,jokerEnabled:jokerEnabledFor(ev,ev.points_config||{})};
   }
 };

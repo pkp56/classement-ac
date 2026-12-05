@@ -53,6 +53,7 @@ const DEFAULT_POINTS = {
   longRaceMinutes: 60,
   minPercentDistance: 0.75,
   jokerCount: 0,
+  jokerEnabled: false,
   globalCoef: 1.0
 };
 

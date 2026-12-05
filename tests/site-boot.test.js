@@ -872,6 +872,127 @@ test('barème importé d\'un championnat AssettoHosting : le bonus BestLap devie
   assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:0}),0,'BestLap AH à 0 : aucun point du meilleur tour');
 });
 
+test('Classement Joker activable ou non par événement : onglet, équipes, règlement et éditeur du barème',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  // Lola (héritage) : le Joker reste actif sans réglage explicite.
+  await vm.runInContext("go('classement')",sandbox);
+  assert.match(getElementById('app').innerHTML,/Pilotes · Joker/);
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/<th>Total Joker<\/th>/);
+
+  // Règle par défaut : Lola ou jokerCount>0 → actif ; sinon (dont Opens/Fiestas/Trackdays) → inactif ; réglage explicite prioritaire.
+  const rule=JSON.parse(vm.runInContext(`JSON.stringify([
+    jokerEnabledFor({slug:'lola-t290-gdsp-championnat-2026',kind:'championship'},{jokerCount:0}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:5}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:0}),
+    jokerEnabledFor({slug:'open-spa',kind:'open'},{jokerCount:0}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:0,jokerEnabled:true}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:5,jokerEnabled:false})
+  ])`,sandbox));
+  assert.deepEqual(rule,[true,true,false,false,true,false]);
+  vm.runInContext("ranktab='pilotes'",sandbox);
+
+  // Éditeur du barème : décocher « Classement Joker activé » → PUT jokerEnabled:false, nombre de manches conservé.
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/id="evpts-joker-on"[^>]*checked/);
+  getElementById('evpts-scale').value='41, 38, 35';
+  getElementById('evpts-joker').value='5';
+  getElementById('evpts-joker-on').checked=false;
+  await vm.runInContext('saveEventPointsConfigForm()',sandbox);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.equal(put.body.pointsConfig.jokerEnabled,false);
+  assert.equal(put.body.pointsConfig.jokerCount,5);
+  assert.equal(vm.runInContext('jokerEnabled()',sandbox),false);
+
+  // Onglet Joker masqué, un lien « joker » retombe sur Pilotes, les équipes totalisent toutes les manches, règlement « Sans Joker ».
+  vm.runInContext("ranktab='joker'",sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  let html=getElementById('app').innerHTML;
+  assert.doesNotMatch(html,/Pilotes · Joker/);
+  assert.match(html,/<h2>Classement général<\/h2>/);
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  html=getElementById('app').innerHTML;
+  assert.match(html,/<th>Total<\/th>/);
+  assert.doesNotMatch(html,/Total Joker/);
+  assert.match(html,/toutes manches comprises/);
+  const rules=JSON.parse(vm.runInContext("JSON.stringify(defaultSportingRules(eventContext,getEventInfo(eventContext),pointsConfig()))",sandbox));
+  assert.deepEqual(rules.find(r=>r.label==='Règle Joker'),{label:'Règle Joker',value:'Sans Joker'});
+  vm.runInContext("ranktab='pilotes'",sandbox);
+});
+
+test('Classements : la colonne Voiture affiche la livrée (skin) du pilote au lieu du nom du modèle',async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`
+    eventContext.slug='giulietta-cup';eventContext.kind='cup';
+    eventContext.data={...eventContext.data,ahServer:'https://fr2.assettohosting.com:50648',
+      ahEntrants:[{name:'Tofusan',car:'alfa_romeo_giulietta_spider',skin:'gara_01',team:''}]};
+    sessions.forEach(s=>s.results.forEach(r=>{r.__modelBefore=r.model;r.model='alfa_romeo_giulietta_spider';}));
+    ranktab='pilotes';`,sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  const html=getElementById('app').innerHTML;
+  assert.match(html,/<th>Voiture<\/th>/);
+  assert.doesNotMatch(html,/<th>Modèle<\/th>/);
+  // Pilote dont la livrée est connue (inscrits AssettoHosting) : aperçu de la livrée, repli sur le modèle si l'image échoue.
+  assert.match(html,/<img class="car-thumb" src="\/api\/ah-skin-preview\?server=https%3A%2F%2Ffr2\.assettohosting\.com%3A50648&amp;model=alfa_romeo_giulietta_spider&amp;skin=gara_01" alt="Voiture de Tofusan" loading="lazy" onerror="this\.hidden=true;this\.nextElementSibling\.hidden=false"><span class="muted" hidden>alfa_romeo_giulietta_spider<\/span>/);
+  // Pilote sans livrée connue : nom du modèle, jamais une image inventée.
+  assert.match(html,/<span class="muted">alfa_romeo_giulietta_spider<\/span>/);
+  assert.ok((html.match(/<img class="car-thumb"/g)||[]).length>=1);
+
+  // Livrée importée dans la fiche voiture (carSheets) : image locale prioritaire sur l'aperçu AH.
+  const liveryImage='assets/mod-previews/'+'a'.repeat(64)+'.jpg';
+  vm.runInContext(`eventContext.data.carSheets=[{id:'alfa_romeo_giulietta_spider',liveries:[{id:'gara_01',image:${JSON.stringify(liveryImage)},name:'Gara 01'}]}];ranktab='joker';`,sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  assert.match(getElementById('app').innerHTML,new RegExp('<img class="car-thumb" src="/assets/mod-previews/a{64}\\.jpg" alt="Voiture de Tofusan" loading="lazy">'));
+
+  // Onglet Joker et Trophée du mérite : pas de colonneVoiture côté équipes.
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  const teams=getElementById('app').innerHTML;
+  assert.doesNotMatch(teams,/<th>Voiture<\/th>/);
+  assert.doesNotMatch(teams,/car-thumb/);
+  // Le fixture est partagé entre les tests : ne pas laisser les modèles modifiés.
+  vm.runInContext("sessions.forEach(s=>s.results.forEach(r=>{if(r.__modelBefore===undefined)delete r.model;else r.model=r.__modelBefore;delete r.__modelBefore;}))",sandbox);
+});
+
+test('Création d’événement : le classement Joker est activé ou non à la création, le nombre de manches n’est demandé que s’il est activé',async()=>{
+  const {sandbox,calls}=makeBrowser([],(url,opts)=>{
+    if(url==='/api/events'&&opts.method==='POST')return response({error:'Arrêt du scénario de test après capture'},409);
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("localModsCatalog={scannedAt:'2026-11-11',sources:[],cars:[],tracks:[]};adminAuth=true",sandbox);
+  const prompts=[];sandbox.prompt=()=>prompts.shift()??null;
+  // Sans Joker (Annuler) : aucun prompt de nombre de manches, jokerCount 0.
+  sandbox.confirm=()=>false;
+  prompts.push('Cup Giulietta','cup','giulietta-cup','0.75','13,11,9,7,6,5,4,3,2,1');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  let body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.pointsConfig.jokerEnabled,false);
+  assert.equal(body.pointsConfig.jokerCount,0);
+  assert.deepEqual(body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  // Avec Joker (OK) : le nombre de meilleures manches est demandé puis enregistré.
+  calls.length=0;
+  sandbox.confirm=()=>true;
+  prompts.length=0;prompts.push('Cup Deux','cup','cup-deux','0.75','13,11,9','5');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.pointsConfig.jokerEnabled,true);
+  assert.equal(body.pointsConfig.jokerCount,5);
+});
+
+test('moteur mobile : le classement Joker suit le même réglage par événement que le site',()=>{
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  vm.runInContext(fs.readFileSync(path.join(root,'mobile/results-engine.js'),'utf8'),mobile);vm.runInContext(patchSource,mobile);
+  const flag=cfg=>mobile.gdspMobileResults.calculate({slug:'giulietta-cup',kind:'cup',points_config:cfg,data:{sessions:[],penMap:{}}}).jokerEnabled;
+  assert.equal(flag({jokerCount:5}),true);
+  assert.equal(flag({jokerCount:0}),false,'sans nombre de manches ni réglage explicite, pas de Joker');
+  assert.equal(flag({jokerCount:0,jokerEnabled:true}),true);
+  assert.equal(flag({jokerCount:5,jokerEnabled:false}),false);
+  assert.equal(mobile.gdspMobileResults.calculate({slug:'lola-t290-gdsp-championnat-2026',kind:'championship',points_config:{jokerCount:0},data:{sessions:[],penMap:{}}}).jokerEnabled,true);
+  assert.equal(mobile.gdspMobileResults.calculate({slug:'open-spa',kind:'open',points_config:{jokerCount:0},data:{sessions:[],penMap:{}}}).jokerEnabled,false);
+});
+
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
   const {sandbox}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));
