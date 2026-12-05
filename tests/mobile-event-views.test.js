@@ -11,6 +11,17 @@ test('résultats mobiles : vrai classement, points, sanctions et absence de cadr
   assert.match(views.resultView(ev,{standings:[],rounds:[]}),/Aucune qualification ni course importée/);
 });
 
+test('résultats mobiles : le classement Joker n’est affiché que si l’événement l’active',()=>{
+  const ev={slug:'cup',name:'Cup',data:{}};
+  const computed={standings:[{name:'Alice',team:'A',total:42,joker:30}],rounds:[],jokerEnabled:false};
+  const html=views.resultView(ev,computed);
+  assert.match(html,/Alice/);
+  assert.doesNotMatch(html,/Classement Joker/);
+  assert.match(views.resultView(ev,{...computed,jokerEnabled:true}),/Classement Joker/);
+  // Ancien moteur sans indicateur : comportement précédent conservé.
+  assert.match(views.resultView(ev,{standings:computed.standings,rounds:[]}),/Classement Joker/);
+});
+
 test('fiche voiture mobile : données de l’événement, livrées locales sûres et traduction',()=>{
   const image='assets/mod-previews/'+'a'.repeat(64)+'.jpg';
   const ev={slug:'cup',name:'Cup',data:{sheetTranslations:{'car:alfa':'Description française'},carSheets:[{id:'alfa',name:'Alfa <GT>',brand:'Alfa',year:1967,metadataAvailable:true,specs:{bhp:'180 bhp',weight:'700 kg'},liveries:[{image,name:'Écurie'},{image:'https://evil.invalid/x',name:'Intrus'}],powerCurve:[{rpm:1000,value:10}]}]}};

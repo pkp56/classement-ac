@@ -872,6 +872,206 @@ test('barème importé d\'un championnat AssettoHosting : le bonus BestLap devie
   assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:0}),0,'BestLap AH à 0 : aucun point du meilleur tour');
 });
 
+test('Classement Joker activable ou non par événement : onglet, équipes, règlement et éditeur du barème',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  // Lola (héritage) : le Joker reste actif sans réglage explicite.
+  await vm.runInContext("go('classement')",sandbox);
+  assert.match(getElementById('app').innerHTML,/Pilotes · Joker/);
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/<th>Total Joker<\/th>/);
+
+  // Règle par défaut : Lola ou jokerCount>0 → actif ; sinon (dont Opens/Fiestas/Trackdays) → inactif ; réglage explicite prioritaire.
+  const rule=JSON.parse(vm.runInContext(`JSON.stringify([
+    jokerEnabledFor({slug:'lola-t290-gdsp-championnat-2026',kind:'championship'},{jokerCount:0}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:5}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:0}),
+    jokerEnabledFor({slug:'open-spa',kind:'open'},{jokerCount:0}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:0,jokerEnabled:true}),
+    jokerEnabledFor({slug:'giulietta-cup',kind:'cup'},{jokerCount:5,jokerEnabled:false})
+  ])`,sandbox));
+  assert.deepEqual(rule,[true,true,false,false,true,false]);
+  vm.runInContext("ranktab='pilotes'",sandbox);
+
+  // Éditeur du barème : décocher « Classement Joker activé » → PUT jokerEnabled:false, nombre de manches conservé.
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/id="evpts-joker-on"[^>]*checked/);
+  getElementById('evpts-scale').value='41, 38, 35';
+  getElementById('evpts-joker').value='5';
+  getElementById('evpts-joker-on').checked=false;
+  await vm.runInContext('saveEventPointsConfigForm()',sandbox);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.equal(put.body.pointsConfig.jokerEnabled,false);
+  assert.equal(put.body.pointsConfig.jokerCount,5);
+  assert.equal(vm.runInContext('jokerEnabled()',sandbox),false);
+
+  // Onglet Joker masqué, un lien « joker » retombe sur Pilotes, les équipes totalisent toutes les manches, règlement « Sans Joker ».
+  vm.runInContext("ranktab='joker'",sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  let html=getElementById('app').innerHTML;
+  assert.doesNotMatch(html,/Pilotes · Joker/);
+  assert.match(html,/<h2>Classement général<\/h2>/);
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  html=getElementById('app').innerHTML;
+  assert.match(html,/<th>Total<\/th>/);
+  assert.doesNotMatch(html,/Total Joker/);
+  assert.match(html,/toutes manches comprises/);
+  const rules=JSON.parse(vm.runInContext("JSON.stringify(defaultSportingRules(eventContext,getEventInfo(eventContext),pointsConfig()))",sandbox));
+  assert.deepEqual(rules.find(r=>r.label==='Règle Joker'),{label:'Règle Joker',value:'Sans Joker'});
+  vm.runInContext("ranktab='pilotes'",sandbox);
+});
+
+test('Classements : la colonne Voiture affiche la livrée (skin) du pilote au lieu du nom du modèle',async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`
+    eventContext.slug='giulietta-cup';eventContext.kind='cup';
+    eventContext.data={...eventContext.data,ahServer:'https://fr2.assettohosting.com:50648',
+      ahEntrants:[{name:'Tofusan',car:'alfa_romeo_giulietta_spider',skin:'gara_01',team:''}]};
+    sessions.forEach(s=>s.results.forEach(r=>{r.__modelBefore=r.model;r.model='alfa_romeo_giulietta_spider';}));
+    ranktab='pilotes';`,sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  const html=getElementById('app').innerHTML;
+  assert.match(html,/<th>Voiture<\/th>/);
+  assert.doesNotMatch(html,/<th>Modèle<\/th>/);
+  // Pilote dont la livrée est connue (inscrits AssettoHosting) : aperçu de la livrée, repli sur le modèle si l'image échoue.
+  assert.match(html,/<img class="car-thumb" src="\/api\/ah-skin-preview\?server=https%3A%2F%2Ffr2\.assettohosting\.com%3A50648&amp;model=alfa_romeo_giulietta_spider&amp;skin=gara_01" alt="Voiture de Tofusan" loading="lazy" onerror="this\.hidden=true;this\.nextElementSibling\.hidden=false"><span class="muted" hidden>alfa_romeo_giulietta_spider<\/span>/);
+  // Pilote sans livrée connue : nom du modèle, jamais une image inventée.
+  assert.match(html,/<span class="muted">alfa_romeo_giulietta_spider<\/span>/);
+  assert.ok((html.match(/<img class="car-thumb"/g)||[]).length>=1);
+
+  // Livrée importée dans la fiche voiture (carSheets) : image locale prioritaire sur l'aperçu AH.
+  const liveryImage='assets/mod-previews/'+'a'.repeat(64)+'.jpg';
+  vm.runInContext(`eventContext.data.carSheets=[{id:'alfa_romeo_giulietta_spider',liveries:[{id:'gara_01',image:${JSON.stringify(liveryImage)},name:'Gara 01'}]}];ranktab='joker';`,sandbox);
+  await vm.runInContext("go('classement')",sandbox);
+  assert.match(getElementById('app').innerHTML,new RegExp('<img class="car-thumb" src="/assets/mod-previews/a{64}\\.jpg" alt="Voiture de Tofusan" loading="lazy">'));
+
+  // Onglet Joker et Trophée du mérite : pas de colonneVoiture côté équipes.
+  vm.runInContext("ranktab='equipes';render()",sandbox);
+  const teams=getElementById('app').innerHTML;
+  assert.doesNotMatch(teams,/<th>Voiture<\/th>/);
+  assert.doesNotMatch(teams,/car-thumb/);
+  // Le fixture est partagé entre les tests : ne pas laisser les modèles modifiés.
+  vm.runInContext("sessions.forEach(s=>s.results.forEach(r=>{if(r.__modelBefore===undefined)delete r.model;else r.model=r.__modelBefore;delete r.__modelBefore;}))",sandbox);
+});
+
+test('Création d’événement : le classement Joker est activé ou non à la création, le nombre de manches n’est demandé que s’il est activé',async()=>{
+  const {sandbox,calls}=makeBrowser([],(url,opts)=>{
+    if(url==='/api/events'&&opts.method==='POST')return response({error:'Arrêt du scénario de test après capture'},409);
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("localModsCatalog={scannedAt:'2026-11-11',sources:[],cars:[],tracks:[]};adminAuth=true",sandbox);
+  const prompts=[];sandbox.prompt=()=>prompts.shift()??null;
+  // Sans Joker (Annuler) : aucun prompt de nombre de manches, jokerCount 0.
+  sandbox.confirm=()=>false;
+  prompts.push('Cup Giulietta','cup','giulietta-cup','0.75','13,11,9,7,6,5,4,3,2,1');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  let body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.pointsConfig.jokerEnabled,false);
+  assert.equal(body.pointsConfig.jokerCount,0);
+  assert.deepEqual(body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  // Avec Joker (OK) : le nombre de meilleures manches est demandé puis enregistré.
+  calls.length=0;
+  sandbox.confirm=()=>true;
+  prompts.length=0;prompts.push('Cup Deux','cup','cup-deux','0.75','13,11,9','5');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.pointsConfig.jokerEnabled,true);
+  assert.equal(body.pointsConfig.jokerCount,5);
+});
+
+test('moteur mobile : le classement Joker suit le même réglage par événement que le site',()=>{
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  vm.runInContext(fs.readFileSync(path.join(root,'mobile/results-engine.js'),'utf8'),mobile);vm.runInContext(patchSource,mobile);
+  const flag=cfg=>mobile.gdspMobileResults.calculate({slug:'giulietta-cup',kind:'cup',points_config:cfg,data:{sessions:[],penMap:{}}}).jokerEnabled;
+  assert.equal(flag({jokerCount:5}),true);
+  assert.equal(flag({jokerCount:0}),false,'sans nombre de manches ni réglage explicite, pas de Joker');
+  assert.equal(flag({jokerCount:0,jokerEnabled:true}),true);
+  assert.equal(flag({jokerCount:5,jokerEnabled:false}),false);
+  assert.equal(mobile.gdspMobileResults.calculate({slug:'lola-t290-gdsp-championnat-2026',kind:'championship',points_config:{jokerCount:0},data:{sessions:[],penMap:{}}}).jokerEnabled,true);
+  assert.equal(mobile.gdspMobileResults.calculate({slug:'open-spa',kind:'open',points_config:{jokerCount:0},data:{sessions:[],penMap:{}}}).jokerEnabled,false);
+});
+
+test('Règlement sportif → barème : « Enregistrer la présentation » propose d’appliquer la distribution, la pole et le meilleur tour saisis aux classements',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  // Lignes saisies comme dans la capture : le barème appliqué est encore 41/38/35 sans point du meilleur tour.
+  const rows=[['Catégorie','Alfa Romeo Giulietta Spider Racer'],['Distribution des points','13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1'],['Bonus Pole Qualif','+1 point'],['Meilleur Temps en course','+1 Point']];
+  getElementById('evinfo-rules-count').value=String(rows.length);
+  rows.forEach(([label,value],i)=>{getElementById('evinfo-rule-label-'+i).value=label;getElementById('evinfo-rule-value-'+i).value=value;});
+  const confirms=[];sandbox.confirm=q=>{confirms.push(q);return true;};
+  await vm.runInContext('saveEventInfoForm()',sandbox);
+  assert.equal(confirms.length,1,'une seule proposition, avec le résumé des règles détectées');
+  assert.match(confirms[0],/échelle 13\/11\/9… \(10 places\)/);
+  assert.match(confirms[0],/pole \+1/);
+  assert.match(confirms[0],/meilleur tour en course \+1/);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.ok(put,'le barème déduit du règlement est enregistré');
+  assert.deepEqual(put.body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  assert.equal(put.body.pointsConfig.polePoints,1);
+  assert.equal(put.body.pointsConfig.fastestLapPoints,1);
+  assert.equal(vm.runInContext('pointsConfig().fastestLapPoints',sandbox),1);
+  // Les points du meilleur tour sont désormais intégrés au championnat : un seul pilote classé par course reçoit le bonus.
+  const fl=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const race=rounds()[1].sessions.find(s=>s.type==='RACE');const withFl=new Map(sessionPoints(race));const saved=eventContext.pointsConfig;eventContext.pointsConfig={...saved,fastestLapPoints:0};const without=new Map(sessionPoints(race));eventContext.pointsConfig=saved;const diffs=[];for(const [id,p] of withFl){if((without.get(id)||0)!==p)diffs.push(p-(without.get(id)||0));}return diffs;})())`,sandbox));
+  assert.deepEqual(fl,[1]);
+  assert.match(getElementById('event-points-status').textContent,/Règlement appliqué au barème : .*meilleur tour en course \+1/);
+  // La présentation elle-même a bien été enregistrée.
+  const post=calls.filter(c=>c.url==='/api/events/'+fixture.event.slug+'/data'&&c.method==='POST').at(-1);
+  assert.deepEqual(post.body.eventInfo.sportingRules.map(r=>r.label),rows.map(r=>r[0]));
+  // Sans divergence (règlement identique au barème), aucune proposition.
+  confirms.length=0;
+  vm.runInContext("adminTab='events';page='admin';render()",sandbox);
+  getElementById('evinfo-rules-count').value='1';
+  getElementById('evinfo-rule-label-0').value='Bonus Pole Qualif';
+  getElementById('evinfo-rule-value-0').value='+1 point';
+  await vm.runInContext('saveEventInfoForm()',sandbox);
+  assert.equal(confirms.length,0,'pas de proposition quand le règlement correspond au barème');
+});
+
+test('parseSportingRulesToPoints : seules les règles clairement décrites sont lues (échelle complète, pole, meilleur tour, distance, 1 h, Joker)',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const parse=(rows,cfg)=>JSON.parse(vm.runInContext(`JSON.stringify((()=>{const r=parseSportingRulesToPoints(${JSON.stringify(rows)},Object.assign({pointsScale:[41,38,35],polePoints:1,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:0,jokerEnabled:false},${JSON.stringify(cfg||{})}));return r?{cfg:{pointsScale:r.cfg.pointsScale,polePoints:r.cfg.polePoints,fastestLapPoints:r.cfg.fastestLapPoints,doubleLongRaces:r.cfg.doubleLongRaces,minPercentDistance:r.cfg.minPercentDistance,jokerCount:r.cfg.jokerCount,jokerEnabled:r.cfg.jokerEnabled},changes:r.changes}:null;})())`,sandbox));
+  assert.deepEqual(parse([{label:'Top 5 barème',value:'41 · 38 · 35 · 32 · 30 pts…'}]),null,'un aperçu « Top 5 » tronqué ne remplace jamais l’échelle');
+  assert.deepEqual(parse([{label:'Catégorie',value:'Alfa Romeo Giulietta Spider Racer 1961 13 - 11'}]),null,'une ligne qui n’est pas une règle de barème est ignorée');
+  assert.deepEqual(parse([
+    {label:'Distribution des points',value:'13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1'},
+    {label:'Bonus Pole Qualif',value:'+1 point'},
+    {label:'Meilleur Temps en course',value:'+1 Point'},
+    {label:'Distance minimale',value:'75 % pour marquer'},
+    {label:'Course longue (1h)',value:'Points doublés (×2)'},
+    {label:'Règle Joker',value:'Sans Joker'}
+  ]),{cfg:{pointsScale:[13,11,9,7,6,5,4,3,2,1],polePoints:1,fastestLapPoints:1,doubleLongRaces:true,minPercentDistance:0.75,jokerCount:0,jokerEnabled:false},
+       changes:['échelle 13/11/9… (10 places)','pole +1','meilleur tour en course +1','distance minimale 75 %','course unique 1 h ×2','sans Joker']});
+  assert.deepEqual(parse([{label:'Bonus Pole Qualif',value:'Aucun'},{label:'Meilleur tour',value:'Aucun'},{label:'Règle Joker',value:'5 meilleures manches'}]),
+    {cfg:{pointsScale:[41,38,35],polePoints:0,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:5,jokerEnabled:true},changes:['pole +0','meilleur tour en course +0','Joker : 5 meilleures manches']});
+  assert.deepEqual(parse([{label:'Course longue (1h)',value:'Barème standard'},{label:'Règle Joker',value:'Toutes les manches'}]),
+    {cfg:{pointsScale:[41,38,35],polePoints:1,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:0,jokerEnabled:true},changes:['course unique 1 h ×1','Joker : toutes les manches']});
+  // Bouton « Appliquer les lignes du règlement au barème » : lit la saisie en cours du formulaire.
+  const {sandbox:sandbox2,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox2);
+  assert.match(getElementById('app').innerHTML,/Appliquer les lignes du règlement au barème/);
+  getElementById('evinfo-rules-count').value='2';
+  getElementById('evinfo-rule-label-0').value='Distribution des points';getElementById('evinfo-rule-value-0').value='13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1';
+  getElementById('evinfo-rule-label-1').value='Meilleur Temps en course';getElementById('evinfo-rule-value-1').value='+1 Point';
+  await vm.runInContext('applySportingRulesFromEditor()',sandbox2);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.deepEqual(put.body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  assert.equal(put.body.pointsConfig.fastestLapPoints,1);
+  assert.match(getElementById('event-points-status').textContent,/Règlement appliqué au barème/);
+  // Rien d'exploitable : aucun PUT, message explicite.
+  calls.length=0;
+  getElementById('evinfo-rules-count').value='1';
+  getElementById('evinfo-rule-label-0').value='Départ';getElementById('evinfo-rule-value-0').value='19h30';
+  getElementById('evinfo-rules-count').value='1';
+  await vm.runInContext('applySportingRulesFromEditor()',sandbox2);
+  assert.equal(calls.filter(c=>c.method==='PUT').length,0);
+  assert.match(getElementById('event-points-status').textContent,/Rien à appliquer/);
+});
+
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
   const {sandbox}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));
