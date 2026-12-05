@@ -49,6 +49,7 @@ function makeContext() {
     let eventContext = {slug:${JSON.stringify(fixture.event.slug)},pointsConfig:${JSON.stringify(fixture.event.points_config)}};
     let page = 'hub', round = 1, sessionIndex = 2, eventtab = 'resultats';
     let backendMulti = true;
+    let globalDriverRegistry = {};
     const DEFAULT_POINTS = {pointsScale:[41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1],polePoints:1,doubleLongRaces:true,longRaceMinutes:60,minPercentDistance:.75,jokerCount:8,globalCoef:1};
     function track(x){return x;}
     function rounds(){const m=new Map();for(const s of sessions)if(s&&s.date){const d=String(s.date).slice(0,10);if(!m.has(d))m.set(d,[]);m.get(d).push(s);}const order={QUALIFY:0,RACE:1,PRACTICE:2};return [...m.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([date,list],i)=>{list.sort((a,b)=>(order[a.type]??9)-(order[b.type]??9)||String(a.date||'').localeCompare(String(b.date||'')));return {date,sessions:list,track:track(list[0].track),number:i+1};});}

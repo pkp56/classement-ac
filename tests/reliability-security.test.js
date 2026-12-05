@@ -10,10 +10,10 @@ const ROOT=path.resolve(__dirname,'..');
 async function server(t,env={}){
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'gdsp-safety-'));
   t.after(()=>fs.rm(temp,{recursive:true,force:true}));
-  const exclusions=path.join(temp,'exclusions.json');
+  const exclusions=path.join(temp,'exclusions.json'),drivers=path.join(temp,'drivers.json');
   const reservation=http.createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
   const port=reservation.address().port;await new Promise(r=>reservation.close(r));
-  const child=spawn(process.execPath,['app.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),EVENTS_SOURCE:'local',DATABASE_URL:'',EVENTS_DATABASE_URL:'',ADMIN_USERNAME:'staff',ADMIN_PASSWORD:'test-password-only',JWT_SECRET:'test-secret-local-with-enough-characters',GLOBAL_EXCLUSIONS_FILE:exclusions,LIVE_TIMING_ENABLED:'0',LIVE_MIRROR_FILE:'off',TELEMETRY_ENABLED:'0',TELEMETRY_DATABASE_URL:'',TELEMETRY_STORE_FILE:path.join(temp,'telemetry.json'),...env}});
+  const child=spawn(process.execPath,['app.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),EVENTS_SOURCE:'local',DATABASE_URL:'',EVENTS_DATABASE_URL:'',ADMIN_USERNAME:'staff',ADMIN_PASSWORD:'test-password-only',JWT_SECRET:'test-secret-local-with-enough-characters',GLOBAL_EXCLUSIONS_FILE:exclusions,GLOBAL_DRIVERS_FILE:drivers,LIVE_TIMING_ENABLED:'0',LIVE_MIRROR_FILE:'off',TELEMETRY_ENABLED:'0',TELEMETRY_DATABASE_URL:'',TELEMETRY_STORE_FILE:path.join(temp,'telemetry.json'),...env}});
   t.after(()=>{child.kill()});
   await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('startup timeout')),10000);
@@ -26,7 +26,7 @@ async function server(t,env={}){
     const r=await call('/api/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'staff',password:'test-password-only'})});
     assert.equal(r.status,200);return (await r.json()).token;
   };
-  return {call,login,exclusions,url};
+  return {call,login,exclusions,drivers,url};
 }
 test('local : exclusions lisibles, écriture authentifiée atomique et erreur de fichier visible',async t=>{
   const {call,login,exclusions}=await server(t);
@@ -158,7 +158,7 @@ test('headers compatibles inline, PDF stable, fichiers internes interdits et err
   const csp=r.headers.get('content-security-policy');assert.match(csp,/object-src 'none'/);assert.doesNotMatch(csp,/script-src/);
   assert.equal(r.headers.get('strict-transport-security'),null);
   const https=await call('/healthz',{headers:{'x-forwarded-proto':'https'}});assert.equal(https.headers.get('strict-transport-security'),'max-age=86400');
-  for(const p of ['/tools/events/api.js','/%74ools/events/api.js','/assets/..%2ftools/events/api.js','/data/%67lobal-exclusions.json','/tools/lib/local-mods.js','/app.js','/.git/config','/data/global-exclusions.json','/data/telemetry-store.json','/data/live-history.json'])assert.equal((await call(p)).status,404,p);
+  for(const p of ['/tools/events/api.js','/%74ools/events/api.js','/assets/..%2ftools/events/api.js','/data/%67lobal-exclusions.json','/tools/lib/local-mods.js','/app.js','/.git/config','/data/global-exclusions.json','/data/global-drivers.json','/data/%67lobal-drivers.json','/data/telemetry-store.json','/data/live-history.json'])assert.equal((await call(p)).status,404,p);
   const pdf=await call('/docs/reglement-piste-gdsp-v2024-12.pdf');assert.equal(pdf.status,200);assert.match(pdf.headers.get('content-type'),/application\/pdf/);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
   const bad=await call('/api/events',{method:'POST',headers:{'content-type':'application/json'},body:'{invalid'});assert.equal(bad.status,400);assert.equal((await bad.json()).code,'request-error');
@@ -202,4 +202,39 @@ test('session navigateur réelle : login HTTPS, exclusions protégées CSRF et l
   const verified=await call('/api/admin/verify',{headers});assert.equal(verified.status,200);assert.equal((await verified.json()).user,'staff');
   const telemetry=await call('/api/telemetry/catalog',{headers});assert.notEqual(telemetry.status,401);assert.notEqual(telemetry.status,403);
   const noCsrf=await call('/api/admin/reset',{method:'POST',headers,body:'{"confirmation":"REINIT_CHAMPIONNAT"}'});assert.equal(noCsrf.status,403);
+});
+
+test('local : annuaire pilotes lisible par tous, écriture administrateur validée et atomique, fichier illisible signalé',async t=>{
+  const {call,login,drivers}=await server(t);
+  let r=await call('/api/global-drivers');assert.equal(r.status,200);const empty=await r.json();assert.deepEqual(empty.drivers,{});assert.equal(empty.source,'local');assert.equal(empty.updated_at,null);
+  // Sans identifiant : 401, fichier non créé.
+  const headers={'content-type':'application/json'};
+  assert.equal((await call('/api/global-drivers',{method:'PUT',headers,body:'{"drivers":{"alice":{"nationality":"fr"}}}'})).status,401);
+  await assert.rejects(fs.readFile(drivers),'ENOENT');
+  const token=await login();const auth={...headers,authorization:'Bearer '+token};
+  // Corps invalide : 400.
+  assert.equal((await call('/api/global-drivers',{method:'PUT',headers:auth,body:'{"ids":{}}'})).status,400);
+  assert.equal((await call('/api/global-drivers',{method:'PUT',headers:auth,body:'{"drivers":[1]}'})).status,400);
+  // Entrées invalides écartées (code hors liste, sans drapeau local, identifiant trop long, entrée non objet) et signalées.
+  r=await call('/api/global-drivers',{method:'PUT',headers:auth,body:JSON.stringify({drivers:{
+    alice:{name:' Alice ',nationality:' fr '},bob:{nationality:'BE'},lower:{nationality:'fr'},
+    nocode:{name:'No Code'},zz:{nationality:'ZZ'},weird:'FR',['x'.repeat(121)]:{nationality:'fr'}
+  }})});
+  assert.equal(r.status,200);const saved=await r.json();
+  assert.equal(saved.count,3);assert.equal(saved.source,'local');assert.ok(Date.parse(saved.updated_at));
+  assert.deepEqual([...saved.rejected].sort(),['nocode','weird','zz','x'.repeat(121)].sort());
+  const stored=(await (await call('/api/global-drivers')).json()).drivers;
+  assert.deepEqual(stored.alice,{nationality:'FR',name:'Alice',updated_at:stored.alice.updated_at});assert.ok(Date.parse(stored.alice.updated_at));
+  assert.equal(stored.lower.nationality,'FR','code normalisé en majuscules');
+  assert.deepEqual(Object.keys(stored).sort(),['alice','bob','lower']);
+  const onDisk=JSON.parse(await fs.readFile(drivers,'utf8'));assert.equal(onDisk.drivers.bob.nationality,'BE');assert.equal(onDisk.updated_by,'staff');
+  // Remplacement complet + sauvegarde .bak de l'état précédent.
+  assert.equal((await call('/api/global-drivers',{method:'PUT',headers:auth,body:'{"drivers":{"carol":{"name":"Carol","nationality":"it"}}}'})).status,200);
+  assert.deepEqual(Object.keys((await (await call('/api/global-drivers')).json()).drivers),['carol']);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(drivers+'.bak','utf8')).drivers).sort(),['alice','bob','lower']);
+  assert.ok((await fs.readdir(path.dirname(drivers))).every(f=>!f.endsWith('.tmp')),'aucun fichier temporaire résiduel');
+  // Fichier illisible : 503 explicite, code documenté, rien n'est réécrit.
+  await fs.writeFile(drivers,'broken json');
+  r=await call('/api/global-drivers');assert.equal(r.status,503);assert.equal((await r.json()).code,'drivers-unavailable');
+  assert.equal(await fs.readFile(drivers,'utf8'),'broken json');
 });

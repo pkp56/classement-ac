@@ -97,7 +97,7 @@ test('administration mobile : le panneau CM est intégré et aucun basculement v
 test('global mobile : chargement de tous les événements et refus d’un classement partiel',async()=>{
   let fail=false;const events=[{slug:'one',name:'One',kind:'cup'},{slug:'two',name:'Two',kind:'archive'}];
   const b=browser(async url=>{
-    if(url==='/api/events')return reply({events});if(url==='/api/global-exclusions')return reply({ids:{hidden:true}});
+    if(url==='/api/events')return reply({events});if(url==='/api/global-exclusions')return reply({ids:{hidden:true}});if(url==='/api/global-drivers')return reply({drivers:{}});
     if(url==='/api/events/one')return reply({...events[0],data:{sessions:[]}});
     if(url==='/api/events/two')return fail?reply({},503):reply({...events[1],data:{sessions:[]}});
     throw Error(url);
@@ -206,4 +206,26 @@ test('mobile : onglet Replay — une vidéo par course lue dans l’application,
   b.sandbox.location.hash='#event=cup';await b.listeners.hashchange();
   b.sandbox.location.hash='#replay=cup';await b.listeners.hashchange();
   assert.match(b.content.innerHTML,/Aucune vidéo pour le moment/);assert.doesNotMatch(b.content.innerHTML,/<video /);
+});
+
+test('fiches pilotes : l’annuaire global des nationalités est chargé une seule fois et affiche les drapeaux',async()=>{
+  const calls=[];
+  const b=browser(async url=>{
+    calls.push(url);
+    if(url==='/api/global-drivers')return reply({drivers:{'a&b':{name:'Alice',nationality:'fr'},ghost:{nationality:'ZZ'}}});
+    return reply({slug:'cup',name:'Cup',data:{}});
+  });
+  const driver={id:'a&b',name:'Alice',team:'Team'};
+  b.sandbox.window.gdspMobileProfiles={event:()=>({drivers:[driver],ratings:[],history:()=>[]})};
+  await tick();b.sandbox.location.hash='#pilots=cup';await b.listeners.hashchange();
+  assert.match(b.content.innerHTML,/<img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><strong>Alice<\/strong>/);
+  b.sandbox.location.hash='#driver=cup&id=a%26b';await b.listeners.hashchange();
+  assert.match(b.content.innerHTML,/<h1 class="page-title"><img class="driver-flag large" src="\/assets\/flags\/fr\.svg"[^>]*>Alice<\/h1>/);
+  assert.equal(calls.filter(u=>u==='/api/global-drivers').length,1,'annuaire chargé une seule fois par session');
+  // Indisponible : aucun drapeau, la fiche s'affiche quand même (les vues sont des modules partagés : on repart d'un annuaire vide).
+  require('../mobile/profile-views').setGlobalDrivers({});require('../mobile/event-views').setGlobalDrivers({});
+  const c=browser(async url=>{if(url==='/api/global-drivers')return reply({error:'ko'},503);return reply({slug:'cup',name:'Cup',data:{}});});
+  c.sandbox.window.gdspMobileProfiles={event:()=>({drivers:[driver],ratings:[],history:()=>[]})};
+  await tick();c.sandbox.location.hash='#pilots=cup';await c.listeners.hashchange();
+  assert.match(c.content.innerHTML,/<strong>Alice<\/strong>/);assert.doesNotMatch(c.content.innerHTML,/driver-flag/);assert.doesNotMatch(c.content.innerHTML,/Chargement…/);
 });

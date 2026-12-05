@@ -169,6 +169,15 @@
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');return r.json();};
+  // Annuaire global des pilotes (nationalités → drapeaux), commun à tous les événements.
+  // Un échec ne bloque jamais l'affichage : sans annuaire, pas de drapeau.
+  let globalDriversPromise=null;
+  function loadGlobalDrivers(){
+    if(!globalDriversPromise)globalDriversPromise=request('/api/global-drivers')
+      .then(list=>{const registry=list&&list.drivers&&typeof list.drivers==='object'&&!Array.isArray(list.drivers)?list.drivers:{};for(const views of [window.gdspMobileEventViews,window.gdspMobileProfileViews])if(views&&typeof views.setGlobalDrivers==='function')views.setGlobalDrivers(registry);})
+      .catch(()=>{});
+    return globalDriversPromise;
+  }
   async function loadGlobalProfiles(){
     if(!window.gdspMobileProfiles||!window.gdspMobileProfileViews)throw new Error('Moteur de profils indisponible. Recharge l’application.');
     const [catalog,exclusions]=await Promise.all([request('/api/events'),request('/api/global-exclusions')]);
@@ -291,6 +300,7 @@
     const tab=driverRoute||match||view&&['detail','car','circuit','pilots','replay'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more'].includes(hash)?hash:'home';
     updateSubnav(hash);
     document.querySelectorAll('[data-nav]').forEach(el=>{if(el.dataset.nav===tab)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+    if(driverRoute||globalRoute||view&&['detail','pilots','replay'].includes(view[1]))await loadGlobalDrivers();
     if(background!==true)content.innerHTML='<div class="loading">Chargement…</div>';
     try{
       let html='';

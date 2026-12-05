@@ -56,6 +56,7 @@ function makeBrowser(extraEvents = [], extraFetch = null, browserOptions = {}) {
         if (custom) return custom;
       }
       if (url === '/api/global-exclusions') return response({ ids: {} });
+      if (url === '/api/global-drivers' && (!opts.method || opts.method === 'GET')) return response({ drivers: {} });
       if (url === '/api/events') return response({ events });
       if (url === '/api/events/' + encodeURIComponent(event.slug)) return response(event);
       return response({ ok: true }, 200);
@@ -177,7 +178,6 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
     penMap:{'0:0:alice':{timeAdd:3},'0:0:bob':{timeAdd:6},'champ:alice:1':{driverId:'alice',driverName:'Alice',pointsDelta:-2,note:'sanction'},'champ:bob:1':{driverId:'bob',driverName:'Bob',pointsDelta:2,note:'bonus'}},
     manualDrivers:{alice:{name:'Alice',team:'A modifiée'},bob:{name:'Bob',team:'B'}},
     driverPhotos:{alice:'data:image/png;base64,AAAA',bob:'data:image/png;base64,BBBB'},
-    driverNationalities:{alice:'FR',bob:'BE'},
     ahEntrants:[{name:'Alice',team:'A',car:'car_a'},{name:'Bob',team:'B',car:'car_b'},{name:'Charlie',team:'C',car:'car_c'}]
   }};
   let typed='Alice';
@@ -199,7 +199,7 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
   assert.ok(saved.sessions.flatMap(s=>s.events).some(e=>e.aid==='alice'&&e.bid==='bob'),'le journal brut est conservé');
   assert.deepEqual(saved.ahEntrants.map(e=>e.name),['Bob','Charlie']);assert.ok(!saved.driverPhotos.alice);assert.equal(saved.driverPhotos.bob,'data:image/png;base64,BBBB');
   assert.ok(!saved.manualDrivers.alice);assert.equal(saved.manualDrivers.bob.team,'B');
-  assert.ok(!saved.driverNationalities.alice,'nationalité du pilote supprimé retirée');assert.equal(saved.driverNationalities.bob,'BE');assert.deepEqual(Object.keys(saved.penMap),['0:0:bob','champ:bob:1']);
+  assert.deepEqual(Object.keys(saved.penMap),['0:0:bob','champ:bob:1']);
   typed='Charlie';
   await vm.runInContext("deleteDriverFromEvent(entrantOnlyDeletionCandidates()[0].id)",sandbox);
   saved=calls.filter(c=>c.url==='/api/events/delete-driver/data'&&c.method==='POST').at(-1).body;
@@ -1113,16 +1113,26 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
     penMap:{},driverNationalities:{alice:' fr ',bob:'ZZ',carol:42},
     ahEntrants:[{name:'Charlie',team:'C',car:'car_c'}]
   }};
+  // Annuaire global servi par le serveur (fichier data/global-drivers.json) : les saisies vont ici, jamais dans l'événement.
+  const registry={drivers:{}};
   const {sandbox,getElementById,calls}=makeBrowser([custom],(url,opts={})=>{
     if(url==='/api/events/flags-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
     if(url==='/api/events/flags-cup/data'&&opts.method==='POST'){custom.data=JSON.parse(opts.body);return response({ok:true});}
+    if(url==='/api/global-drivers'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(registry)));
+    if(url==='/api/global-drivers'&&opts.method==='PUT'){registry.drivers=JSON.parse(opts.body).drivers;return response({ok:true});}
     return null;
   });
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
   await vm.runInContext("switchEvent('flags-cup')",sandbox);
   const run=src=>vm.runInContext(src,sandbox);
-  // Valeurs stockées : normalisées, sinon ignorées (aucune image cassée, aucun chemin externe).
-  assert.equal(run("driverNationality('alice')"),'FR');assert.equal(run("driverNationality('bob')"),'','code hors liste ignoré');assert.equal(run("driverNationality('carol')"),'','valeur non textuelle ignorée');assert.equal(run("driverNationality('inconnu')"),'');
+  // Annuaire global chargé au démarrage + saisies antérieures stockées dans l'événement : normalisées, sinon ignorées.
+  assert.equal(JSON.stringify(run('globalDriverRegistry')),'{}');
+  assert.equal(run("driverNationality('alice')"),'FR','saisie antérieure de l’événement toujours lue');assert.equal(run("driverNationality('bob')"),'','code hors liste ignoré');assert.equal(run("driverNationality('carol')"),'','valeur non textuelle ignorée');assert.equal(run("driverNationality('inconnu')"),'');
+  registry.drivers.alice={name:'Alice',nationality:'it'};
+  await run('loadGlobalDrivers()');
+  assert.equal(run("driverNationality('alice')"),'IT','l’annuaire global prime sur la saisie de l’événement');assert.equal(run('globalDriverRegistry.alice.name'),'Alice');
+  registry.drivers.alice={nationality:'XX'};await run('loadGlobalDrivers()');
+  assert.equal(JSON.stringify(run('globalDriverRegistry')),'{}','entrée invalide écartée à la lecture');
   const flag='<img class="driver-flag" src="/assets/flags/fr.svg" alt="Drapeau : France" title="France" loading="lazy">';
   assert.equal(run("driverFlag('alice')"),flag);assert.equal(run("driverFlag('bob')"),'');assert.equal(run("driverFlag('inconnu')"),'');
   assert.equal(run("countryLabel('BE')"),'Belgique');
@@ -1148,18 +1158,21 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
   assert.match(html,/<datalist id="adm-nationality-options"><option value="AC">[^<]+<\/option>/);assert.match(html,/<option value="FR">France<\/option><option value="GA">Gabon<\/option>/);assert.match(html,/<option value="GB">Royaume-Uni<\/option>/);assert.equal((html.match(/<option value="[A-Z]{2}">/g)||[]).length,vm.runInContext('eventFlagCodes.size',sandbox),'une suggestion par code pays');
   assert.match(html,/aria-label="Nationalité de Alice"[^>]*list="adm-nationality-options"[^>]*value="FR"/);assert.match(html,/aria-label="Nationalité de Bob"[^>]*value=""/);
   assert.ok((html.match(/saveDriverNationality\(this\)/g)||[]).length>=2,'un bouton Nationalité par pilote');
-  // Enregistrement : code saisi normalisé, persisté dans data.driverNationalities, lu par le rendu.
+  assert.match(html,/annuaire global des pilotes/,'le texte explique que la saisie est globale');
+  // Enregistrement : code saisi normalisé, écrit dans l'annuaire global (PUT /api/global-drivers) — jamais dans l'événement.
+  const dataSaves=()=>calls.filter(c=>c.url.endsWith('/data')).length;
   sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:' be '})}};
   await run('saveDriverNationality(button)');
-  let saved=calls.findLast(c=>c.url.endsWith('/data')).body;
-  assert.equal(saved.driverNationalities.alice,'BE');assert.equal(custom.data.driverNationalities.alice,'BE');
+  assert.deepEqual(calls.findLast(c=>c.url==='/api/global-drivers'&&c.method==='PUT').body.drivers.alice,{nationality:'BE',name:'Alice'});
+  assert.deepEqual(registry.drivers.alice,{nationality:'BE',name:'Alice'});
   assert.equal(run("driverNationality('alice')"),'BE');assert.equal(run("driverFlag('alice')"),flag.replace('fr.svg','be.svg').replace(/France/g,'Belgique'));
   assert.match(getElementById('event-poster-status').textContent,/Nationalité enregistrée pour Alice \(Belgique\)/);
-  // Retrait : champ vidé → entrée supprimée, plus de drapeau.
+  assert.equal(custom.data.driverNationalities.alice,' fr ','les données de l’événement ne sont pas modifiées');assert.equal(dataSaves(),0);
+  // Retrait : champ vidé → entrée supprimée de l'annuaire ; la saisie antérieure de l'événement redevient visible.
   sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:''})}};
   await run('saveDriverNationality(button)');
-  saved=calls.findLast(c=>c.url.endsWith('/data')).body;
-  assert.ok(!('alice' in saved.driverNationalities),'entrée retirée');assert.equal(run("driverFlag('alice')"),'');
+  assert.ok(!('alice' in calls.findLast(c=>c.url==='/api/global-drivers'&&c.method==='PUT').body.drivers),'entrée retirée de l’annuaire');
+  assert.equal(run("driverNationality('alice')"),'FR','retombée sur la saisie antérieure de l’événement');
   // Inscrit AssettoHosting sans résultat : même champ, calé sur l'identifiant de sa fiche pilote.
   const charlieId=run("eventDrivers().find(d=>d.name==='Charlie').id");
   assert.match(charlieId,/^ah-entrant-/);
@@ -1169,16 +1182,76 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
   const deletionRow={dataset:{id:'ah-entrant:charlie'},querySelector:()=>({value:' ch '})};
   sandbox.button={parentElement:deletionRow,closest:sel=>sel==='[data-driver-id]'?{dataset:{driverId:charlieId},querySelector:()=>({value:' ch '})}:deletionRow};
   await run('saveDriverNationality(button)');
-  assert.equal(calls.findLast(c=>c.url.endsWith('/data')).body.driverNationalities[charlieId],'CH');
+  assert.deepEqual(registry.drivers[charlieId],{nationality:'CH',name:'Charlie'},'identifiant de fiche pilote + nom conservés');assert.equal(dataSaves(),0,'aucune écriture dans l’événement');
   assert.equal(run("driverNationality("+JSON.stringify(charlieId)+")"),'CH');assert.ok(run('driverGrid(eventDrivers())').includes('<h3><img class="driver-flag" src="/assets/flags/ch.svg" alt="Drapeau : Suisse" title="Suisse" loading="lazy">Charlie</h3>'),'vignette de l’inscrit : drapeau');
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
   assert.match(getElementById('app').innerHTML,new RegExp('aria-label="Nationalité de Charlie"[^>]*value="CH"'));
   // Code invalide : rien n'est enregistré, message explicite.
-  const before=calls.filter(c=>c.url.endsWith('/data')).length;
+  const before=calls.filter(c=>c.url==='/api/global-drivers'&&c.method==='PUT').length;
   sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:'XX'})}};
   await run('saveDriverNationality(button)');
-  assert.equal(calls.filter(c=>c.url.endsWith('/data')).length,before,'aucune sauvegarde pour un code invalide');
+  assert.equal(calls.filter(c=>c.url==='/api/global-drivers'&&c.method==='PUT').length,before,'aucune sauvegarde pour un code invalide');
   assert.match(getElementById('event-poster-status').textContent,/Code pays invalide pour Alice/);
+  // Échec serveur : message d'erreur, bandeau d'alerte avec relecture / nouvel envoi, liste locale conservée.
+  const failing=makeBrowser([custom],(url,opts={})=>{
+    if(url==='/api/events/flags-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/global-drivers'&&opts.method==='PUT')return response({error:'ko'},500);
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext("switchEvent('flags-cup');adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()",failing.sandbox);
+  failing.sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:' be '})}};
+  await vm.runInContext('saveDriverNationality(button)',failing.sandbox);
+  assert.match(failing.getElementById('event-poster-status').textContent,/non enregistrée sur le serveur/);
+  assert.match(failing.getElementById('app').innerHTML,/sauvegarde serveur non confirmée/,'bandeau d’alerte');
+  assert.match(failing.getElementById('app').innerHTML,/Réessayer la sauvegarde locale vers le serveur/);
+  assert.equal(vm.runInContext("driverNationality('alice')",failing.sandbox),'BE','la saisie locale reste affichée');
+});
+
+test('Annuaire pilotes (Administration → Outils du paddock) : tous les pilotes de tous les événements, nationalité globale, filtre',async()=>{
+  const custom={slug:'flags-cup',name:'Coupe Drapeaux',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8,6]},data:{
+    sessions:[{type:'RACE',date:'2026-11-01T21:00:00Z',track:'spa',results:[{id:'alice',name:'Alice',team:'A',grid:1,laps:12,best:89000,time:1200000},{id:'bob',name:'Bob',team:'B',grid:2,laps:12,best:90000,time:1210000}],laps:[],events:[]}],
+    penMap:{},ahEntrants:[{name:'Charlie',team:'C',car:'car_c'},{name:'Alice',team:'A',car:'car_a'},{name:'GDSP Broadcast',team:'',car:'svc'}]
+  }};
+  const registry={drivers:{bob:{name:'Bob',nationality:'BE'}}};
+  const {sandbox,getElementById,calls}=makeBrowser([custom],(url,opts={})=>{
+    if(url==='/api/events/flags-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/global-drivers'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(registry)));
+    if(url==='/api/global-drivers'&&opts.method==='PUT'){registry.drivers=JSON.parse(opts.body).drivers;return response({ok:true});}
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const run=src=>vm.runInContext(src,sandbox);
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='driverdir';page='admin';render()");
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  let html=getElementById('app').innerHTML;
+  assert.match(html,/<h2>Annuaire des pilotes<\/h2>/);assert.match(html,/indépendante des événements/);assert.match(html,/Sauvegarde complète/);
+  assert.match(html,/<option value="FR">France<\/option>/);assert.doesNotMatch(html,/Chargement des événements/,'tous les événements sont chargés');
+  run("filterDriverDirectory('ali')");
+  // La liste est l'union des pilotes de tous les événements du catalogue (données chargées à la demande).
+  const names=JSON.parse(JSON.stringify(run('allEventsDriverDirectory().map(d=>d.name)')));
+  for(const name of ['Alice','Bob','Charlie'])assert.ok(names.includes(name),'annuaire : '+name);
+  assert.ok(names.length>3,'pilotes de l’autre événement du catalogue également listés');assert.ok(calls.some(c=>c.url==='/api/events/flags-cup'),'données de chaque événement chargées');
+  assert.ok(!names.includes('GDSP Broadcast'),'inscrits de service exclus');
+  const directory=JSON.parse(JSON.stringify(run('allEventsDriverDirectory()')));
+  const alice=directory.find(d=>d.name==='Alice'),charlie=directory.find(d=>d.name==='Charlie');
+  assert.deepEqual([...alice.events],['flags-cup']);assert.equal(charlie.id,run("'ah-entrant-'+shaShort('charlie')"),'même identifiant synthétique que la fiche pilote (eventDrivers)');
+  assert.ok(html.includes('<td><img class="driver-flag" src="/assets/flags/be.svg" alt="Drapeau : Belgique" title="Belgique" loading="lazy"><b>Bob</b></td>'),'drapeau de l’annuaire devant le nom');
+  assert.match(html,new RegExp('aria-label="Nationalité de Bob"[^>]*value="BE"'));assert.match(html,new RegExp('aria-label="Nationalité de Alice"[^>]*value=""'));
+  assert.ok(html.includes(directory.length+' pilote(s) · 1 nationalité(s) renseignée(s)'),'compteur');
+  assert.ok(html.includes('id="adm-driverdir-rows"'),'corps de table filtrable');
+  // Enregistrement depuis l'annuaire (aucun événement courant sélectionné) : identifiant et nom conservés.
+  const row={dataset:{},querySelector:()=>({value:' it '})};
+  sandbox.button={parentElement:row,closest:sel=>sel==='[data-driver-id]'?{dataset:{driverId:alice.id,driverName:'Alice'},querySelector:()=>({value:' it '})}:row};
+  await run('saveDriverNationality(button)');
+  assert.deepEqual(registry.drivers[alice.id],{nationality:'IT',name:'Alice'});assert.equal(run('globalDriverRegistry['+JSON.stringify(alice.id)+'].nationality'),'IT');
+  assert.match(getElementById('event-poster-status').textContent,/Nationalité enregistrée pour Alice \(Italie\)/);
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='driverdir';page='admin';render()");
+  html=getElementById('app').innerHTML;
+  assert.ok(html.includes('<td><img class="driver-flag" src="/assets/flags/it.svg" alt="Drapeau : Italie" title="Italie" loading="lazy"><b>Alice</b></td>'));
+  // Le drapeau de l'annuaire s'affiche aussi sur le Classement global et la fiche globale (inter-événements).
+  assert.equal(run("driverFlag("+JSON.stringify(alice.id)+")"),'<img class="driver-flag" src="/assets/flags/it.svg" alt="Drapeau : Italie" title="Italie" loading="lazy">');
+  assert.ok(calls.filter(c=>c.url.endsWith('/data')).length===0,'l’annuaire n’écrit jamais dans un événement');
 });
 
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
