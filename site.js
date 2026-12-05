@@ -1916,7 +1916,23 @@ function ahSkinImage(entrant,ctx=eventContext){
   if(!server||!valid(entrant?.car)||!valid(entrant?.skin))return '';
   return '/api/ah-skin-preview?'+new URLSearchParams({server,model:entrant.car,skin:entrant.skin});
 }
+// Pilote connu (résultats) correspondant à un inscrit AssettoHosting, sans ambiguïté de nom.
+function driverForEntrant(entrant){
+  if(!entrant||!entrant.name)return null;
+  const norm=s=>String(s||'').trim().toLocaleLowerCase('fr');
+  const found=allDrivers().filter(d=>norm(d.name)===norm(entrant.name));
+  if(found.length!==1)return null;
+  const e=entrantForDriver(found[0]);
+  if(!e||norm(e.car)!==norm(entrant.car)||norm(e.skin)!==norm(entrant.skin))return null;
+  return found[0];
+}
 function entrantSkinImage(entrant,ctx=eventContext){
+  // Même visuel que les classements et la fiche pilote : photo dédiée du pilote d'abord,
+  // puis livrée importée dans la fiche voiture, puis aperçu AssettoHosting.
+  if(ctx===eventContext){
+    const d=driverForEntrant(entrant);
+    if(d){const photo=driverPhoto(d.id);if(photo)return photo;}
+  }
   const model=entrant?.car,skin=entrant?.skin;
   const sheets=Array.isArray(ctx?.data?.carSheets)?ctx.data.carSheets:[];
   const local=sheets.find(c=>c&&(c.id===model||c.name===model))?.liveries?.find(l=>l&&l.id===skin&&isSafeCarMedia(l.image));
@@ -5120,8 +5136,8 @@ function renderDriverDirectory(){
 // ---------- Mise en page : vignettes des fiches PNG et de la grille Pilotes ----------
 // Réglages numériques bornés, servis par /api/layout-settings (lecteurs : tous les visiteurs,
 // écriture : administrateurs). Variables CSS --pilot-* lues par assets/pilot-grid.css.
-const LAYOUT_RULES={png:{podiumThumbW:{min:80,max:200,def:150,label:'largeur de la vignette du podium'},podiumThumbH:{min:40,max:90,def:80,label:'hauteur de la vignette du podium'},tableThumbW:{min:60,max:160,def:100,label:'largeur des miniatures du tableau'}},pilots:{columns:{min:2,max:8,def:5,label:'nombre de vignettes par ligne'},ratio:{min:1.4,max:3.4,def:2.4,step:0.1,label:'format de la vignette (largeur ÷ hauteur)'},padding:{min:0,max:40,def:14,label:'marge autour de la voiture'}}};
-function layoutDefaults(){const out={png:{},pilots:{}};for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const [k,r] of Object.entries(rules))out[g][k]=r.def;return out;}
+const LAYOUT_RULES={png:{podiumThumbW:{min:80,max:200,def:150,label:'largeur de la vignette du podium'},podiumThumbH:{min:40,max:90,def:80,label:'hauteur de la vignette du podium'},tableThumbW:{min:60,max:160,def:100,label:'largeur des miniatures du tableau'}},pilots:{columns:{min:2,max:8,def:5,label:'nombre de vignettes par ligne'},ratio:{min:1.4,max:3.4,def:2.4,step:0.1,label:'format de la vignette (largeur ÷ hauteur)'},padding:{min:0,max:40,def:14,label:'marge autour de la voiture'}},site:{sheetCarW:{min:200,max:900,def:500,label:'largeur maximale de la voiture dans la fiche pilote (px)'},rankingThumbW:{min:60,max:220,def:140,label:'largeur de la miniature Voiture des classements (px)'},entrantsThumbW:{min:64,max:240,def:128,label:'largeur de la livrée dans Pilotes engagés (px)'}}};
+function layoutDefaults(){const out={};for(const [g,rules] of Object.entries(LAYOUT_RULES)){out[g]={};for(const [k,r] of Object.entries(rules))out[g][k]=r.def;}return out;}
 let layoutSettings=layoutDefaults(),layoutSettingsWarning='';
 // Valeurs absentes = défaut ; hors bornes ou non numériques = défaut (le serveur refuse à l'écriture).
 function sanitizeLayoutSettings(input){
@@ -5142,6 +5158,23 @@ function applyPilotLayoutVars(target,settings){
   const g=(settings||layoutSettings).pilots;
   if(target&&typeof target.style.setProperty==='function'){target.style.setProperty('--pilot-cols',String(g.columns));target.style.setProperty('--pilot-ratio',String(g.ratio));target.style.setProperty('--pilot-pad',String(g.padding)+'px');}
 }
+// Vignettes du site hors grille Pilotes : voiture de la fiche pilote (« Voiture engagée »),
+// miniature « Voiture » des classements, livrée du tableau « Pilotes engagés ». Une largeur par
+// vignette ; la hauteur garde la proportion actuelle (500×175, 140×38, 128×72).
+function siteThumbBox(key,width){
+  const ratio={sheetCarW:175/500,rankingThumbW:38/140,entrantsThumbW:72/128}[key]||1;
+  const w=Math.max(0,Math.round(Number(width)||0));
+  return {w,h:Math.max(1,Math.round(w*ratio))};
+}
+function applySiteLayoutVars(target,settings){
+  if(!target||typeof target.style.setProperty!=='function')return;
+  const given=(settings||layoutSettings).site||{};
+  for(const [key,wVar,hVar] of [['sheetCarW','--drv-car-max-w','--drv-car-max-h'],['rankingThumbW','--car-thumb-w','--car-thumb-h'],['entrantsThumbW','--entrant-skin-w','--entrant-skin-h']]){
+    const rule=LAYOUT_RULES.site[key],n=Number(given[key]);
+    const box=siteThumbBox(key,Number.isFinite(n)&&n>=rule.min&&n<=rule.max?n:rule.def);
+    target.style.setProperty(wVar,box.w+'px');target.style.setProperty(hVar,box.h+'px');
+  }
+}
 function applyLayoutSettings(settings){
   layoutSettings=sanitizeLayoutSettings(settings);
   refreshEventLayout();
@@ -5155,7 +5188,7 @@ function eventLayoutSettings(evCtx){
 }
 function effectiveLayout(){return eventLayoutSettings(eventContext);}
 function refreshEventLayout(){
-  try{applyPilotLayoutVars(document.documentElement,effectiveLayout());}catch(_){}
+  try{const settings=effectiveLayout(),root=document.documentElement;applyPilotLayoutVars(root,settings);applySiteLayoutVars(root,settings);}catch(_){}
 }
 async function loadLayoutSettings(){
   try{
@@ -5191,11 +5224,38 @@ function layoutNumberField(id,label,value,rule,handler){
 }
 function renderLayoutAdmin(){
   const p=layoutSettings.png,g=layoutSettings.pilots;
-  return `${layoutSettingsStatus()}<h2>Mise en page par défaut</h2><p class="note">Taille des vignettes dans les <b>fiches Discord PNG</b> (podium et tableau) et dans la <b>grille Pilotes</b> du site : ce sont les <b>valeurs par défaut de tous les événements</b> (enregistrées sur le serveur, appliquées à tous les visiteurs). Chaque événement peut avoir les siennes : <b>Événements → Création &amp; modification d'événement → Mise en page des vignettes</b>. Les aperçus suivent les champs avant enregistrement.</p><div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><p class="note">Vignette du podium (P1–P3) et miniatures du tableau complet ; le bord droit reste fixe, les noms s'adaptent.</p><div class="adm-layout-fields">${layoutNumberField('lay-podium-w','Podium · largeur (px)',p.podiumThumbW,LAYOUT_RULES.png.podiumThumbW,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-podium-h','Podium · hauteur (px)',p.podiumThumbH,LAYOUT_RULES.png.podiumThumbH,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-table-w','Tableau · largeur (px)',p.tableThumbW,LAYOUT_RULES.png.tableThumbW,'onchange="previewDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="lay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="lay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><p class="note">Vignettes par ligne, format (largeur ÷ hauteur) et marge autour de la voiture.</p><div class="adm-layout-fields">${layoutNumberField('lay-pilots-cols','Vignettes par ligne',g.columns,LAYOUT_RULES.pilots.columns,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-ratio','Format (largeur ÷ hauteur)',g.ratio,LAYOUT_RULES.pilots.ratio,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-pad','Marge autour de la voiture (px)',g.padding,LAYOUT_RULES.pilots.padding,'oninput="applyPilotPreview()"')}</div><div class="adm-layout-preview" id="lay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div><p class="controls"><button type="button" class="btn" onclick="saveLayoutSettingsAdmin()">Enregistrer la mise en page</button> <button type="button" class="btn secondary" onclick="resetLayoutSettingsAdmin()">Valeurs par défaut</button> <span class="note" id="lay-status" role="status"></span></p>`;
+  return `${layoutSettingsStatus()}<h2>Mise en page par défaut</h2><p class="note">Taille des vignettes dans les <b>fiches Discord PNG</b> (podium et tableau), dans la <b>grille Pilotes</b> et dans les autres tableaux et fiches du site (fiche pilote, classements, pilotes engagés) : ce sont les <b>valeurs par défaut de tous les événements</b> (enregistrées sur le serveur, appliquées à tous les visiteurs). Chaque événement peut avoir les siennes : <b>Événements → Création &amp; modification d'événement → Mise en page des vignettes</b>. Les aperçus suivent les champs avant enregistrement.</p><div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><p class="note">Vignette du podium (P1–P3) et miniatures du tableau complet ; le bord droit reste fixe, les noms s'adaptent.</p><div class="adm-layout-fields">${layoutNumberField('lay-podium-w','Podium · largeur (px)',p.podiumThumbW,LAYOUT_RULES.png.podiumThumbW,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-podium-h','Podium · hauteur (px)',p.podiumThumbH,LAYOUT_RULES.png.podiumThumbH,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-table-w','Tableau · largeur (px)',p.tableThumbW,LAYOUT_RULES.png.tableThumbW,'onchange="previewDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="lay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="lay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><p class="note">Vignettes par ligne, format (largeur ÷ hauteur) et marge autour de la voiture.</p><div class="adm-layout-fields">${layoutNumberField('lay-pilots-cols','Vignettes par ligne',g.columns,LAYOUT_RULES.pilots.columns,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-ratio','Format (largeur ÷ hauteur)',g.ratio,LAYOUT_RULES.pilots.ratio,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-pad','Marge autour de la voiture (px)',g.padding,LAYOUT_RULES.pilots.padding,'oninput="applyPilotPreview()"')}</div><div class="adm-layout-preview" id="lay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div>${siteLayoutPanelHtml('lay-',layoutSettings)}</div><p class="controls"><button type="button" class="btn" onclick="saveLayoutSettingsAdmin()">Enregistrer la mise en page</button> <button type="button" class="btn secondary" onclick="resetLayoutSettingsAdmin()">Valeurs par défaut</button> <span class="note" id="lay-status" role="status"></span></p>`;
+}
+// Identifiants des champs de mise en page : préfixe 'lay-' (Outils du paddock) ou 'evlay-' (événement).
+const LAYOUT_FIELD_IDS={png:{podiumThumbW:'podium-w',podiumThumbH:'podium-h',tableThumbW:'table-w'},pilots:{columns:'pilots-cols',ratio:'pilots-ratio',padding:'pilots-pad'},site:{sheetCarW:'site-sheet-w',rankingThumbW:'site-rank-w',entrantsThumbW:'site-entrants-w'}};
+function layoutFormIds(prefix){const out={};for(const [g,keys] of Object.entries(LAYOUT_FIELD_IDS)){out[g]={};for(const [k,suffix] of Object.entries(keys))out[g][k]=prefix+suffix;}return out;}
+// Panneau « Vignettes du site » (fiche pilote, classements, pilotes engagés) + aperçu aux dimensions choisies.
+function siteThumbsPreviewHtml(settings,prefix){
+  const s=sanitizeLayoutSettings(settings).site;
+  const sheet=siteThumbBox('sheetCarW',s.sheetCarW),rank=siteThumbBox('rankingThumbW',s.rankingThumbW),ent=siteThumbBox('entrantsThumbW',s.entrantsThumbW);
+  let sample='';
+  try{const d=eventDrivers().find(x=>discordSkinSrc(x));if(d)sample=discordSkinSrc(d);}catch(_){}
+  if(!sample)sample='/assets/alan.jpg?v=6';
+  const img=cls=>`<img class="${cls}" src="${esc(sample)}" alt="" loading="lazy" onerror="this.hidden=true">`;
+  return `<div class="adm-thumbs-preview" id="${prefix}site-preview" style="--car-thumb-w:${rank.w}px;--car-thumb-h:${rank.h}px;--drv-car-max-w:${sheet.w}px;--drv-car-max-h:${sheet.h}px;--entrant-skin-w:${ent.w}px;--entrant-skin-h:${ent.h}px">`
+    +`<figure style="width:${sheet.w}px"><span>Fiche pilote · Voiture engagée (max ${sheet.w}×${sheet.h})</span><div class="drv-car-stage" style="min-height:0;padding:0">${img('driver-car')}</div></figure>`
+    +`<figure><span>Classements · Voiture (${rank.w}×${rank.h})</span>${img('car-thumb')}</figure>`
+    +`<figure><span>Accueil · Pilotes engagés · Livrée (${ent.w}×${ent.h})</span>${img('ev-entrant-skin')}</figure></div>`;
+}
+function siteLayoutPanelHtml(prefix,settings){
+  const ids=layoutFormIds(prefix),s=sanitizeLayoutSettings(settings).site,rules=LAYOUT_RULES.site;
+  const f=(key,label)=>layoutNumberField(ids.site[key],label,s[key],rules[key],`oninput="applySiteLayoutPreview('${prefix}')"`);
+  return `<div class="panel" style="grid-column:1 / -1"><h3>Vignettes du site (hors grille Pilotes)</h3><p class="note">Taille de la voiture dans la <b>fiche pilote</b> (« Voiture engagée »), de la miniature <b>Voiture</b> des <b>classements</b> et de la <b>livrée</b> du tableau <b>Pilotes engagés</b> de l'accueil de l'événement. Une largeur par vignette, la hauteur garde la proportion actuelle ; l'aperçu suit les champs.</p><div class="adm-layout-fields">${f('sheetCarW','Fiche pilote · largeur max de la voiture (px)')}${f('rankingThumbW','Classements · miniature Voiture (px)')}${f('entrantsThumbW','Pilotes engagés · livrée (px)')}</div>${siteThumbsPreviewHtml(settings,prefix)}</div>`;
+}
+// Aperçu des vignettes du site : préfixe 'lay-' (Outils du paddock) ou 'evlay-' (événement).
+function applySiteLayoutPreview(prefix){
+  const el=document.getElementById((prefix||'lay-')+'site-preview');
+  applySiteLayoutVars(el,prefix==='evlay-'?eventLayoutFormSettings():layoutFormSettings());
 }
 function readLayoutForm(){
-  const v=id=>{const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(id):null;return el&&el.value!==undefined&&el.value!==''?Number(el.value):NaN;};
-  return {png:{podiumThumbW:v('lay-podium-w'),podiumThumbH:v('lay-podium-h'),tableThumbW:v('lay-table-w')},pilots:{columns:v('lay-pilots-cols'),ratio:v('lay-pilots-ratio'),padding:v('lay-pilots-pad')}};
+  const ids=layoutFormIds('lay-'),v=id=>{const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(id):null;return el&&el.value!==undefined&&el.value!==''?Number(el.value):NaN;};
+  const out={};for(const g of Object.keys(ids)){out[g]={};for(const k of Object.keys(ids[g]))out[g][k]=v(ids[g][k]);}
+  return out;
 }
 // Champs vides ou hors bornes : valeur actuelle conservée (le serveur refuserait).
 function layoutFormSettings(){
@@ -5226,8 +5286,9 @@ async function saveLayoutSettingsAdmin(){
   if(el)el.textContent=ok?'Mise en page enregistrée et appliquée à tous les visiteurs.':'Non enregistré : '+(layoutSettingsWarning||'réessaie.');
 }
 function resetLayoutSettingsAdmin(){
-  for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const [k,r] of Object.entries(rules)){const el=document.getElementById({png:{podiumThumbW:'lay-podium-w',podiumThumbH:'lay-podium-h',tableThumbW:'lay-table-w'},pilots:{columns:'lay-pilots-cols',ratio:'lay-pilots-ratio',padding:'lay-pilots-pad'}}[g][k]);if(el)el.value=String(r.def);}
-  applyPilotPreview();
+  const ids=layoutFormIds('lay-');
+  for(const [g,rules] of Object.entries(LAYOUT_RULES))for(const k of Object.keys(rules)){const el=document.getElementById(ids[g][k]);if(el)el.value=String(rules[k].def);}
+  applyPilotPreview();applySiteLayoutPreview('lay-');
   const status=document.getElementById('lay-status');if(status)status.textContent='Valeurs par défaut rétablies dans les champs (à enregistrer).';
 }
 function exclusionsStatus(){
@@ -5746,15 +5807,15 @@ function removeEventSportingRule(index){
   const box=document.getElementById('evinfo-sporting-rules');
   if(box)box.innerHTML=renderEventSportingRuleRows(rows);
 }
-function eventLayoutFormIds(){return {png:{podiumThumbW:'evlay-podium-w',podiumThumbH:'evlay-podium-h',tableThumbW:'evlay-table-w'},pilots:{columns:'evlay-pilots-cols',ratio:'evlay-pilots-ratio',padding:'evlay-pilots-pad'}};}
+function eventLayoutFormIds(){return layoutFormIds('evlay-');}
 function renderEventLayoutEditor(){
   const own=eventContext&&eventContext.data&&eventContext.data.layout&&typeof eventContext.data.layout==='object'?eventContext.data.layout:null;
   const cur=effectiveLayout(),g=cur.pilots;
   const field=(group,key,label,handler)=>{const id=eventLayoutFormIds()[group][key],r=LAYOUT_RULES[group][key];return layoutNumberField(id,label,cur[group][key],r,handler);};
   return `<div id="evlay-section" style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
-    <div class="adm-subhead"><div><div class="eyebrow">Mise en page des vignettes · cet événement</div><h3>Fiches Discord PNG &amp; grille Pilotes</h3></div><span class="tag ${own?'live':''}">${own?'Réglages propres à cet événement':'Valeurs par défaut'}</span></div>
+    <div class="adm-subhead"><div><div class="eyebrow">Mise en page des vignettes · cet événement</div><h3>Fiches Discord PNG, grille Pilotes &amp; vignettes du site</h3></div><span class="tag ${own?'live':''}">${own?'Réglages propres à cet événement':'Valeurs par défaut'}</span></div>
     <p class="note">Les vignettes peuvent différer d'un événement à l'autre : ces réglages sont enregistrés <b>avec cet événement</b> et remplacent les valeurs par défaut (Outils du paddock → Mise en page par défaut). Aperçus : la fiche PNG se dessine avec les champs ci-dessous ; la grille suit la saisie.</p>
-    <div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><div class="adm-layout-fields">${field('png','podiumThumbW','Podium · largeur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','podiumThumbH','Podium · hauteur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','tableThumbW','Tableau · largeur (px)','onchange="previewEventDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewEventDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="evlay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="evlay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><div class="adm-layout-fields">${field('pilots','columns','Vignettes par ligne','oninput="applyEventPilotPreview()"')}${field('pilots','ratio','Format (largeur ÷ hauteur)','oninput="applyEventPilotPreview()"')}${field('pilots','padding','Marge autour de la voiture (px)','oninput="applyEventPilotPreview()"')}</div><div class="adm-layout-preview" id="evlay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div>
+    <div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><div class="adm-layout-fields">${field('png','podiumThumbW','Podium · largeur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','podiumThumbH','Podium · hauteur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','tableThumbW','Tableau · largeur (px)','onchange="previewEventDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewEventDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="evlay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="evlay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><div class="adm-layout-fields">${field('pilots','columns','Vignettes par ligne','oninput="applyEventPilotPreview()"')}${field('pilots','ratio','Format (largeur ÷ hauteur)','oninput="applyEventPilotPreview()"')}${field('pilots','padding','Marge autour de la voiture (px)','oninput="applyEventPilotPreview()"')}</div><div class="adm-layout-preview" id="evlay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div>${siteLayoutPanelHtml('evlay-',cur)}</div>
     <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn small" onclick="saveEventLayoutForm()">💾 Enregistrer la mise en page de cet événement</button><button type="button" class="btn secondary small" onclick="resetEventLayoutForm()" ${own?'':'disabled'}>↩ Revenir aux valeurs par défaut</button><span class="note" id="evlay-status" role="status"></span></div>
   </div>`;
 }

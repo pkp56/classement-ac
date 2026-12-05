@@ -247,5 +247,5 @@ test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /ap
   assert.equal(backupJson.events[0].slug, 'open-test');
   assert.deepEqual(backupJson.globalExclusions, { ids: { steam_hidden_1: true } });
   assert.equal(backupJson.globalDrivers.alice.nationality, 'FR');assert.equal(backupJson.globalDrivers.alice.name, 'Alice');
-  assert.deepEqual(backupJson.layoutSettings, { png: { podiumThumbW: 150, podiumThumbH: 80, tableThumbW: 90 }, pilots: { columns: 4, ratio: 2.4, padding: 14 } });
+  assert.deepEqual(backupJson.layoutSettings, { png: { podiumThumbW: 150, podiumThumbH: 80, tableThumbW: 90 }, pilots: { columns: 4, ratio: 2.4, padding: 14 }, site: { sheetCarW: 500, rankingThumbW: 140, entrantsThumbW: 128 } });
 });

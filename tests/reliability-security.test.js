@@ -239,28 +239,28 @@ test('local : annuaire pilotes lisible par tous, écriture administrateur valid�
   assert.equal(await fs.readFile(drivers,'utf8'),'broken json');
 });
 
-test('local : mise en page (vignettes PNG et grille Pilotes) — lecture de tous, écriture administrateur bornée, fichier illisible signalé',async t=>{
+test('local : mise en page (vignettes PNG, grille Pilotes, vignettes du site) — lecture de tous, écriture administrateur bornée, fichier illisible signalé',async t=>{
   const {call,login,layout}=await server(t);
   const headers={'content-type':'application/json'};
   let r=await call('/api/layout-settings');assert.equal(r.status,200);let j=await r.json();
-  assert.deepEqual(j.png,{podiumThumbW:150,podiumThumbH:80,tableThumbW:100});assert.deepEqual(j.pilots,{columns:5,ratio:2.4,padding:14});assert.equal(j.updated_at,null);assert.equal(j.rules.png.podiumThumbW.min,80);
+  assert.deepEqual(j.png,{podiumThumbW:150,podiumThumbH:80,tableThumbW:100});assert.deepEqual(j.pilots,{columns:5,ratio:2.4,padding:14});assert.deepEqual(j.site,{sheetCarW:500,rankingThumbW:140,entrantsThumbW:128});assert.equal(j.updated_at,null);assert.equal(j.rules.png.podiumThumbW.min,80);assert.equal(j.rules.site.sheetCarW.min,200);
   assert.equal((await call('/api/layout-settings',{method:'PUT',headers,body:'{"png":{"tableThumbW":80}}'})).status,401);
   await assert.rejects(fs.readFile(layout),'ENOENT');
   const token=await login();const auth={...headers,authorization:'Bearer '+token};
   // Hors bornes / non numériques / groupe invalide : 400 avec message, rien d'écrit.
-  for(const body of ['{"png":{"podiumThumbW":500}}','{"pilots":{"columns":"beaucoup"}}','{"pilots":{"ratio":0.5}}','{"png":[]}','{"pilots":{"padding":-1}}']){
+  for(const body of ['{"png":{"podiumThumbW":500}}','{"pilots":{"columns":"beaucoup"}}','{"pilots":{"ratio":0.5}}','{"png":[]}','{"pilots":{"padding":-1}}','{"site":{"rankingThumbW":9999}}','{"site":{"sheetCarW":"large"}}','{"site":{"entrantsThumbW":10}}','{"site":[]}']){
     r=await call('/api/layout-settings',{method:'PUT',headers:auth,body});assert.equal(r.status,400,body);assert.equal((await r.json()).code,'invalid-layout');
   }
   await assert.rejects(fs.readFile(layout),'ENOENT');
   // Valeurs valides (partielles : les autres gardent leur défaut), arrondis, fichier + horodatage.
-  r=await call('/api/layout-settings',{method:'PUT',headers:auth,body:JSON.stringify({png:{podiumThumbW:'199.6',podiumThumbH:60},pilots:{columns:4,ratio:1.85,padding:0}})});
+  r=await call('/api/layout-settings',{method:'PUT',headers:auth,body:JSON.stringify({png:{podiumThumbW:'199.6',podiumThumbH:60},pilots:{columns:4,ratio:1.85,padding:0},site:{sheetCarW:'640.4',rankingThumbW:100}})});
   assert.equal(r.status,200);j=await r.json();assert.equal(j.ok,true);
-  assert.deepEqual(j.png,{podiumThumbW:200,podiumThumbH:60,tableThumbW:100});assert.deepEqual(j.pilots,{columns:4,ratio:1.9,padding:0});assert.ok(Date.parse(j.updated_at));
-  const onDisk=JSON.parse(await fs.readFile(layout,'utf8'));assert.equal(onDisk.pilots.columns,4);assert.equal(onDisk.updated_by,'staff');
+  assert.deepEqual(j.png,{podiumThumbW:200,podiumThumbH:60,tableThumbW:100});assert.deepEqual(j.pilots,{columns:4,ratio:1.9,padding:0});assert.deepEqual(j.site,{sheetCarW:640,rankingThumbW:100,entrantsThumbW:128});assert.ok(Date.parse(j.updated_at));
+  const onDisk=JSON.parse(await fs.readFile(layout,'utf8'));assert.equal(onDisk.pilots.columns,4);assert.equal(onDisk.site.rankingThumbW,100);assert.equal(onDisk.updated_by,'staff');
   j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,200);assert.equal(j.pilots.ratio,1.9);assert.equal(j.rules.pilots.ratio.step,0.1);
   // Valeur hors bornes dans le fichier : défaut à la lecture (jamais de mise en page cassée), pas d'erreur 503.
-  await fs.writeFile(layout,JSON.stringify({png:{podiumThumbW:9999},pilots:{columns:3}}));
-  j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,150);assert.equal(j.pilots.columns,3);
+  await fs.writeFile(layout,JSON.stringify({png:{podiumThumbW:9999},pilots:{columns:3},site:{entrantsThumbW:72}}));
+  j=await (await call('/api/layout-settings')).json();assert.equal(j.png.podiumThumbW,150);assert.equal(j.pilots.columns,3);assert.equal(j.site.entrantsThumbW,72);assert.equal(j.site.rankingThumbW,140);
   await fs.writeFile(layout,'broken');r=await call('/api/layout-settings');assert.equal(r.status,503);assert.equal((await r.json()).code,'layout-unavailable');
   assert.equal((await call('/api/layout-settings',{method:'PUT',headers:auth,body:'{}'})).status,200,'réenregistrement possible après fichier illisible');
 });
