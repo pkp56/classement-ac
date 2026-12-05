@@ -110,8 +110,11 @@ Détails, variables d'environnement, simulateur de test et limites :
 
 ## Barème (mis à jour)
 
-- 41 / 38 / 35 / 32 / 30 / 28 / 26 / 24 / 22 / 20 / 18 / 17 / 16 / 15 / 14 / 13 / 12 / 11 / 10 / 9 / 8 / 7 / 6 / 5 / 4 / 3 / 2 / 1 points pour les 28 premières places ; 0 au-delà.
+- **Un barème par événement.** Chaque événement porte son propre barème (`points_config`) : échelle des points, bonus pole, bonus meilleur tour, doublement des courses d'1 h, distance minimale, nombre de manches Joker, coefficient Global. C'est lui — pas le barème par défaut du site — qui calcule les classements Général / Joker / équipes, les points par session, les fiches Discord et la version mobile. Il se règle à la création de l'événement ou dans **Administration → Événements → Barème du championnat** (« Enregistrer le barème » recalcule tout l'événement).
+- Les « Lignes du règlement sportif » de la page Présentation sont des textes d'affichage : l'administration signale en rouge quand ils contredisent le barème appliqué (échelle, pole, meilleur tour), et « 🔄 Régénérer les lignes du règlement depuis le barème » aligne le texte affiché sur la règle réellement calculée.
+- Barème par défaut : 41 / 38 / 35 / 32 / 30 / 28 / 26 / 24 / 22 / 20 / 18 / 17 / 16 / 15 / 14 / 13 / 12 / 11 / 10 / 9 / 8 / 7 / 6 / 5 / 4 / 3 / 2 / 1 points pour les 28 premières places ; 0 au-delà.
 - Les manches d'1h doublent le barème ; le meilleur pilote en qualification reçoit le point de pole (+1, x2 en 1h). Les grilles inversées ne donnent pas de point de pole.
+- Bonus « Meilleur temps en course » (`fastestLapPoints`, 0 = absent du barème par défaut) : à chaque course, le pilote **classé** ayant le meilleur tour reçoit ces points au championnat (x2 en 1h, comme la pole). Un événement créé depuis un championnat AssettoHosting reprend automatiquement son bonus `BestLap`. Le Trophée du mérite garde son propre +1 meilleur tour.
 - Dans l'onglet Joker du championnat Lola T290, la manche au plus faible total est écartée du cumul, sans masquer les colonnes des manches.
 - Un pilote marque des points à condition d'avoir couvert ≥ 75% de la distance du vainqueur et de ne pas être DQ.
 - Pénalités commission = ajouts de temps en secondes sur le résultat de course (reclassement automatique), DQ/DNF/DNS commissaires, et bonus/retraits de points directs au championnat (général et Joker).

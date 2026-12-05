@@ -783,6 +783,95 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
 
 
 
+test('Administration / Événements : le barème du championnat (échelle, pole, meilleur tour) pilote les classements, l\'encadré public et les lignes du règlement',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  const adminHtml=getElementById('app').innerHTML;
+  assert.match(adminHtml,/Barème du championnat/);
+  assert.match(adminHtml,/id="evpts-scale"/);
+  assert.match(adminHtml,/id="evpts-pole"/);
+  assert.match(adminHtml,/id="evpts-fastest-lap"/);
+  assert.match(adminHtml,/id="evpts-joker"/);
+  assert.match(adminHtml,/id="evpts-coef"/);
+  assert.match(adminHtml,/Enregistrer le barème/);
+  assert.match(adminHtml,/Régénérer les lignes du règlement depuis le barème/);
+  // Le formulaire affiche le barème enregistré de l'événement (et non le barème par défaut du site).
+  const renderedScale=vm.runInContext('pointsConfig().pointsScale.join(", ")',sandbox);
+  assert.ok(adminHtml.includes('id="evpts-scale" type="text" value="'+renderedScale+'"'),'le formulaire affiche le barème fusionné de l\'événement');
+
+  // Situation de la capture : le règlement saisi (13-11-9-…, pole +1, meilleur tour +1) ne correspond pas au
+  // barème encore appliqué (41/38/35… par défaut, sans point du meilleur tour) → l'administration le signale.
+  vm.runInContext("eventContext.data.eventInfo={sportingRules:[{label:'Catégorie',value:'Alfa Romeo Giulietta Spider Racer'},{label:'Distribution des points',value:'13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1'},{label:'Bonus Pole Qualif',value:'+1 point'},{label:'Meilleur Temps en course',value:'+1 Point'}]};render()",sandbox);
+  const warned=getElementById('app').innerHTML;
+  assert.match(warned,/Règlement affiché ≠ barème appliqué/);
+  assert.match(warned,/13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1/);
+  assert.match(warned,/41 - 38 - 35 - 32 - 30/);
+
+  // Barème de la capture (Cup Giulietta Spider Racer) : 13-11-9-…-1, pole +1, meilleur tour +1, Global ×0.75.
+  getElementById('evpts-scale').value='13, 11, 9, 7, 6, 5, 4, 3, 2, 1';
+  getElementById('evpts-pole').value='1';
+  getElementById('evpts-fastest-lap').value='1';
+  getElementById('evpts-minpct').value='75';
+  getElementById('evpts-joker').value='0';
+  getElementById('evpts-coef').value='0.75';
+  getElementById('evpts-double').checked=true;
+  await vm.runInContext('saveEventPointsConfigForm()',sandbox);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.ok(put,'le barème est enregistré via PUT /api/events/<slug>');
+  const cfg=put.body.pointsConfig;
+  assert.deepEqual(cfg.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  assert.equal(cfg.polePoints,1);
+  assert.equal(cfg.fastestLapPoints,1);
+  assert.equal(cfg.minPercentDistance,0.75);
+  assert.equal(cfg.jokerCount,0);
+  assert.equal(cfg.globalCoef,0.75);
+  assert.equal(cfg.doubleLongRaces,true);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(pointsConfig())',sandbox)),cfg,'pointsConfig() suit le barème enregistré');
+  assert.match(getElementById('event-points-status').textContent,/Barème enregistré/);
+  assert.match(getElementById('event-points-status').textContent,/meilleur tour en course/);
+  assert.doesNotMatch(getElementById('app').innerHTML,/Règlement affiché ≠ barème appliqué/,'le règlement saisi correspond désormais au barème appliqué');
+
+  // Les points par course suivent l'échelle de l'événement (13 en tête, plus jamais 41) et le +1 meilleur tour
+  // est attribué à un seul pilote classé par course.
+  const race=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const race=rounds()[1].sessions.find(s=>s.type==='RACE');const withFl=new Map(sessionPoints(race));const saved=eventContext.pointsConfig;eventContext.pointsConfig={...saved,fastestLapPoints:0};const without=new Map(sessionPoints(race));eventContext.pointsConfig=saved;const diffs=[];for(const [id,p] of withFl){if((without.get(id)||0)!==p)diffs.push([id,p-(without.get(id)||0)]);}return {max:Math.max(...withFl.values()),maxWithout:Math.max(...without.values()),diffs};})())`,sandbox));
+  assert.equal(race.maxWithout,13,'la 1re place vaut 13 points (échelle de l\'événement), pas 41');
+  assert.deepEqual(race.diffs,[[race.diffs[0][0],1]]);
+  assert.ok(race.max===13||race.max===14,'la meilleure valeur de la course reste dans l\'échelle de l\'événement (13, ou 13 + 1 meilleur tour)');
+
+  // La page publique de l'événement montre le barème appliqué : coefficient, bonus du meilleur tour et lignes du règlement.
+  vm.runInContext("go('event')",sandbox);
+  const evHome=getElementById('app').innerHTML;
+  assert.match(evHome,/Coefficient Global<\/span><strong>×0\.75<\/strong><small>\+1 pt pole · \+1 pt meilleur tour · 75 % distance min\./);
+  assert.match(evHome,/Format &amp; Barème<\/h2><p class="note">Manches à course unique \(1h\) à points doublés · \+1 pt pole en qualification · \+1 pt meilleur tour en course · 75 % de distance minimale pour marquer des points\./);
+  assert.match(evHome,/Meilleur Temps en course/);
+  assert.match(evHome,/13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1/);
+
+  // Les lignes du règlement sportif se régénèrent depuis le barème réellement appliqué.
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  vm.runInContext('regenerateSportingRulesFromPoints()',sandbox);
+  const rulesHtml=getElementById('evinfo-sporting-rules').innerHTML;
+  assert.match(rulesHtml,/value="Distribution des points"/);
+  assert.match(rulesHtml,/value="13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1"/);
+  assert.match(rulesHtml,/value="Bonus Pole Qualif"/);
+  assert.match(rulesHtml,/value="\+1 point"/);
+  assert.match(rulesHtml,/value="Meilleur Temps en course"/);
+  assert.match(rulesHtml,/<input type="hidden" id="evinfo-rules-count" value="6">/);
+  assert.match(rulesHtml,/value="Règle Joker"/);
+  assert.match(getElementById('event-points-status').textContent,/régénérées depuis le barème/);
+});
+
+test('barème importé d\'un championnat AssettoHosting : le bonus BestLap devient le point du meilleur tour, sauf valeur GDSP explicite',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const fl=cfg=>JSON.parse(vm.runInContext(`eventContext.pointsConfig=${JSON.stringify(cfg)};JSON.stringify(pointsConfig().fastestLapPoints)`,sandbox));
+  assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:1}),1,'BestLap AH = +1 pt meilleur tour appliqué au championnat');
+  assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:1,fastestLapPoints:0}),1,'la valeur par défaut 0 ne masque pas le bonus AH');
+  assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:1,fastestLapPoints:2}),2,'une valeur GDSP explicite reste prioritaire');
+  assert.equal(fl({pointsScale:[13,11,9],polePoints:1}),0,'sans bonus AH ni GDSP : aucun point du meilleur tour');
+  assert.equal(fl({pointsScale:[13,11,9],polePoints:1,bestLapPoints:0}),0,'BestLap AH à 0 : aucun point du meilleur tour');
+});
+
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
   const {sandbox}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));

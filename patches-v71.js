@@ -214,6 +214,8 @@ function v82_calculate(){
   rs.forEach(r=>{(r.sessions||[]).forEach(s=>{if(s.type==='RACE'||s.type==='QUALIFY')s.results=mySortSession(s);});});
   const cfg=pointsConfig();const sc=cfg.pointsScale||DEFAULT_POINTS.pointsScale;
   const polePts=cfg.polePoints||0;
+  // Bonus « meilleur tour en course » du barème de l'événement (0 = aucun).
+  const flPts=Math.max(0,Number(cfg.fastestLapPoints)||0);
   const dbl=cfg.doubleLongRaces!==false;
   const minPct=cfg.minPercentDistance||DEFAULT_MIN_PCT;
 
@@ -264,6 +266,8 @@ function v82_calculate(){
         }
         // Meilleur tour / pas de pénalité / qualif battue
         if(isClassed(p,wl,wt,ml)){
+          // Point(s) du meilleur tour au championnat (parmi les classés), comme la pole.
+          if(flPts&&p.id===bestId)d.rounds[j]+=flPts*rm;
           if(p.id===bestId)d.merit[j]+=1*rm;
           // Pas de pénalité
           if(!p.hasPenalty&&!p.disqualified&&!p.comDQ&&!(p.comTimeAdd>0)&&!p.comDNF&&!p.comWarning){
@@ -303,6 +307,7 @@ function v82_sessionPoints(sess){
   const cfg=pointsConfig();
   const scale=cfg.pointsScale||DEFAULT_POINTS.pointsScale;
   const polePts=cfg.polePoints||0;
+  const flPts=Math.max(0,Number(cfg.fastestLapPoints)||0);
   const dbl=cfg.doubleLongRaces!==false;
   const minPct=cfg.minPercentDistance||DEFAULT_MIN_PCT;
   const rs=rounds();
@@ -332,14 +337,21 @@ function v82_sessionPoints(sess){
     if(laps>wl||(laps===wl&&p._t<wt)){wl=laps;wt=p._t;}
   }
   const minLaps=Math.max(1,Math.ceil(wl*minPct));
+  const classed=p=>wl>0&&!isDQ(p)&&Number.isFinite(p._t)&&p._t<1e18&&(p.laps||0)>=minLaps;
   let classifiedPosition=0;
   for(const p of arr){
     let pts=0;
-    if(wl>0&&!isDQ(p)&&Number.isFinite(p._t)&&p._t<1e18&&(p.laps||0)>=minLaps){
+    if(classed(p)){
       classifiedPosition++;
       pts=(scale[classifiedPosition-1]||0)*rm;
     }
     out.set(p.id,pts);
+  }
+  // Même règle que calculate() : meilleur tour parmi les pilotes classés uniquement.
+  if(flPts){
+    let best=Infinity,bestId=null;
+    for(const p of arr){if(!classed(p))continue;if(Number.isFinite(p.best)&&p.best>0&&p.best<best){best=p.best;bestId=p.id;}}
+    if(bestId!==null)out.set(bestId,(out.get(bestId)||0)+flPts*rm);
   }
   return out;
 }

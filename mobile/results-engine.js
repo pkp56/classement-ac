@@ -2,8 +2,8 @@
 // Adaptateur mobile pour le moteur de résultats partagé avec le site PC
 // (patches-v71.js). Les calculs utilisent des copies, jamais les données reçues.
 var sessions=[],penMap={},eventContext=null;
-var DEFAULT_POINTS={pointsScale:[41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1],polePoints:1,doubleLongRaces:true,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:5,globalCoef:1.0};
-function pointsConfig(){return Object.assign({},DEFAULT_POINTS,eventContext&&eventContext.pointsConfig||{});}
+var DEFAULT_POINTS={pointsScale:[41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1],polePoints:1,fastestLapPoints:0,doubleLongRaces:true,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:5,globalCoef:1.0};
+function pointsConfig(){const ev=eventContext&&eventContext.pointsConfig||{};const cfg=Object.assign({},DEFAULT_POINTS,ev);if(!(Number(cfg.fastestLapPoints)>0)&&Number(ev.bestLapPoints)>0)cfg.fastestLapPoints=Number(ev.bestLapPoints);return cfg;}
 function rounds(){
   const byDate=new Map(),typeOrder={QUALIFY:0,RACE:1,PRACTICE:2};
   sessions.filter(s=>s&&s.date).forEach(s=>{
