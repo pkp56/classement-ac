@@ -3055,7 +3055,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   assert.equal(run('layoutSettings.png.podiumThumbW'),150);assert.equal(run('layoutSettings.pilots.columns'),5);
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='layout';page='admin';render()");
   let html=getElementById('app').innerHTML;
-  assert.match(html,/<h2>Mise en page<\/h2>/);assert.match(html,/Fiches Discord PNG/);assert.match(html,/Grille Pilotes du site/);
+  assert.match(html,/<h2>Mise en page par défaut<\/h2>/);assert.match(html,/Fiches Discord PNG/);assert.match(html,/Grille Pilotes du site/);assert.match(html,/Événements → Création &amp; modification d'événement → Mise en page des vignettes/);
   assert.match(html,/id="lay-podium-w"[^>]*value="150"/);assert.match(html,/id="lay-podium-h"[^>]*value="80"/);assert.match(html,/id="lay-table-w"[^>]*value="100"/);
   assert.match(html,/id="lay-pilots-cols"[^>]*value="5"/);assert.match(html,/id="lay-pilots-ratio"[^>]*value="2\.4"/);assert.match(html,/id="lay-pilots-pad"[^>]*value="14"/);
   assert.match(html,/id="lay-pilots-preview" style="--pilot-cols:5;--pilot-ratio:2\.4;--pilot-pad:14px"/);
@@ -3113,6 +3113,84 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   const css=fs.readFileSync(path.join(root,'assets/pilot-grid.css'),'utf8'),index=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(css,/repeat\(var\(--pilot-cols,5\),minmax\(0,1fr\)\)/);assert.match(css,/aspect-ratio:var\(--pilot-ratio,2\.4\)/);assert.match(css,/padding:var\(--pilot-pad,14px\)/);
   assert.match(index,/pilot-grid\.css\?v=2/);
+});
+
+test('Mise en page par événement : Création & modification d’événement → Mise en page des vignettes, enregistrée avec l’événement (prime sur les valeurs par défaut)',async()=>{
+  const photos=Object.fromEntries(['alice','bob'].map(id=>[id,'data:image/png;base64,SKIN'+id.toUpperCase()]));
+  const custom={slug:'layout-cup',name:'Coupe Mise en page',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8,6]},data:{
+    sessions:[{type:'RACE',date:'2026-11-01T21:00:00Z',track:'spa',results:[{id:'alice',name:'Alice',team:'A',grid:1,laps:12,best:89000,time:1200000},{id:'bob',name:'Bob',team:'B',grid:2,laps:12,best:90000,time:1210000}],laps:[],events:[]}],
+    penMap:{},driverPhotos:photos
+  }};
+  // Valeurs par défaut du serveur (tous événements) : tableau 90 px. L'événement posera ses propres réglages.
+  const serverLayout={png:{tableThumbW:90}};
+  class FakeImage{constructor(){this.naturalWidth=36;this.naturalHeight=36;this._src='';}set src(v){this._src=v;setImmediate(()=>this.onload&&this.onload());}get src(){return this._src;}}
+  const skinDraws=[];
+  const {sandbox,getElementById,calls}=makeBrowser([custom],(url,opts={})=>{
+    if(url==='/api/events/layout-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/events/layout-cup/data'&&opts.method==='POST'){custom.data=JSON.parse(opts.body);return response({ok:true});}
+    if(url==='/api/layout-settings'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(serverLayout)));
+    return null;
+  },{Image:FakeImage});
+  sandbox.document.createElement=tag=>{
+    if(tag==='canvas')return {width:0,height:0,getContext(){return {fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',fillRect(){},strokeRect(){},fillText(){},save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(img,...rest){if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN'))skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3]});}};},toDataURL(){return 'data:image/png;base64,AAAA';}};
+    if(tag==='a')return {href:'',download:'',click(){}};
+    return {style:{}};
+  };
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const run=src=>vm.runInContext(src,sandbox);
+  await run("switchEvent('layout-cup')");
+  // Sans réglage propre : valeurs par défaut du serveur (tableau 90) + défauts intégrés ailleurs.
+  assert.deepEqual(JSON.parse(run('JSON.stringify(effectiveLayout())')),{png:{podiumThumbW:150,podiumThumbH:80,tableThumbW:90},pilots:{columns:5,ratio:2.4,padding:14}});
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()");
+  let html=getElementById('app').innerHTML;
+  assert.match(html,/Mise en page des vignettes · cet événement/);assert.match(html,/enregistrés <b>avec cet événement<\/b>/);
+  assert.match(html,/<span class="tag ">Valeurs par défaut<\/span>/);
+  assert.match(html,/id="evlay-podium-w"[^>]*value="150"/);assert.match(html,/id="evlay-table-w"[^>]*value="90"/,'champ pré-rempli avec la valeur par défaut du serveur');assert.match(html,/id="evlay-pilots-cols"[^>]*value="5"/);
+  assert.match(html,/id="evlay-pilots-preview" style="--pilot-cols:5;--pilot-ratio:2\.4;--pilot-pad:14px"/);assert.match(html,/<div class="pilot-grid" id="drivers">[\s\S]*Alice/);
+  assert.match(html,/onclick="resetEventLayoutForm\(\)" disabled/,'pas de réglage propre : retour désactivé');
+  // Aperçu PNG avec les champs (non enregistrés) : podium 180×80 collé au bord droit (x=314).
+  getElementById('evlay-podium-w').value='180';getElementById('evlay-pilots-cols').value='4';
+  await run('previewEventDiscordCardPng()');
+  assert.equal(getElementById('evlay-png-preview').src,'data:image/png;base64,AAAA');assert.match(getElementById('evlay-png-status').textContent,/Aperçu à jour \(non enregistré\)/);
+  assert.ok(skinDraws.some(d=>d.dx===367&&d.dw===74),'aperçu : vignette du podium 180 px (image centrée)');
+  const prevEl=getElementById('evlay-pilots-preview');prevEl.style.setProperty=(k,v)=>{prevEl.style[k]=String(v);};run('applyEventPilotPreview()');
+  assert.equal(prevEl.style['--pilot-cols'],'4');
+  // Enregistrement : stocké dans data.layout de l'événement (POST /data), jamais dans les réglages globaux.
+  await run('saveEventLayoutForm()');
+  const post=calls.findLast(c=>c.url==='/api/events/layout-cup/data'&&c.method==='POST');
+  assert.deepEqual(post.body.layout,{png:{podiumThumbW:180,podiumThumbH:80,tableThumbW:90},pilots:{columns:4,ratio:2.4,padding:14}});
+  assert.ok(calls.every(c=>c.url!=='/api/layout-settings'||c.method==='GET'),'les valeurs par défaut globales ne sont pas modifiées');
+  assert.equal(run('effectiveLayout().png.podiumThumbW'),180);assert.equal(run('effectiveLayout().pilots.columns'),4);
+  assert.match(getElementById('event-poster-status').textContent,/Mise en page enregistrée pour cet événement/);
+  html=getElementById('app').innerHTML;
+  assert.match(html,/<span class="tag live">Réglages propres à cet événement<\/span>/);assert.match(html,/id="evlay-podium-w"[^>]*value="180"/);assert.match(html,/id="evlay-pilots-cols"[^>]*value="4"/);
+  // La fiche générée pour cet événement utilise ses réglages ; un autre événement garde les valeurs par défaut.
+  skinDraws.length=0;await run('downloadRankingDiscordCard()');
+  assert.ok(skinDraws.some(d=>d.dx===367&&d.dw===74),'fiche : podium 180 px');
+  assert.ok(skinDraws.filter(d=>d.dy>=160&&d.dw===90).length===2,'fiche : miniatures du tableau à 90 px (valeur par défaut conservée)');
+  vm.runInContext("eventContext={slug:'autre',name:'Autre',kind:'open',data:{}}",sandbox);
+  assert.equal(run('effectiveLayout().png.podiumThumbW'),150,'autre événement sans réglage : valeurs par défaut');
+  await run("switchEvent('layout-cup')");
+  // Retour aux valeurs par défaut : data.layout retiré de l'événement.
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()");
+  await run('resetEventLayoutForm()');
+  assert.ok(!('layout' in custom.data),'réglage propre retiré');assert.equal(run('effectiveLayout().png.podiumThumbW'),150);assert.equal(run('effectiveLayout().png.tableThumbW'),90);
+  html=getElementById('app').innerHTML;assert.match(html,/<span class="tag ">Valeurs par défaut<\/span>/);
+  // Échec serveur : message explicite, réglages courants conservés.
+  getElementById('evlay-podium-w').value='170';
+  sandbox.__failLayout=true;
+  const failing=makeBrowser([custom],(url,opts={})=>{
+    if(url==='/api/events/layout-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/events/layout-cup/data'&&opts.method==='POST')return response({error:'ko'},500);
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const frun=src=>vm.runInContext(src,failing.sandbox);
+  await frun("switchEvent('layout-cup')");await frun("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()");
+  failing.getElementById('evlay-podium-w').value='170';
+  await frun('saveEventLayoutForm()');
+  assert.match(failing.getElementById('evlay-status').textContent,/Non enregistré :/);
+  assert.equal(frun('effectiveLayout().png.podiumThumbW'),150);
 });
 
 test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 clic et message 429 anti brute-force',async()=>{
