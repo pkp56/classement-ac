@@ -1072,6 +1072,39 @@ test('parseSportingRulesToPoints : seules les règles clairement décrites sont 
   assert.match(getElementById('event-points-status').textContent,/Rien à appliquer/);
 });
 
+test('Point du meilleur tour : rappel du barème sur les Classements, badge sur les Résultats et diagnostic administrateur',async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`eventContext.pointsConfig={...pointsConfig(),pointsScale:[13,11,9,7,6,5,4,3,2,1],polePoints:1,fastestLapPoints:1,doubleLongRaces:false,jokerCount:0};`,sandbox);
+  // Classements : le barème réellement appliqué est rappelé sous le titre.
+  await vm.runInContext("go('classement')",sandbox);
+  const rankHtml=getElementById('app').innerHTML;
+  assert.match(rankHtml,/<b>Barème appliqué :<\/b> échelle 13\/11\/9\/7\/6… \(10 places\) · pole \+1 · meilleur tour en course \+1 · 75 % de distance · /);
+  // Résultats : le détenteur du meilleur tour (parmi les classés) porte un badge +1, un seul par course.
+  vm.runInContext("round=rounds().findIndex(r=>r.sessions.some(s=>s.type==='RACE'))",sandbox);
+  const raceIdx=JSON.parse(vm.runInContext("JSON.stringify(rounds()[round].sessions.map((s,i)=>s.type==='RACE'?i:-1).filter(i=>i>=0))",sandbox));
+  const holders=[];
+  for(const idx of raceIdx){
+    vm.runInContext(`sessionIndex=${idx};eventtab='resultats';go('manches')`,sandbox);
+    const html=getElementById('app').innerHTML;
+    assert.equal((html.match(/\+\d+ meilleur tour<\/span>/g)||[]).length,1,'une seule ligne prime par course');
+    holders.push(html.match(/<b>([^<]+)<\/b><\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>[^<]*<span class="tag"[^>]*>\+1 meilleur tour/)?.[1]||'');
+    assert.equal((html.match(/title="Meilleur tour en course : \+1 pt au championnat/g)||[]).length,1);
+  }
+  // Diagnostic administrateur : mêmes pilotes, même bonus, course par course.
+  const diag=vm.runInContext('fastestLapDiagnosis()',sandbox);
+  assert.match(diag,/^Barème : meilleur tour en course = \+1 pt par course \(parmi les pilotes classés\)\. /);
+  assert.equal((diag.match(/→ \+1 pt/g)||[]).length,raceIdx.length);
+  for(const name of holders)if(name)assert.ok(diag.includes(name),'le détenteur '+name+' est nommé dans le diagnostic');
+  // Bonus à 0 : aucun badge, le diagnostic et le rappel du barème le disent.
+  vm.runInContext("eventContext.pointsConfig={...pointsConfig(),fastestLapPoints:0}",sandbox);
+  vm.runInContext(`sessionIndex=${raceIdx[0]};go('manches')`,sandbox);
+  assert.doesNotMatch(getElementById('app').innerHTML,/meilleur tour<\/span>/);
+  assert.match(vm.runInContext('fastestLapDiagnosis()',sandbox),/bonus à 0 dans le barème/);
+  await vm.runInContext("go('classement')",sandbox);
+  assert.match(getElementById('app').innerHTML,/meilleur tour en course aucun · 75 % de distance/);
+});
+
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
   const {sandbox}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));

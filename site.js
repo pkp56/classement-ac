@@ -138,6 +138,52 @@ function jokerDescription(){
   const count=Number(pointsConfig().jokerCount)||0;
   return count?`Les ${count} meilleurs totaux de manche sont conservés.`:'Toutes les manches sont conservées.';
 }
+// Résumé lisible du barème réellement appliqué aux classements de cet événement.
+function appliedBaremeLabel(){
+  const cfg=pointsConfig();
+  const scale=Array.isArray(cfg.pointsScale)?cfg.pointsScale:DEFAULT_POINTS.pointsScale;
+  return [
+    `échelle ${scale.slice(0,5).join('/')}… (${scale.length} places)`,
+    `pole +${Number(cfg.polePoints)||0}`,
+    `meilleur tour en course ${Number(cfg.fastestLapPoints)>0?'+'+cfg.fastestLapPoints:'aucun'}`,
+    `${Math.round((cfg.minPercentDistance||0.75)*100)} % de distance`,
+    cfg.doubleLongRaces!==false?'course unique 1 h ×2':'course unique 1 h ×1',
+    jokerEnabled()?`Joker : ${Number(cfg.jokerCount)>0?cfg.jokerCount+' meilleures manches':'toutes les manches'}`:'sans Joker'
+  ].join(' · ');
+}
+// Détenteur du meilleur tour en course parmi les pilotes classés (même règle que le moteur).
+function raceFastestLapHolder(s){
+  if(!s||s.type!=='RACE')return null;
+  const cfg=pointsConfig(),minPct=cfg.minPercentDistance||0.75;
+  const arr=typeof sortSession==='function'?sortSession(s):(s.results||[]);
+  const isDQ=p=>p._dq||p.comDNS||p.comDQ||p.disqualified;
+  const timed=p=>Number.isFinite(p._t)&&p._t<1e18;
+  let wl=0,wt=1e18;
+  for(const x of arr){if(isDQ(x)||!timed(x))continue;const L=x.laps||0;if(L>wl||(L===wl&&x._t<wt)){wl=L;wt=x._t;}}
+  const anyBest=arr.some(x=>Number.isFinite(x.best)&&x.best>0);
+  const pts=Math.max(0,Number(cfg.fastestLapPoints)||0);
+  if(!wl)return {id:null,best:0,anyBest,pts,winnerLaps:0};
+  const ml=Math.max(1,Math.ceil(wl*minPct));
+  let best=Infinity,id=null;
+  for(const x of arr){if(isDQ(x)||!timed(x)||(x.laps||0)<ml)continue;if(Number.isFinite(x.best)&&x.best>0&&x.best<best){best=x.best;id=x.id;}}
+  return {id,best:Number.isFinite(best)?best:0,anyBest,pts,winnerLaps:wl};
+}
+// Diagnostic administrateur : qui reçoit le point du meilleur tour, course par course.
+function fastestLapDiagnosis(){
+  const cfg=pointsConfig(),fl=Math.max(0,Number(cfg.fastestLapPoints)||0);
+  const parts=[];
+  rounds().forEach((r,j)=>{
+    (r.sessions||[]).forEach((s,sj)=>{
+      if(!s||s.type!=='RACE')return;
+      const h=raceFastestLapHolder(s);
+      const who=h.id?(allDrivers().find(d=>d.id===h.id)||{}).name||'pilote':'';
+      parts.push(`M${j+1} · course ${sj}: `+(h.id
+        ?`${who} (${fmt(h.best)}) → ${fl?'+'+fl+' pt':'bonus à 0 dans le barème'}`
+        :(h.winnerLaps?(h.anyBest?'aucun pilote classé avec un meilleur tour':'aucun meilleur tour enregistré (champ « best » absent)'):'aucun classé')));
+    });
+  });
+  return `Barème : meilleur tour en course = ${fl?'+'+fl+' pt par course (parmi les pilotes classés)':'aucun'}. `+(parts.length?parts.join(' · '):'Aucune course importée.');
+}
 
 // ---------- Helpers génériques ----------
 const labelsLegacy={accueil:'Accueil',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
@@ -1643,7 +1689,7 @@ function ranking(){
     const hasAdj=ds.some(d=>d.pointsAdj);
     rows=table(['Pos.','N°','Pilote',carHead,...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),ranktab==='joker'?'Total Joker':'Total'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d[value]}</b></td></tr>`));
   }
-  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?(jokerOn?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:'Points des pilotes cumulés par équipe, toutes manches comprises.'):ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p>${rows}</div>`;
+  return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?(jokerOn?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:'Points des pilotes cumulés par équipe, toutes manches comprises.'):ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p><p class="note" style="margin-top:-8px"><b>Barème appliqué :</b> ${esc(appliedBaremeLabel())}.</p>${rows}</div>`;
 }
 
 // ---------- Espace Événement unifié (Accueil événement + Classements + Résultats + Pilotes) ----------
@@ -3063,6 +3109,7 @@ function manche(){
 
   const rows=sortSession(s);
   const ptsMap=typeof sessionPoints==='function'?sessionPoints(s):new Map();
+  const flHolder=s.type==='RACE'?raceFastestLapHolder(s):null;
   const winner=s.type==='RACE'?rows.find(x=>!x._dq&&!x.comDNF&&!x.comDNS&&Number.isFinite(x._t)&&x._t<1e17):null;
   function penaltyLabel(x){
     const tags=[];
@@ -3095,7 +3142,7 @@ function manche(){
 
   const resultrows=s.type==='QUALIFY'
     ?rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x._adjustedBest??x.best)}</td>${penaltyCell(x)}${pointsCell(x)}</tr>`)
-    :rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.grid??'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x.best)}</td>${penaltyCell(x)}<td>${i===0&&winner?'Tête':gapTo(x,winner)}</td><td>${i===0?'—':gapTo(x,rows[i-1])}</td>${pointsCell(x)}</tr>`);
+    :rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.grid??'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x.best)}${flHolder&&flHolder.id===x.id&&flHolder.pts>0?` <span class="tag" title="Meilleur tour en course : +${flHolder.pts} pt au championnat (barème de l'événement)">+${flHolder.pts} meilleur tour</span>`:''}</td>${penaltyCell(x)}<td>${i===0&&winner?'Tête':gapTo(x,winner)}</td><td>${i===0?'—':gapTo(x,rows[i-1])}</td>${pointsCell(x)}</tr>`);
 
   function raceClock(ts,start){
     if(typeof ts!=='number'||typeof start!=='number')return '—';
@@ -6214,6 +6261,7 @@ function renderEventPointsEditor(){
       <button type="button" class="btn secondary small" onclick="regenerateSportingRulesFromPoints()">🔄 Régénérer les lignes du règlement depuis le barème</button>
       <span class="muted">Puis « 💾 Enregistrer la présentation » pour publier les lignes régénérées.</span>
       <button type="button" class="btn secondary small" onclick="applySportingRulesFromEditor()">📥 Appliquer les lignes du règlement au barème</button>
+      <button type="button" class="btn secondary small" onclick="setEventPointsStatus(fastestLapDiagnosis(),false)">🔍 Qui reçoit le point du meilleur tour ?</button>
       <span class="muted">Lit la distribution des points, la pole, le meilleur tour, la distance, la course 1 h et le Joker saisis dans « Lignes du règlement sportif ».</span>
     </div>
     <p id="event-points-status" class="note" role="status" style="color:#132d35"></p>
