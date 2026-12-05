@@ -3267,7 +3267,7 @@ async function renderDiscordCardPng(card,options){
   const preview=!!(options&&options.preview);
   if(!card||!Array.isArray(card.rows)||!card.rows.length){if(!preview)alert('Aucun résultat disponible pour générer la carte.');return preview?'':undefined;}
   // Tailles des vignettes : réglage « Mise en page » (ou valeurs du formulaire pour l'aperçu).
-  const pngLay=Object.assign({},layoutSettings.png,(options&&options.png)||{});
+  const pngLay=Object.assign({},(options&&options.layout?sanitizeLayoutSettings(options.layout):effectiveLayout()).png,(options&&options.png)||{});
   const podiumW=Math.max(80,Math.min(200,Number(pngLay.podiumThumbW)||150)),podiumH=Math.max(40,Math.min(90,Number(pngLay.podiumThumbH)||80)),tableW=Math.max(60,Math.min(160,Number(pngLay.tableThumbW)||100));
   const logoImg=await loadGdspLogoImage();
   const skinImages=card.skinColumn?await loadDiscordSkinImages(card.rows):new Map();
@@ -5144,7 +5144,18 @@ function applyPilotLayoutVars(target,settings){
 }
 function applyLayoutSettings(settings){
   layoutSettings=sanitizeLayoutSettings(settings);
-  try{applyPilotLayoutVars(document.documentElement);}catch(_){}
+  refreshEventLayout();
+}
+// Réglages de l'événement courant : data.layout de l'événement prime, sinon les valeurs par
+// défaut du serveur (Administration → Outils du paddock → Mise en page par défaut), sinon les
+// valeurs intégrées. Les vignettes peuvent ainsi différer d'un événement à l'autre.
+function eventLayoutSettings(evCtx){
+  const d=evCtx&&evCtx.data&&typeof evCtx.data==='object'?evCtx.data.layout:null;
+  return sanitizeLayoutSettings(Object.assign({},layoutSettings,d&&typeof d==='object'?d:{}));
+}
+function effectiveLayout(){return eventLayoutSettings(eventContext);}
+function refreshEventLayout(){
+  try{applyPilotLayoutVars(document.documentElement,effectiveLayout());}catch(_){}
 }
 async function loadLayoutSettings(){
   try{
@@ -5180,7 +5191,7 @@ function layoutNumberField(id,label,value,rule,handler){
 }
 function renderLayoutAdmin(){
   const p=layoutSettings.png,g=layoutSettings.pilots;
-  return `${layoutSettingsStatus()}<h2>Mise en page</h2><p class="note">Taille des vignettes dans les <b>fiches Discord PNG</b> (podium et tableau) et dans la <b>grille Pilotes</b> du site. Les réglages sont <b>enregistrés sur le serveur</b> et appliqués à tous les visiteurs ; les aperçus suivent les champs avant enregistrement.</p><div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><p class="note">Vignette du podium (P1–P3) et miniatures du tableau complet ; le bord droit reste fixe, les noms s'adaptent.</p><div class="adm-layout-fields">${layoutNumberField('lay-podium-w','Podium · largeur (px)',p.podiumThumbW,LAYOUT_RULES.png.podiumThumbW,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-podium-h','Podium · hauteur (px)',p.podiumThumbH,LAYOUT_RULES.png.podiumThumbH,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-table-w','Tableau · largeur (px)',p.tableThumbW,LAYOUT_RULES.png.tableThumbW,'onchange="previewDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="lay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="lay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><p class="note">Vignettes par ligne, format (largeur ÷ hauteur) et marge autour de la voiture.</p><div class="adm-layout-fields">${layoutNumberField('lay-pilots-cols','Vignettes par ligne',g.columns,LAYOUT_RULES.pilots.columns,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-ratio','Format (largeur ÷ hauteur)',g.ratio,LAYOUT_RULES.pilots.ratio,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-pad','Marge autour de la voiture (px)',g.padding,LAYOUT_RULES.pilots.padding,'oninput="applyPilotPreview()"')}</div><div class="adm-layout-preview" id="lay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div><p class="controls"><button type="button" class="btn" onclick="saveLayoutSettingsAdmin()">Enregistrer la mise en page</button> <button type="button" class="btn secondary" onclick="resetLayoutSettingsAdmin()">Valeurs par défaut</button> <span class="note" id="lay-status" role="status"></span></p>`;
+  return `${layoutSettingsStatus()}<h2>Mise en page par défaut</h2><p class="note">Taille des vignettes dans les <b>fiches Discord PNG</b> (podium et tableau) et dans la <b>grille Pilotes</b> du site : ce sont les <b>valeurs par défaut de tous les événements</b> (enregistrées sur le serveur, appliquées à tous les visiteurs). Chaque événement peut avoir les siennes : <b>Événements → Création &amp; modification d'événement → Mise en page des vignettes</b>. Les aperçus suivent les champs avant enregistrement.</p><div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><p class="note">Vignette du podium (P1–P3) et miniatures du tableau complet ; le bord droit reste fixe, les noms s'adaptent.</p><div class="adm-layout-fields">${layoutNumberField('lay-podium-w','Podium · largeur (px)',p.podiumThumbW,LAYOUT_RULES.png.podiumThumbW,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-podium-h','Podium · hauteur (px)',p.podiumThumbH,LAYOUT_RULES.png.podiumThumbH,'onchange="previewDiscordCardPng()"')}${layoutNumberField('lay-table-w','Tableau · largeur (px)',p.tableThumbW,LAYOUT_RULES.png.tableThumbW,'onchange="previewDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="lay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="lay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><p class="note">Vignettes par ligne, format (largeur ÷ hauteur) et marge autour de la voiture.</p><div class="adm-layout-fields">${layoutNumberField('lay-pilots-cols','Vignettes par ligne',g.columns,LAYOUT_RULES.pilots.columns,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-ratio','Format (largeur ÷ hauteur)',g.ratio,LAYOUT_RULES.pilots.ratio,'oninput="applyPilotPreview()"')}${layoutNumberField('lay-pilots-pad','Marge autour de la voiture (px)',g.padding,LAYOUT_RULES.pilots.padding,'oninput="applyPilotPreview()"')}</div><div class="adm-layout-preview" id="lay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div><p class="controls"><button type="button" class="btn" onclick="saveLayoutSettingsAdmin()">Enregistrer la mise en page</button> <button type="button" class="btn secondary" onclick="resetLayoutSettingsAdmin()">Valeurs par défaut</button> <span class="note" id="lay-status" role="status"></span></p>`;
 }
 function readLayoutForm(){
   const v=id=>{const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(id):null;return el&&el.value!==undefined&&el.value!==''?Number(el.value):NaN;};
@@ -5685,9 +5696,9 @@ async function saveEventHomePatch(slug,mutator,okMessage){
       if(listed.data)listed.data=nextData;
     }
     if(currentSlug===slug&&eventContext){
-      eventContext.data=Object.assign({},eventContext.data||{},nextData);
-      if(!nextData.galleryImages&&eventContext.data)delete eventContext.data.galleryImages;
-      if(!nextData.eventInfo&&eventContext.data)delete eventContext.data.eventInfo;
+      // Les données renvoyées par le serveur font foi : une clé absente (ex. `layout` retiré,
+      // galleryImages / eventInfo supprimés) disparaît aussi du contexte local.
+      eventContext.data=Object.assign({},nextData);
     }
   }else{
     if(!eventContext)eventContext={slug:LEGACY_DEFAULT_SLUG,name:evName,kind:'championship',pointsConfig:DEFAULT_POINTS,data:{}};
@@ -5734,6 +5745,64 @@ function removeEventSportingRule(index){
   rows.splice(index,1);
   const box=document.getElementById('evinfo-sporting-rules');
   if(box)box.innerHTML=renderEventSportingRuleRows(rows);
+}
+function eventLayoutFormIds(){return {png:{podiumThumbW:'evlay-podium-w',podiumThumbH:'evlay-podium-h',tableThumbW:'evlay-table-w'},pilots:{columns:'evlay-pilots-cols',ratio:'evlay-pilots-ratio',padding:'evlay-pilots-pad'}};}
+function renderEventLayoutEditor(){
+  const own=eventContext&&eventContext.data&&eventContext.data.layout&&typeof eventContext.data.layout==='object'?eventContext.data.layout:null;
+  const cur=effectiveLayout(),g=cur.pilots;
+  const field=(group,key,label,handler)=>{const id=eventLayoutFormIds()[group][key],r=LAYOUT_RULES[group][key];return layoutNumberField(id,label,cur[group][key],r,handler);};
+  return `<div id="evlay-section" style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
+    <div class="adm-subhead"><div><div class="eyebrow">Mise en page des vignettes · cet événement</div><h3>Fiches Discord PNG &amp; grille Pilotes</h3></div><span class="tag ${own?'live':''}">${own?'Réglages propres à cet événement':'Valeurs par défaut'}</span></div>
+    <p class="note">Les vignettes peuvent différer d'un événement à l'autre : ces réglages sont enregistrés <b>avec cet événement</b> et remplacent les valeurs par défaut (Outils du paddock → Mise en page par défaut). Aperçus : la fiche PNG se dessine avec les champs ci-dessous ; la grille suit la saisie.</p>
+    <div class="grid admin-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="panel"><h3>Fiches Discord PNG</h3><div class="adm-layout-fields">${field('png','podiumThumbW','Podium · largeur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','podiumThumbH','Podium · hauteur (px)','onchange="previewEventDiscordCardPng()"')}${field('png','tableThumbW','Tableau · largeur (px)','onchange="previewEventDiscordCardPng()"')}</div><p class="controls"><button type="button" class="btn secondary small" onclick="previewEventDiscordCardPng()">🔄 Aperçu de la fiche</button> <span class="note" id="evlay-png-status" style="display:inline"></span></p><div class="adm-layout-preview"><img id="evlay-png-preview" alt="Aperçu de la fiche Discord PNG" hidden></div></div><div class="panel"><h3>Grille Pilotes du site</h3><div class="adm-layout-fields">${field('pilots','columns','Vignettes par ligne','oninput="applyEventPilotPreview()"')}${field('pilots','ratio','Format (largeur ÷ hauteur)','oninput="applyEventPilotPreview()"')}${field('pilots','padding','Marge autour de la voiture (px)','oninput="applyEventPilotPreview()"')}</div><div class="adm-layout-preview" id="evlay-pilots-preview" style="--pilot-cols:${g.columns};--pilot-ratio:${g.ratio};--pilot-pad:${g.padding}px">${pilotGridPreviewHtml()}</div></div></div>
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn small" onclick="saveEventLayoutForm()">💾 Enregistrer la mise en page de cet événement</button><button type="button" class="btn secondary small" onclick="resetEventLayoutForm()" ${own?'':'disabled'}>↩ Revenir aux valeurs par défaut</button><span class="note" id="evlay-status" role="status"></span></div>
+  </div>`;
+}
+function eventLayoutFormSettings(){
+  const ids=eventLayoutFormIds(),out=JSON.parse(JSON.stringify(effectiveLayout()));
+  const v=id=>{const el=document.getElementById(id);return el&&el.value!==undefined&&el.value!==''?Number(el.value):NaN;};
+  for(const [group,rules] of Object.entries(LAYOUT_RULES))for(const [key,r] of Object.entries(rules)){const n=v(ids[group][key]);if(Number.isFinite(n)&&n>=r.min&&n<=r.max)out[group][key]=r.step?Math.round(n*10)/10:Math.round(n);}
+  return out;
+}
+function applyEventPilotPreview(){
+  const el=document.getElementById('evlay-pilots-preview');
+  applyPilotLayoutVars(el,eventLayoutFormSettings());
+}
+async function previewEventDiscordCardPng(){
+  const status=document.getElementById('evlay-png-status'),img=document.getElementById('evlay-png-preview');
+  const card=(typeof buildRankingDiscordCardData==='function'&&buildRankingDiscordCardData())||(typeof buildSessionPodiumCardData==='function'&&buildSessionPodiumCardData());
+  if(!card){if(status)status.textContent='Aucune fiche à prévisualiser : importe d’abord des résultats.';return;}
+  if(status)status.textContent='Aperçu…';
+  const url=await renderDiscordCardPng(card,{preview:true,layout:eventLayoutFormSettings()});
+  if(url&&img){img.src=url;img.hidden=false;}
+  if(status)status.textContent=url?'Aperçu à jour (non enregistré).':'Aperçu indisponible sur ce navigateur.';
+}
+async function saveEventLayoutForm(){
+  if(!adminAuth)return;
+  const slug=currentSlug||LEGACY_DEFAULT_SLUG,status=document.getElementById('evlay-status');
+  if(status)status.textContent='Enregistrement…';
+  try{
+    const settings=eventLayoutFormSettings();
+    await saveEventHomePatch(slug,data=>{data.layout=settings;},'✓ Mise en page enregistrée pour cet événement (fiches PNG et grille Pilotes).');
+    refreshEventLayout();
+    const el=document.getElementById('evlay-status');if(el)el.textContent='Enregistré avec l’événement.';
+  }catch(e){
+    refreshEventLayout();render();
+    const el=document.getElementById('evlay-status');if(el){el.style.color='var(--red)';el.textContent='Non enregistré : '+(e&&e.message?e.message:e);}
+  }
+}
+async function resetEventLayoutForm(){
+  if(!adminAuth)return;
+  const slug=currentSlug||LEGACY_DEFAULT_SLUG,status=document.getElementById('evlay-status');
+  if(status)status.textContent='Enregistrement…';
+  try{
+    await saveEventHomePatch(slug,data=>{delete data.layout;},'✓ Cet événement revient aux valeurs par défaut de mise en page.');
+    refreshEventLayout();
+    const el=document.getElementById('evlay-status');if(el)el.textContent='Valeurs par défaut réappliquées.';
+  }catch(e){
+    refreshEventLayout();render();
+    const el=document.getElementById('evlay-status');if(el){el.style.color='var(--red)';el.textContent='Non enregistré : '+(e&&e.message?e.message:e);}
+  }
 }
 async function saveEventInfoForm(){
   if(!currentSlug&&backendMulti)return;
@@ -6468,6 +6537,7 @@ function renderEventsAdmin(){
       <button type="button" class="btn small" onclick="saveEventInfoForm()">💾 Enregistrer la présentation</button>
       <span class="muted">Astuce : pour ajouter des manches « À venir » au calendrier, utilise l'onglet <b>Manches</b>.</span>
     </div>
+    ${renderEventLayoutEditor()}
     <div style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
       <div class="eyebrow">Autres images · Galerie (${gallery.length} / 6)</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
@@ -6821,7 +6891,7 @@ function renderChampPointsPanel(){
 
 const adminEventTools=[['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes','Engagés et miniatures voiture'],['teams','Équipes','Affectations des pilotes'],['adjust','Commission','Décisions et pénalités'],['data','Sauvegardes','Données de cet événement']];
-const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page','Vignettes PNG & Pilotes'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
+const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page par défaut','Vignettes · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
   if(!slug)return;
   if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
@@ -7785,6 +7855,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 
 // ---------- RENDER ----------
 function render(){
+  refreshEventLayout();
   // Keep landing metadata consistent after in-app navigation as well as direct loads.
   if(document.querySelector&&window.location){
     const isLanding=isEventPage(page)&&eventContext;
