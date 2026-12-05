@@ -8,7 +8,7 @@ const source=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
 function browser(fetch){
   const listeners={},content={innerHTML:'',querySelector(){return null;},addEventListener(name,fn){listeners['content:'+name]=fn;}},output={innerHTML:'',textContent:''};
   const nav=['home','events','live','more'].map(value=>({dataset:{nav:value},attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}));
-  const subnavAnchors=['detail','pilots','car','circuit'].map(s=>({dataset:{sub:s},href:'',attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}));
+  const subnavAnchors=['detail','pilots','car','circuit','replay'].map(s=>({dataset:{sub:s},href:'',attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}));
   const bodyClasses=new Set();
   const body={classList:{add(c){bodyClasses.add(c)},remove(c){bodyClasses.delete(c)},toggle(c,force){if(force)bodyClasses.add(c);else bodyClasses.delete(c)},contains(c){return bodyClasses.has(c)}}};
   const subnav={hidden:true,querySelectorAll:sel=>sel==='a[data-sub]'?subnavAnchors:[]};
@@ -57,7 +57,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   assert.match(b.content.innerHTML,/Fiches circuit/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   // Barre d'événement : visible avec le bon repère sur les pages d'événement
   assert.equal(b.subnav.hidden,false);
-  assert.deepEqual(b.subnavAnchors.map(a=>a.href),['#detail=cup','#pilots=cup','#car=cup','#circuit=cup']);
+  assert.deepEqual(b.subnavAnchors.map(a=>a.href),['#detail=cup','#pilots=cup','#car=cup','#circuit=cup','#replay=cup']);
   assert.equal(b.subnavAnchors[3].attrs['aria-current'],'page');assert.equal(b.body.classList.contains('has-event-subnav'),true);
   b.sandbox.location.hash='#detail=cup';await b.listeners.hashchange();
   assert.equal(b.subnavAnchors[0].attrs['aria-current'],'page');assert.equal(b.subnavAnchors[3].attrs['aria-current'],undefined);
@@ -177,4 +177,33 @@ test('gestion serveur mobile : authentification, état des deux serveurs et comm
   await b.listeners['content:click']({target:button});
   assert.ok(calls.some(([url,options])=>url==='/api/server-manager/presets/local2/reconcile-stopped'&&JSON.parse(options.body).confirmation==='local2'));
   assert.match(b.output.textContent,/Blocage retiré/);
+});
+
+test('mobile : onglet Replay — une vidéo par course lue dans l’application, rien d’inventé sans vidéo',async()=>{
+  const b=browser(async url=>{
+    if(url==='/api/events/cup')return reply({slug:'cup',name:'Cup',kind:'cup',data:{}});
+    if(url==='/api/videos')return reply({files:[
+      {name:'cup-m1-course-2.mp4',slug:'cup',round:1,course:2,size:52428800,url:'/api/videos/cup-m1-course-2.mp4'},
+      {name:'other-m1-course-1.mp4',slug:'other',round:1,course:1,size:1,url:'/api/videos/other-m1-course-1.mp4'},
+      {name:'piege',slug:'cup',round:1,course:1,size:1,url:'https://evil.invalid/piege.mp4'}
+    ]});
+    throw Error('unexpected '+url);
+  });
+  b.sandbox.window.gdspMobileResults={calculate:()=>({standings:[],rounds:[{number:1,date:'2026-11-05',track:'monza',sessions:[{type:'RACE',results:[]},{type:'RACE',results:[]}]}]})};
+  await tick();
+  b.sandbox.location.hash='#replay=cup';await b.listeners.hashchange();
+  const html=b.content.innerHTML;
+  assert.match(html,/Replays vidéo/);assert.match(html,/1 vidéo disponible/);
+  assert.equal((html.match(/<video /g)||[]).length,1,'un lecteur par vidéo disponible');
+  assert.match(html,/<video controls preload="metadata" playsinline src="\/api\/videos\/cup-m1-course-2\.mp4"/);
+  assert.equal((html.match(/Vidéo à venir/g)||[]).length,1,'la course sans vidéo reste annoncée');
+  assert.doesNotMatch(html,/evil\.invalid|other-m1-course-1/,'jamais de vidéo d’un autre événement ni d’URL externe');
+  assert.doesNotMatch(html,/<iframe/);
+  assert.equal(b.nav[1].attrs['aria-current'],'page');assert.equal(b.subnav.hidden,false);
+  assert.equal(b.subnavAnchors[4].attrs['aria-current'],'page');
+  // Sans vidéo (ou API indisponible) : message explicite, aucun lecteur vide
+  b.sandbox.fetch=async url=>url==='/api/events/cup'?reply({slug:'cup',name:'Cup',kind:'cup',data:{}}):reply({ok:false},500);
+  b.sandbox.location.hash='#event=cup';await b.listeners.hashchange();
+  b.sandbox.location.hash='#replay=cup';await b.listeners.hashchange();
+  assert.match(b.content.innerHTML,/Aucune vidéo pour le moment/);assert.doesNotMatch(b.content.innerHTML,/<video /);
 });

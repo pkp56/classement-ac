@@ -27,3 +27,31 @@ test('fiche circuit mobile : fiche importée prioritaire et date réelle des ses
   assert.match(html,/Spa à jour/);assert.doesNotMatch(html,/Spa ancien/);assert.match(html,/9 septembre 2026/);assert.match(html,/7 km/);assert.match(html,/<svg/);assert.doesNotMatch(html,/<iframe/);
   base.rounds[0].outline.path='M0 0" onload="alert(1)';assert.doesNotMatch(views.circuitView(ev,base),/<svg/);
 });
+
+test('replays vidéo mobiles : une vidéo par course, URLs locales uniquement, course sans vidéo annoncée',()=>{
+  const ev={slug:'cup',name:'Cup <b>',data:{}};
+  const computed={standings:[],rounds:[
+    {number:1,date:'2026-11-05',track:'monza',sessions:[{type:'QUALIFY',results:[]},{type:'RACE',results:[]},{type:'RACE',results:[]}]},
+    {number:2,date:'2026-11-19',track:'spa',sessions:[{type:'RACE',results:[]},{type:'RACE',results:[]}]}
+  ]};
+  const videos=[
+    {slug:'cup',round:1,course:1,size:52428800,url:'/api/videos/cup-m1-course-1.mp4'},
+    {slug:'cup',round:2,course:2,size:1073741824,url:'/api/videos/cup-m2-course-2.mp4'},
+    {slug:'autre',round:1,course:1,size:1,url:'/api/videos/autre-m1-course-1.mp4'},
+    {slug:'cup',round:2,course:1,size:1,url:'https://evil.invalid/x.mp4'},
+    {slug:'cup',round:1,course:2,size:1,url:'/api/videos/../../etc/passwd.mp4'}
+  ];
+  const html=views.replayView(ev,computed,videos);
+  assert.match(html,/Cup &lt;b&gt;/);
+  assert.equal((html.match(/<video /g)||[]).length,2);
+  assert.match(html,/<video controls preload="metadata" playsinline src="\/api\/videos\/cup-m1-course-1\.mp4"/);
+  assert.match(html,/<video controls preload="metadata" playsinline src="\/api\/videos\/cup-m2-course-2\.mp4"/);
+  assert.equal((html.match(/Vidéo à venir/g)||[]).length,2,'les deux courses sans vidéo');
+  assert.match(html,/50 Mo/);assert.match(html,/1\.00 Go/);
+  assert.doesNotMatch(html,/evil\.invalid|autre-m1-course-1|etc\/passwd/);
+  assert.match(html,/\/api\/replays\/cup-m2-course-1\.acreplay/,'le replay Assetto Corsa reste proposé');
+  assert.doesNotMatch(html,/<iframe/);
+  assert.match(views.replayView(ev,{standings:[],rounds:[]},[]),/Aucune manche importée/);
+  assert.match(views.replayView(ev,computed,[]),/Aucune vidéo pour le moment/);
+  assert.equal(views.formatBytes(512),'1 Ko');assert.equal(views.formatBytes(1572864),'1.5 Mo');assert.equal(views.formatBytes(0),'—');
+});

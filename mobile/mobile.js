@@ -128,7 +128,7 @@
       :"Retrouvez ici les informations pratiques, le calendrier, les classements et les résultats de l’événement.";
     return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1>`
       +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${rich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
-      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a>`:'<span class="pill">À venir</span>'}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
+      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a> <a class="pill" href="#replay=${slug}">▶ Replay</a>`:'<span class="pill">À venir</span>'}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
       +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=skinUrl(data,text(d.car),text(d.skin));return `<div class="row"><div><b>${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
@@ -269,7 +269,7 @@
   const hasClassList=document.body&&document.body.classList;
   function updateSubnav(hash){
     if(!subnav)return;
-    const sec=hash.match(/^(detail|pilots|car|circuit)=([a-z0-9-]+)$/);
+    const sec=hash.match(/^(detail|pilots|car|circuit|replay)=([a-z0-9-]+)$/);
     const hub=hash.match(/^event=([a-z0-9-]+)$/);
     const driver=new URLSearchParams(hash);const driverSlug=driver.get('driver');
     const slug=(sec&&sec[2])||(hub&&hub[1])||driverSlug;
@@ -285,10 +285,10 @@
   }
   async function show(background=false){
     if(liveTimer)clearTimeout(liveTimer);liveTimer=null;
-    const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry|servers)$/);
+    const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots|replay)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry|servers)$/);
     const params=new URLSearchParams(hash),driverSlug=params.get('driver'),driverId=params.get('id'),globalDriver=params.get('global-driver');
     const driverRoute=driverSlug!==null,globalRoute=hash==='global'||globalDriver!==null;
-    const tab=driverRoute||match||view&&['detail','car','circuit','pilots'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more'].includes(hash)?hash:'home';
+    const tab=driverRoute||match||view&&['detail','car','circuit','pilots','replay'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more'].includes(hash)?hash:'home';
     updateSubnav(hash);
     document.querySelectorAll('[data-nav]').forEach(el=>{if(el.dataset.nav===tab)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
     if(background!==true)content.innerHTML='<div class="loading">Chargement…</div>';
@@ -310,7 +310,7 @@
         if(driverRoute){const driver=computed.drivers.find(d=>d.id===driverId);if(!driver)throw new Error('Pilote introuvable dans cet événement.');
           html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,photo:views.driverImage(ev,driver,computed.drivers)});
         }else html=views.eventList(ev,computed);
-      }else if(view&&['detail','car','circuit'].includes(view[1])){
+      }else if(view&&['detail','car','circuit','replay'].includes(view[1])){
         const slug=view[2];if(!validSlug(slug))throw new Error('Événement invalide.');
         const ev=await request('/api/events/'+encodeURIComponent(slug));
         if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
@@ -320,6 +320,12 @@
           if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
           html=views.resultView(ev,window.gdspMobileResults.calculate(ev));
         }else if(view[1]==='car')html=views.carView(ev);
+        else if(view[1]==='replay'){
+          if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
+          let videos=[];
+          try{const list=await request('/api/videos');videos=Array.isArray(list.files)?list.files:[];}catch(_){videos=[];}
+          html=views.replayView(ev,window.gdspMobileResults.calculate(ev),videos);
+        }
         else{
           let base=null,unavailable=false;
           if(['lola-t290-2026','lola-t290-gdsp-championnat-2026'].includes(slug)){
