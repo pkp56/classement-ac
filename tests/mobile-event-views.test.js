@@ -66,3 +66,15 @@ test('replays vidéo mobiles : une vidéo par course, URLs locales uniquement, c
   assert.match(views.replayView(ev,computed,[]),/Aucune vidéo pour le moment/);
   assert.equal(views.formatBytes(512),'1 Ko');assert.equal(views.formatBytes(1572864),'1.5 Mo');assert.equal(views.formatBytes(0),'—');
 });
+
+test('résultats mobiles : drapeau de nationalité devant le pilote (classement et résultats de session), rien sans saisie',()=>{
+  const ev={slug:'cup',name:'Cup',data:{driverNationalities:{alice:'fr'}}};
+  const computed={standings:[{id:'alice',name:'Alice',team:'A',total:42},{id:'bob',name:'Bob',team:'B',total:30}],rounds:[{number:1,date:'2026-09-23',track:'riverside',sessions:[{type:'RACE',results:[{id:'alice',name:'Alice',team:'A',laps:5,finalTime:123000,points:10},{id:'bob',name:'Bob',team:'B',laps:5,finalTime:124000,points:8}]}]}]};
+  const html=views.resultView(ev,computed);
+  assert.ok((html.match(/driver-flag/g)||[]).length>=2,'classement + résultat de course : Alice porte le drapeau dans chaque tableau');
+  assert.doesNotMatch(html,/<img class="driver-flag" src="\/(?!assets\/flags\/[a-z]{2}\.svg")/,'seuls les SVG locaux du dossier flags sont utilisés');
+  assert.match(html,/<img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><a class="driver-link" href="#driver=cup&amp;id=alice">Alice<\/a>/);
+  assert.doesNotMatch(html,/flags\/[a-z]{2}\.svg"[^>]*><a class="driver-link" href="#driver=cup&amp;id=bob">/);
+  const legacy=views.resultView({slug:'cup',name:'Cup',data:{}},computed);
+  assert.doesNotMatch(legacy,/driver-flag/,'événement sans nationalité : rendu inchangé');
+});

@@ -24,3 +24,21 @@ test('fiche événement : pilote sans course, saisies dangereuses et retour',()=
  const list=views.eventList(ev,{drivers:[d]});assert.match(list,/#driver=cup&amp;id=a%26b/);assert.doesNotMatch(list,/<img>/);
  const html=views.profile(d,null,[],{slug:'cup',eventName:ev.name,photo:'data:image/png;base64,xyz" onerror="alert(1)'});assert.match(html,/Niveau à déterminer/);assert.match(html,/Aucune course enregistrée/);assert.doesNotMatch(html,/<img|onerror/);assert.match(html,/#pilots=cup/);
 });
+
+test('nationalité pilote (mobile) : drapeau dans la liste et la fiche, rien sans saisie, jamais sur le profil global',()=>{
+  const d={id:'a&b',name:'Alice',team:'A'};
+  const ev={slug:'cup',name:'Cup',data:{driverNationalities:{'a&b':'fr',other:'zz'}}};
+  const list=views.eventList(ev,{drivers:[d,{id:'other',name:'Other',team:''}]});
+  assert.match(list,/<img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><strong>Alice<\/strong>/);
+  assert.equal((list.match(/driver-flag/g)||[]).length,1,'code invalide → pas de drapeau');
+  const html=views.profile(d,null,[],{slug:'cup',eventName:ev.name,event:ev});
+  assert.match(html,/<h1 class="page-title"><img class="driver-flag large" src="\/assets\/flags\/fr\.svg"[^>]*>Alice<\/h1><p>France · A<\/p>/);
+  const none=views.profile({id:'x',name:'Noe',team:''},null,[],{slug:'cup',eventName:ev.name,event:ev});
+  assert.doesNotMatch(none,/driver-flag/);assert.match(none,/<p>Pilote indépendant<\/p>/);
+  const legacy=views.profile(d,null,[],{slug:'cup',eventName:ev.name});
+  assert.doesNotMatch(legacy,/driver-flag/,'ancien appel sans événement : pas de drapeau, pas d’erreur');
+  const global=views.profile(rating,rating,history,{global:true,event:ev});
+  assert.doesNotMatch(global,/driver-flag/,'la nationalité est propre à un événement : jamais sur le profil global');
+  const injected=views.profile({id:'e',name:'Eve',team:''},null,[],{slug:'cup',eventName:'Cup',event:{slug:'cup',name:'Cup',data:{driverNationalities:{e:'fr" onerror="alert(1)'}}}});
+  assert.doesNotMatch(injected,/onerror|driver-flag/);
+});

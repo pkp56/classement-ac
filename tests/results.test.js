@@ -16,6 +16,13 @@ const jokerHelpersStart = siteSource.indexOf('function shouldDropWorstJoker()');
 const jokerHelpersEnd = siteSource.indexOf('// ---------- Helpers génériques ----------', jokerHelpersStart);
 assert.ok(jokerHelpersStart >= 0 && jokerHelpersEnd > jokerHelpersStart, 'joker helpers must be present in site.js');
 const jokerHelpersSource = siteSource.slice(jokerHelpersStart, jokerHelpersEnd);
+// Drapeaux de nationalité utilisés par manche() : liste des codes + helpers driverNationality/driverFlag.
+const flagCodesStart = siteSource.indexOf('const eventFlagCodes=');
+const flagCodesEnd = siteSource.indexOf('\n', flagCodesStart);
+const flagHelpersStart = siteSource.indexOf('function driverNationality(id){');
+const flagHelpersEnd = siteSource.indexOf('function driverNationalityDatalist(){', flagHelpersStart);
+assert.ok(flagCodesStart >= 0 && flagCodesEnd > flagCodesStart && flagHelpersStart >= 0 && flagHelpersEnd > flagHelpersStart, 'driver flag helpers must be present in site.js');
+const flagHelpersSource = siteSource.slice(flagCodesStart, flagCodesEnd) + '\n' + siteSource.slice(flagHelpersStart, flagHelpersEnd);
 
 function makeContext() {
   const priorRound = {
@@ -63,6 +70,7 @@ function makeContext() {
   `;
   vm.runInContext(prelude, sandbox);
   vm.runInContext(jokerHelpersSource, sandbox);
+  vm.runInContext(flagHelpersSource, sandbox);
   vm.runInContext(patchSource, sandbox);
   vm.runInContext(mancheSource, sandbox);
   return sandbox;
@@ -91,6 +99,15 @@ test('M2 C2 results show commission penalties and the expected adjusted gaps', a
   const html = vm.runInContext('manche()', ctx);
   assert.match(html, /<th>Pénal\.<\/th>/);
   assert.match(html, /<th>Pts<\/th>/);
+  assert.doesNotMatch(html, /driver-flag/, 'sans nationalité saisie, aucune colonne ni image de drapeau');
+  // Nationalité saisie pour un pilote : drapeau local devant son nom, rien pour les autres.
+  const karlId = vm.runInContext("allDrivers().find(d=>d.name==='Karl74').id", ctx);
+  vm.runInContext(`eventContext.data={driverNationalities:{${JSON.stringify(karlId)}:'fr',autre:'ZZ'}};`, ctx);
+  const flagged = vm.runInContext('manche()', ctx);
+  assert.equal((flagged.match(/class="driver-flag"/g)||[]).length,(flagged.match(/<b>Karl74<\/b>/g)||[]).length, 'un drapeau par ligne de Karl74 uniquement');
+  assert.match(flagged, /<img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><b>Karl74<\/b>/);
+  assert.doesNotMatch(flagged, /flags\/zz\.svg/);
+  vm.runInContext('delete eventContext.data;', ctx);
 
   const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(match => match[1]);
   const rowOf = name => rows.find(row => row.includes(`<b>${name}</b>`));

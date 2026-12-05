@@ -121,6 +121,13 @@ Détails, variables d'environnement, simulateur de test et limites :
 - Un pilote marque des points à condition d'avoir couvert ≥ 75% de la distance du vainqueur et de ne pas être DQ.
 - Pénalités commission = ajouts de temps en secondes sur le résultat de course (reclassement automatique), DQ/DNF/DNS commissaires, et bonus/retraits de points directs au championnat (général et Joker).
 
+## Drapeaux de nationalité des pilotes
+
+- Les résultats Assetto Corsa / AssettoHosting ne contiennent aucune nationalité : rien n'est deviné à partir du nom, de l'équipe ou du pseudo. Un pilote sans saisie n'a tout simplement pas de drapeau.
+- Saisie : **Administration → Pilotes** (y compris les inscrits AssettoHosting sans résultat), champ **Pays** à deux lettres (code ISO 3166-1 alpha-2 : FR, BE, IT, CH, CA, GB, US…) avec suggestions, puis **🌍 Nationalité**. Le champ vide + bouton retire le drapeau ; un code hors liste est refusé avec un message. La valeur est enregistrée dans l'événement (`data.driverNationalities[driverId]`), comme les miniatures voiture : elle est propre à l'événement et disparaît avec le pilote si on le supprime de l'événement.
+- Affichage : drapeau devant le nom dans les tableaux **Classements** (général, Joker, mérite), les résultats de **Résultats** (qualifications et courses), les vignettes de **Pilotes** et la fiche pilote (drapeau + nom du pays) — sur le site PC comme sur la version mobile (liste des pilotes, classement, résultats, fiche). Le profil global inter-événements n'en affiche pas.
+- Images : SVG Twemoji locaux (`assets/flags/<code>.svg`, même dossier que les drapeaux des circuits), jamais de CDN ; survol = nom du pays.
+
 ## Référencement — première étape (accueil et événements)
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans

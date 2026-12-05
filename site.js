@@ -1667,7 +1667,7 @@ function calculate(){
     return {...d,pointsAdj,total:d.rounds.reduce((a,b)=>a+b,0)+pointsAdj,joker:jokerTotal(d.rounds)+pointsAdj,meritTotal:d.merit.reduce((a,b)=>a+b,0)};
   });
 }
-function meritRows(){let rs=rounds(),ds=calculate();ds.sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));const isL=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;const carCol=isL?'Voiture':'Modèle';return table(['Pos.','N°','Pilote',carCol,...rs.map(x=>'M'+x.number),'Total mérite'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.merit.map(p=>`<td>${p}</td>`).join('')}<td><b>${d.meritTotal}</b></td></tr>`))}
+function meritRows(){let rs=rounds(),ds=calculate();ds.sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));const isL=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;const carCol=isL?'Voiture':'Modèle';return table(['Pos.','N°','Pilote',carCol,...rs.map(x=>'M'+x.number),'Total mérite'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.merit.map(p=>`<td>${p}</td>`).join('')}<td><b>${d.meritTotal}</b></td></tr>`))}
 function ranking(){
   if(backendMulti&&!eventContext)return hub();
   const jokerOn=jokerEnabled();
@@ -1687,7 +1687,7 @@ function ranking(){
     ds.sort((a,b)=>b[value]-a[value]||a.name.localeCompare(b.name));
     const carHead='Voiture';
     const hasAdj=ds.some(d=>d.pointsAdj);
-    rows=table(['Pos.','N°','Pilote',carHead,...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),ranktab==='joker'?'Total Joker':'Total'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d[value]}</b></td></tr>`));
+    rows=table(['Pos.','N°','Pilote',carHead,...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),ranktab==='joker'?'Total Joker':'Total'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d[value]}</b></td></tr>`));
   }
   return `${head('classements','La course aux points','Pilotes et équipes selon le barème de cet événement.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${({pilotes:'Classement général',joker:'Classement Joker',equipes:'Classement équipes'})[ranktab]}</h2>${shareRankBtn}</div><p class="note">${ranktab==='equipes'?(jokerOn?`Points des pilotes cumulés par équipe ; ${jokerDescription()}`:'Points des pilotes cumulés par équipe, toutes manches comprises.'):ranktab==='joker'?jokerDescription():'Tous les résultats sont cumulés.'}</p><p class="note" style="margin-top:-8px"><b>Barème appliqué :</b> ${esc(appliedBaremeLabel())}.</p>${rows}</div>`;
 }
@@ -3141,8 +3141,8 @@ function manche(){
   }
 
   const resultrows=s.type==='QUALIFY'
-    ?rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x._adjustedBest??x.best)}</td>${penaltyCell(x)}${pointsCell(x)}</tr>`)
-    :rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.grid??'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x.best)}${flHolder&&flHolder.id===x.id&&flHolder.pts>0?` <span class="tag" title="Meilleur tour en course : +${flHolder.pts} pt au championnat (barème de l'événement)">+${flHolder.pts} meilleur tour</span>`:''}</td>${penaltyCell(x)}<td>${i===0&&winner?'Tête':gapTo(x,winner)}</td><td>${i===0?'—':gapTo(x,rows[i-1])}</td>${pointsCell(x)}</tr>`);
+    ?rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td>${driverFlag(x.id)}<b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x._adjustedBest??x.best)}</td>${penaltyCell(x)}${pointsCell(x)}</tr>`)
+    :rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td>${driverFlag(x.id)}<b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.grid??'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x.best)}${flHolder&&flHolder.id===x.id&&flHolder.pts>0?` <span class="tag" title="Meilleur tour en course : +${flHolder.pts} pt au championnat (barème de l'événement)">+${flHolder.pts} meilleur tour</span>`:''}</td>${penaltyCell(x)}<td>${i===0&&winner?'Tête':gapTo(x,winner)}</td><td>${i===0?'—':gapTo(x,rows[i-1])}</td>${pointsCell(x)}</tr>`);
 
   function raceClock(ts,start){
     if(typeof ts!=='number'||typeof start!=='number')return '—';
@@ -3753,7 +3753,7 @@ function drivers(){
     });
     const rythmeHtml=buildRythmeCard(driverId,evRounds,{showEvent:false})||'<div class="panel rythme-wrap"><div class="eyebrow">Analyse du rythme</div><h2>Race consistency &amp; meilleur tour week-end</h2><p class="note">Pas encore assez de tours chronométrés pour analyser la régularité sur cet événement.</p></div>';
     return `<div class="drv-topbar"><button class="btn secondary" onclick="driverId='';render()">← Tous les pilotes</button><div class="drv-quick-switch"><span class="label">Fiche pilote</span><select aria-label="Choisir un pilote" onchange="driverId=this.value;render()">${quickOpts}</select></div></div>`
-      +`<div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">${esc(heroEye)}</div><div class="drv-id-main">${roundelHtml}<div><h1>${esc(d.name)}</h1><div class="drv-team-line">${esc(d.team)||'Pilote indépendant'}</div></div></div><div class="drv-hero-stamps">${lvlStamp}</div></div>`
+      +`<div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">${esc(heroEye)}</div><div class="drv-id-main">${roundelHtml}<div><h1>${driverFlag(d.id)}${esc(d.name)}</h1><div class="drv-team-line">${[driverNationality(d.id)?countryLabel(driverNationality(d.id)):'',esc(d.team)||'Pilote indépendant'].filter(Boolean).join(' · ')}</div></div></div><div class="drv-hero-stamps">${lvlStamp}</div></div>`
       +`<div class="drv-hero-car"><div class="drv-car-head"><span class="label">Voiture engagée</span><span class="drv-car-num">${carNumLabel}</span></div><div class="drv-car-stage">${carVisual}</div><div class="drv-car-foot"><span>${carFootLeft}</span><span>Arrivée moy. ${gdspTip(PROFILE_TIPS.avgPos,'gdsp-tip-right')} <b>${avgPos!==null?'P'+avgPos.toFixed(1):'—'}</b></span></div></div></div>`
       +`<div class="drv-kpis">`
       +`<div class="drv-kpi"><span class="label">Courses enregistrées ${gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left')}</span><strong>${races.length}</strong><span class="drv-kpi-sub">${roundsDisputed} manche(s) disputée(s)</span></div>`
@@ -3780,7 +3780,7 @@ function driverGrid(ds){
     const initials=d.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
     return `<article class="driver pilot-tile" data-name="${esc(d.name.toLowerCase())}" data-did="${esc(d.id)}">
       <div class="pilot-visual">${image?`<img loading="lazy" src="${esc(image)}" alt="Voiture de ${esc(d.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="pilot-initials" hidden>${esc(initials)}</span>`:`<span class="pilot-initials">${esc(initials)}</span>`}<span class="pilot-number">${l?esc(l[2]):'—'}</span><span class="pilot-series">${isLola?'LOLA T290':'GDSP'}</span></div>
-      <div class="pilot-body"><h3>${esc(d.name)}</h3><div class="pilot-team">${esc(d.team)||'Pilote indépendant'}</div><div class="pilot-stats"><div><span>Championnat</span><strong>${rank>=0?'P'+(rank+1):'—'}</strong></div><div><span>Points</span><strong>${standing?esc(String(standing.total)):'—'}</strong></div></div><button type="button" aria-label="Voir la fiche de ${esc(d.name)}" onclick="driverId=this.closest('[data-did]').dataset.did;render()">Voir la fiche <span aria-hidden="true">↗</span></button></div></article>`;
+      <div class="pilot-body"><h3>${driverFlag(d.id)}${esc(d.name)}</h3><div class="pilot-team">${esc(d.team)||'Pilote indépendant'}</div><div class="pilot-stats"><div><span>Championnat</span><strong>${rank>=0?'P'+(rank+1):'—'}</strong></div><div><span>Points</span><strong>${standing?esc(String(standing.total)):'—'}</strong></div></div><button type="button" aria-label="Voir la fiche de ${esc(d.name)}" onclick="driverId=this.closest('[data-did]').dataset.did;render()">Voir la fiche <span aria-hidden="true">↗</span></button></div></article>`;
   }).join('')}</div>`;
 }
 function comparison(){if(!compareA||!compareB)return '<p class="note">Sélectionnez deux pilotes.</p>';let list=calculate(),a=list.find(x=>x.id===compareA),b=list.find(x=>x.id===compareB);if(!a||!b)return '';function stats(x){let rr=sessions.filter(s=>s.type==='RACE').flatMap(s=>s.results.map((r,i)=>({r,i})).filter(y=>y.r.id===x.id));let valid=rr.filter(y=>typeof y.r.grid==='number'&&y.r.grid>0);let delta=valid.length?(valid.reduce((n,y)=>n+y.r.grid-(y.i+1),0)/valid.length).toFixed(1):'—';let collisions=sessions.filter(s=>s.type==='RACE').reduce((n,s)=>{let r=s.results.find(z=>z.id===x.id);if(!r)return n;let name=(r.name||'').trim().toLowerCase();return n+(s.events||[]).filter(e=>[e.a,e.b].some(v=>String(v||'').trim().toLowerCase()===name)).length},0);return {courses:rr.length,best:rr.length?Math.min(...rr.map(y=>y.i+1)):'—',avg:rr.length?(rr.reduce((n,y)=>n+y.i+1,0)/rr.length).toFixed(1):'—',delta,collisions:rr.length?(collisions/rr.length).toFixed(1):'—'}}let aa=stats(a),bb=stats(b);return table(['Indicateur',esc(a.name),esc(b.name)],[['Courses',aa.courses,bb.courses],['Meilleure position brute',aa.best,bb.best],['Position moyenne brute',aa.avg,bb.avg],['Delta moyen départ-arrivée',aa.delta,bb.delta],['Collisions brutes par course',aa.collisions,bb.collisions],['Points',a.total.toFixed?a.total.toFixed(0):a.total,b.total.toFixed?b.total.toFixed(0):b.total]].map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`))}
@@ -3901,6 +3901,7 @@ async function saveRemote(){
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
   if(baseData.driverPhotos)payload.driverPhotos=baseData.driverPhotos;
+  if(baseData.driverNationalities&&typeof baseData.driverNationalities==='object')payload.driverNationalities=baseData.driverNationalities;
   if(baseData.sheetTranslations)payload.sheetTranslations=baseData.sheetTranslations;
   if(Array.isArray(baseData.carSheets)&&baseData.carSheets.length)payload.carSheets=baseData.carSheets;
   // Fiches circuit importées (Drive ou mod local) : sans cette ligne, chaque
@@ -4326,6 +4327,9 @@ async function deleteDriverFromEvent(id){
     if(Array.isArray(nextData.ahEntrants))nextData.ahEntrants=nextData.ahEntrants.filter(e=>normalizePilotName(e?.name)!==driverName);
     if(nextData.driverPhotos&&typeof nextData.driverPhotos==='object'){
       const nextPhotos={...nextData.driverPhotos};delete nextPhotos[id];if(Object.keys(nextPhotos).length)nextData.driverPhotos=nextPhotos;else delete nextData.driverPhotos;
+    }
+    if(nextData.driverNationalities&&typeof nextData.driverNationalities==='object'){
+      const nextNat=nextDriverNationalities(nextData,id,'');if(nextNat)nextData.driverNationalities=nextNat;else delete nextData.driverNationalities;
     }
     nextData.sessions=sessions;nextData.penMap=penMap;nextData.manualDrivers=manualDrivers;nextData.customCalendar=customCalendar;
     eventContext={...eventContext,data:nextData};
@@ -6587,6 +6591,78 @@ function driverPhoto(id){
   const src=eventContext?.data?.driverPhotos?.[id];
   return typeof src==='string'&&/^data:image\/(?:jpeg|png|webp);base64,/i.test(src)&&isSafePosterSrc(src)?src:'';
 }
+// Nationalité des pilotes : saisie administrateur par événement (code ISO 3166-1 alpha-2),
+// rendue avec les drapeaux locaux (assets/flags). Les résultats Assetto Corsa / AssettoHosting
+// ne contiennent aucune nationalité : rien n'est deviné, un pilote sans saisie n'a pas de drapeau.
+function driverNationality(id){
+  const n=eventContext&&eventContext.data&&eventContext.data.driverNationalities&&eventContext.data.driverNationalities[id];
+  if(typeof n!=='string')return '';
+  const code=n.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code)&&eventFlagCodes.has(code)?code:'';
+}
+function countryLabel(code){
+  try{return new Intl.DisplayNames(['fr'],{type:'region'}).of(code)||code;}catch(_){return code;}
+}
+function driverFlag(id){
+  const code=driverNationality(id);
+  if(!code)return '';
+  const label=countryLabel(code);
+  return `<img class="driver-flag" src="/assets/flags/${code.toLowerCase()}.svg" alt="${esc('Drapeau : '+label)}" title="${esc(label)}" loading="lazy">`;
+}
+// Champ administrateur : l'identifiant porté par le champ est celui des fiches pilotes
+// (les inscrits AssettoHosting sans résultat ont un identifiant de suppression différent).
+function driverNationalityField(d,pageId){
+  const did=pageId||d.id;
+  return `<label data-driver-id="${esc(did)}" style="display:inline-flex;align-items:center;gap:6px">${driverFlag(did)}<input aria-label="Nationalité de ${esc(d.name)}" class="admin-input adm-nationality" list="adm-nationality-options" maxlength="2" placeholder="Pays (FR, BE…)" value="${esc(driverNationality(did))}" style="width:7em"><button type="button" class="btn secondary small" onclick="saveDriverNationality(this)" title="Enregistre la nationalité : drapeau affiché dans les classements, résultats et fiche pilote">🌍 Nationalité</button></label>`;
+}
+function entrantPageDriverId(name){
+  const key=normalizePilotName(name),found=eventDrivers().find(x=>normalizePilotName(x.name)===key);
+  return found?found.id:'';
+}
+function driverNationalityDatalist(){
+  return `<datalist id="adm-nationality-options">${[...eventFlagCodes].sort().map(code=>`<option value="${code}">${esc(countryLabel(code))}</option>`).join('')}</datalist>`;
+}
+function nextDriverNationalities(data,id,code){
+  const next=Object.assign({},(data&&data.driverNationalities&&typeof data.driverNationalities==='object')?data.driverNationalities:{});
+  if(code)next[id]=code;else delete next[id];
+  return Object.keys(next).length?next:null;
+}
+async function saveDriverNationality(button){
+  if(!adminAuth)return;
+  const slug=currentSlug||LEGACY_DEFAULT_SLUG;
+  const field=typeof button.closest==='function'?button.closest('[data-driver-id]'):null;
+  const row=field||(typeof button.closest==='function'&&button.closest('[data-id]'))||button.parentElement;
+  const id=(field&&field.dataset.driverId)||(row&&row.dataset.id),d=eventDrivers().find(x=>x.id===id);
+  if(!d)return;
+  const input=row.querySelector?row.querySelector('.adm-nationality'):null;
+  const raw=String((input&&input.value)||'').trim().toUpperCase();
+  const code=raw&&/^[A-Z]{2}$/.test(raw)&&eventFlagCodes.has(raw)?raw:'';
+  const status=()=>document.getElementById('event-poster-status');
+  if(raw&&!code){
+    const el=status();if(el){el.style.color='var(--red)';el.textContent='Code pays invalide pour '+d.name+' : deux lettres (ex. FR, BE, IT, CH, CA, GB, US).';}
+    return;
+  }
+  button.disabled=true;
+  try{
+    if(backendMulti){
+      await saveEventHomePatch(slug,data=>{const next=nextDriverNationalities(data,id,code);if(next)data.driverNationalities=next;else delete data.driverNationalities;});
+      if((currentSlug||LEGACY_DEFAULT_SLUG)!==slug)return;
+    }else{
+      if(!eventContext)eventContext={slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290 — 2026',kind:'championship',pointsConfig:DEFAULT_POINTS,data:{}};
+      if(!eventContext.data)eventContext.data={};
+      const next=nextDriverNationalities(eventContext.data,id,code);
+      if(next)eventContext.data.driverNationalities=next;else delete eventContext.data.driverNationalities;
+      saveState({remote:false});
+      if(adminToken)await saveRemote();
+      render();
+    }
+    const el=status();
+    if(el){el.style.color='#3b6341';el.textContent=code?'Nationalité enregistrée pour '+d.name+' ('+countryLabel(code)+') : drapeau affiché dans les classements, résultats et sa fiche.':'Nationalité retirée pour '+d.name+'.';}
+  }catch(err){
+    button.disabled=false;
+    const el=status();if(el){el.style.color='var(--red)';el.textContent='Nationalité non enregistrée : '+(err&&err.message?err.message:err);}
+  }
+}
 async function updateDriverPhoto(id,input){
   const slug=currentSlug,file=input?.files?.[0];
   if(!adminAuth||!slug||!allDrivers().some(d=>d.id===id)||(input&&!file))return;
@@ -6606,12 +6682,12 @@ async function updateDriverPhoto(id,input){
 function adminRoster(teams){
   const drivers=allDrivers().sort((a,b)=>a.name.localeCompare(b.name,'fr'));
   const groups=[...new Set(drivers.map(d=>d.team).filter(Boolean))],entrantOnly=entrantOnlyDeletionCandidates();
-  return `<h2>${teams?'Équipes':'Pilotes'}</h2><p class="note">${teams?'Choisis une équipe existante ou saisis un nouveau nom. Un champ vide correspond à un pilote indépendant.':'La miniature voiture est propre au pilote et à cet événement. Supprimer retire le pilote des inscrits et des résultats de cet événement.'}</p><p id="event-poster-status" role="status"></p>`
+  return `<h2>${teams?'Équipes':'Pilotes'}</h2><p class="note">${teams?'Choisis une équipe existante ou saisis un nouveau nom. Un champ vide correspond à un pilote indépendant.':'La miniature voiture est propre au pilote et à cet événement ; la nationalité (code pays à deux lettres, ex. FR, BE, IT) affiche le drapeau du pilote dans les classements, résultats et sa fiche. Supprimer retire le pilote des inscrits et des résultats de cet événement.'}</p><p id="event-poster-status" role="status"></p>`
     +(drivers.length||(!teams&&entrantOnly.length)?'':'<p>Aucun pilote : importe d’abord une session.</p>')
-    +(teams?`<datalist id="adm-team-options">${groups.map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>`:'')
+    +(teams?`<datalist id="adm-team-options">${groups.map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>`:driverNationalityDatalist())
     +drivers.map(d=>`<div class="adm-driver" data-id="${esc(d.id)}"><b>${esc(d.name)}</b>`+(teams?`<input aria-label="Équipe de ${esc(d.name)}" class="admin-input" list="adm-team-options" maxlength="120" value="${esc(d.team)}"><button class="btn small" onclick="saveDriverTeam(this)">Enregistrer</button>`:
-    `${car(d.name,d.id)} <span>${esc(d.team||'Pilote indépendant')}</span><button class="btn secondary small" onclick="editDriver(this.parentElement.dataset.id)">Modifier</button><button class="btn secondary small" style="border-color:var(--red);color:var(--red)" onclick="deleteDriverFromEvent(this.parentElement.dataset.id)">Supprimer</button>${currentSlug?`<label>Miniature <input type="file" accept="image/jpeg,image/png,image/webp" onchange="updateDriverPhoto(this.closest('[data-id]').dataset.id,this)"></label>${driverPhoto(d.id)?'<button class="btn secondary small" onclick="updateDriverPhoto(this.parentElement.dataset.id,null)">Rétablir</button>':''}`:''}`)+'</div>').join('')
-    +((!teams&&entrantOnly.length)?`<div class="adm-subpanel"><h3 style="margin-top:16px">Inscrits sans résultat</h3><p class="note">Ces inscriptions n’ont aucune ligne de résultat. La suppression retire l’inscription ; les éventuels résultats d’autres événements ne sont pas touchés.</p>${entrantOnly.map(d=>`<div class="adm-driver" data-id="${esc(d.id)}"><b>${esc(d.name)}</b><span class="muted">${esc(d.team||'Indépendant')} · ${esc(d.model||'voiture non renseignée')}</span><button class="btn secondary small" style="border-color:var(--red);color:var(--red)" onclick="deleteDriverFromEvent(this.parentElement.dataset.id)">Supprimer</button></div>`).join('')}</div>`:'');
+    `${car(d.name,d.id)} <span>${esc(d.team||'Pilote indépendant')}</span>${driverNationalityField(d)}<button class="btn secondary small" onclick="editDriver(this.parentElement.dataset.id)">Modifier</button><button class="btn secondary small" style="border-color:var(--red);color:var(--red)" onclick="deleteDriverFromEvent(this.parentElement.dataset.id)">Supprimer</button>${currentSlug?`<label>Miniature <input type="file" accept="image/jpeg,image/png,image/webp" onchange="updateDriverPhoto(this.closest('[data-id]').dataset.id,this)"></label>${driverPhoto(d.id)?'<button class="btn secondary small" onclick="updateDriverPhoto(this.parentElement.dataset.id,null)">Rétablir</button>':''}`:''}`)+'</div>').join('')
+    +((!teams&&entrantOnly.length)?`<div class="adm-subpanel"><h3 style="margin-top:16px">Inscrits sans résultat</h3><p class="note">Ces inscriptions n’ont aucune ligne de résultat. La suppression retire l’inscription ; les éventuels résultats d’autres événements ne sont pas touchés.</p>${entrantOnly.map(d=>`<div class="adm-driver" data-id="${esc(d.id)}"><b>${esc(d.name)}</b><span class="muted">${esc(d.team||'Indépendant')} · ${esc(d.model||'voiture non renseignée')}</span>${driverNationalityField(d,entrantPageDriverId(d.name))}<button class="btn secondary small" style="border-color:var(--red);color:var(--red)" onclick="deleteDriverFromEvent(this.parentElement.dataset.id)">Supprimer</button></div>`).join('')}</div>`:'');
 }
 async function saveDriverTeam(button){
   if(!adminAuth)return;
