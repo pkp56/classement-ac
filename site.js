@@ -5462,6 +5462,15 @@ async function saveEventInfoForm(){
       if(hasAny)d.eventInfo=info;
       else delete d.eventInfo;
     },'✓ Informations de l’onglet Accueil événement enregistrées.');
+    // Le règlement saisi décrit un autre barème que celui appliqué aux classements :
+    // proposer de l'appliquer (distribution, pole, meilleur tour…) plutôt que de laisser
+    // la page publique afficher une règle qui n'est pas calculée.
+    const divergence=sportingRulesMismatch(eventContext,pointsConfig());
+    const parsed=divergence?parseSportingRulesToPoints(info.sportingRules,pointsConfig()):null;
+    if(parsed&&confirm('Le règlement sportif enregistré décrit un barème différent de celui appliqué aux classements :\n\n'+parsed.changes.join(' · ')+'\n\nAppliquer ces règles au barème des classements (Général, Joker, équipes, mobile, fiches Discord) ? OK = oui')){
+      const applied=await applySportingRulesToPoints(info.sportingRules,{rerender:true});
+      if(applied)return;
+    }
   }catch(e){
     const statusEl=document.getElementById('event-poster-status');
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
@@ -6204,6 +6213,8 @@ function renderEventPointsEditor(){
       <button type="button" class="btn small" onclick="saveEventPointsConfigForm()">💾 Enregistrer le barème</button>
       <button type="button" class="btn secondary small" onclick="regenerateSportingRulesFromPoints()">🔄 Régénérer les lignes du règlement depuis le barème</button>
       <span class="muted">Puis « 💾 Enregistrer la présentation » pour publier les lignes régénérées.</span>
+      <button type="button" class="btn secondary small" onclick="applySportingRulesFromEditor()">📥 Appliquer les lignes du règlement au barème</button>
+      <span class="muted">Lit la distribution des points, la pole, le meilleur tour, la distance, la course 1 h et le Joker saisis dans « Lignes du règlement sportif ».</span>
     </div>
     <p id="event-points-status" class="note" role="status" style="color:#132d35"></p>
   </section>`;
@@ -6235,6 +6246,71 @@ function sportingRulesMismatch(ev,cfg){
   return bonus(/pole|p[oô]le/i,cfg&&cfg.polePoints,'Bonus pole qualification')
     ||bonus(/meilleur (temps|tour)|fastest/i,cfg&&cfg.fastestLapPoints,'Meilleur tour en course');
 }
+// Relit les « lignes du règlement sportif » comme un barème : distribution des points,
+// bonus pole, meilleur temps/tour en course, distance minimale, course unique 1 h, Joker.
+// Ne change que les règles clairement décrites ; renvoie null si rien n'est exploitable.
+function parseSportingRulesToPoints(rows,cfg){
+  const next=Object.assign({},cfg||pointsConfig());
+  const nums=v=>(String(v||'').match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(String(x).replace(',','.')));
+  const changes=[];
+  for(const row of Array.isArray(rows)?rows:[]){
+    if(!row||typeof row!=='object')continue;
+    const label=String(row.label||'').trim(),value=String(row.value||'').trim();
+    const none=/\baucun|\bnon\b|\bjamais/i.test(value)&&!nums(value).length;
+    if(/distribution|bar[eè]me/i.test(label)&&!/top\s*\d/i.test(label)&&!/…|\.\./.test(value)){
+      const scale=nums(value).filter(n=>Number.isInteger(n)&&n>=0).slice(0,28);
+      if(scale.length){next.pointsScale=scale;changes.push('échelle '+scale.slice(0,3).join('/')+(scale.length>3?'…':'')+' ('+scale.length+' places)');}
+    }else if(/pole|p[oô]le/i.test(label)){
+      const n=none?0:nums(value)[0];
+      if(n!=null&&n>=0){next.polePoints=n;changes.push('pole +'+n);}
+    }else if(/meilleur (temps|tour)|fastest/i.test(label)){
+      const n=none?0:nums(value)[0];
+      if(n!=null&&n>=0){next.fastestLapPoints=n;changes.push('meilleur tour en course +'+n);}
+    }else if(/distance/i.test(label)&&/%|pour ?cent/i.test(value)){
+      const n=nums(value)[0];
+      if(n>=10&&n<=100){next.minPercentDistance=Math.round(n)/100;changes.push('distance minimale '+n+' %');}
+    }else if(/course (longue|unique)|1 ?h\b/i.test(label)){
+      if(/doubl/i.test(value)){next.doubleLongRaces=true;changes.push('course unique 1 h ×2');}
+      else if(/standard|simple|normal|^non\b/i.test(value)){next.doubleLongRaces=false;changes.push('course unique 1 h ×1');}
+    }else if(/joker/i.test(label)){
+      if(/sans joker/i.test(value)){next.jokerEnabled=false;changes.push('sans Joker');}
+      else{
+        const m=value.match(/(\d+)\s+meilleures? manches/i);
+        if(m){next.jokerCount=Math.max(0,+m[1]);next.jokerEnabled=true;changes.push('Joker : '+m[1]+' meilleures manches');}
+        else if(/toutes les manches/i.test(value)){next.jokerCount=0;next.jokerEnabled=true;changes.push('Joker : toutes les manches');}
+      }
+    }
+  }
+  return changes.length?{cfg:next,changes}:null;
+}
+async function applySportingRulesToPoints(rows,opts){
+  opts=opts||{};
+  if(!adminAuth||!currentSlug){if(!opts.silent)alert('Session administrateur requise.');return false;}
+  const parsed=parseSportingRulesToPoints(rows,pointsConfig());
+  if(!parsed){
+    if(!opts.silent)setEventPointsStatus('Rien à appliquer : les lignes du règlement ne décrivent ni distribution des points, ni pole, ni meilleur tour, ni distance, ni Joker.',true);
+    return false;
+  }
+  const r=await apiPut('/api/events/'+encodeURIComponent(currentSlug),{pointsConfig:parsed.cfg});
+  if(!r.ok){
+    const j=await r.json().catch(()=>({}));
+    setEventPointsStatus('✗ Barème non appliqué : '+(j.error||('HTTP '+r.status)),true);
+    return false;
+  }
+  eventContext.pointsConfig=parsed.cfg;
+  const listed=events.find(e=>e.slug===currentSlug);if(listed)listed.points_config=parsed.cfg;
+  const msg='✓ Règlement appliqué au barème : '+parsed.changes.join(' · ')+'. Classements recalculés.';
+  if(opts.rerender)render();
+  setEventPointsStatus(msg,false);
+  return true;
+}
+// Bouton de l'éditeur du barème : lit les lignes telles que saisies (non enregistrées)
+// sans recharger la page, pour ne pas perdre la saisie de la présentation.
+async function applySportingRulesFromEditor(){
+  const draft=readEventSportingRulesEditor();
+  const rows=draft===null?(eventContext?.data?.eventInfo?.sportingRules||[]):draft;
+  return applySportingRulesToPoints(rows,{rerender:draft===null});
+}
 function setEventPointsStatus(text,error){
   const el=document.getElementById&&document.getElementById('event-points-status');
   if(!el)return;
@@ -6265,10 +6341,12 @@ async function saveEventPointsConfigForm(){
   if(!r.ok){const j=await r.json().catch(()=>({}));return setEventPointsStatus('✗ Barème non enregistré : '+(j.error||('HTTP '+r.status)),true);}
   eventContext.pointsConfig=nextCfg;
   const listed=events.find(e=>e.slug===currentSlug);if(listed)listed.points_config=nextCfg;
-  const fl=nextCfg.fastestLapPoints?`, +${nextCfg.fastestLapPoints} pt meilleur tour en course`:'';
-  setEventPointsStatus(`✓ Barème enregistré : ${scale.length} places${scale.length?' ('+scale.slice(0,3).join('/')+'…)':''}, pole +${nextCfg.polePoints}${fl}. Classements recalculés.`,false);
+  const fl=`, meilleur tour en course +${nextCfg.fastestLapPoints}${nextCfg.fastestLapPoints?'':' (aucun)'}`;
+  const jk=`, ${nextCfg.jokerEnabled?'Joker activé ('+(nextCfg.jokerCount?nextCfg.jokerCount+' meilleures manches':'toutes les manches')+')':'sans Joker'}`;
+  const okMsg=`✓ Barème enregistré : ${scale.length} places${scale.length?' ('+scale.slice(0,3).join('/')+'…)':''}, pole +${nextCfg.polePoints}${fl}${jk}. Classements recalculés.`;
+  setEventPointsStatus(okMsg,false);
   render();
-  setEventPointsStatus(`✓ Barème enregistré : ${scale.length} places${scale.length?' ('+scale.slice(0,3).join('/')+'…)':''}, pole +${nextCfg.polePoints}${fl}. Classements recalculés.`,false);
+  setEventPointsStatus(okMsg,false);
 }
 function regenerateSportingRulesFromPoints(){
   // Remplit les champs des lignes du règlement avec les valeurs dérivées du barème

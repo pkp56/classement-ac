@@ -993,6 +993,85 @@ test('moteur mobile : le classement Joker suit le même réglage par événement
   assert.equal(mobile.gdspMobileResults.calculate({slug:'open-spa',kind:'open',points_config:{jokerCount:0},data:{sessions:[],penMap:{}}}).jokerEnabled,false);
 });
 
+test('Règlement sportif → barème : « Enregistrer la présentation » propose d’appliquer la distribution, la pole et le meilleur tour saisis aux classements',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  // Lignes saisies comme dans la capture : le barème appliqué est encore 41/38/35 sans point du meilleur tour.
+  const rows=[['Catégorie','Alfa Romeo Giulietta Spider Racer'],['Distribution des points','13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1'],['Bonus Pole Qualif','+1 point'],['Meilleur Temps en course','+1 Point']];
+  getElementById('evinfo-rules-count').value=String(rows.length);
+  rows.forEach(([label,value],i)=>{getElementById('evinfo-rule-label-'+i).value=label;getElementById('evinfo-rule-value-'+i).value=value;});
+  const confirms=[];sandbox.confirm=q=>{confirms.push(q);return true;};
+  await vm.runInContext('saveEventInfoForm()',sandbox);
+  assert.equal(confirms.length,1,'une seule proposition, avec le résumé des règles détectées');
+  assert.match(confirms[0],/échelle 13\/11\/9… \(10 places\)/);
+  assert.match(confirms[0],/pole \+1/);
+  assert.match(confirms[0],/meilleur tour en course \+1/);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.ok(put,'le barème déduit du règlement est enregistré');
+  assert.deepEqual(put.body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  assert.equal(put.body.pointsConfig.polePoints,1);
+  assert.equal(put.body.pointsConfig.fastestLapPoints,1);
+  assert.equal(vm.runInContext('pointsConfig().fastestLapPoints',sandbox),1);
+  // Les points du meilleur tour sont désormais intégrés au championnat : un seul pilote classé par course reçoit le bonus.
+  const fl=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const race=rounds()[1].sessions.find(s=>s.type==='RACE');const withFl=new Map(sessionPoints(race));const saved=eventContext.pointsConfig;eventContext.pointsConfig={...saved,fastestLapPoints:0};const without=new Map(sessionPoints(race));eventContext.pointsConfig=saved;const diffs=[];for(const [id,p] of withFl){if((without.get(id)||0)!==p)diffs.push(p-(without.get(id)||0));}return diffs;})())`,sandbox));
+  assert.deepEqual(fl,[1]);
+  assert.match(getElementById('event-points-status').textContent,/Règlement appliqué au barème : .*meilleur tour en course \+1/);
+  // La présentation elle-même a bien été enregistrée.
+  const post=calls.filter(c=>c.url==='/api/events/'+fixture.event.slug+'/data'&&c.method==='POST').at(-1);
+  assert.deepEqual(post.body.eventInfo.sportingRules.map(r=>r.label),rows.map(r=>r[0]));
+  // Sans divergence (règlement identique au barème), aucune proposition.
+  confirms.length=0;
+  vm.runInContext("adminTab='events';page='admin';render()",sandbox);
+  getElementById('evinfo-rules-count').value='1';
+  getElementById('evinfo-rule-label-0').value='Bonus Pole Qualif';
+  getElementById('evinfo-rule-value-0').value='+1 point';
+  await vm.runInContext('saveEventInfoForm()',sandbox);
+  assert.equal(confirms.length,0,'pas de proposition quand le règlement correspond au barème');
+});
+
+test('parseSportingRulesToPoints : seules les règles clairement décrites sont lues (échelle complète, pole, meilleur tour, distance, 1 h, Joker)',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const parse=(rows,cfg)=>JSON.parse(vm.runInContext(`JSON.stringify((()=>{const r=parseSportingRulesToPoints(${JSON.stringify(rows)},Object.assign({pointsScale:[41,38,35],polePoints:1,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:0,jokerEnabled:false},${JSON.stringify(cfg||{})}));return r?{cfg:{pointsScale:r.cfg.pointsScale,polePoints:r.cfg.polePoints,fastestLapPoints:r.cfg.fastestLapPoints,doubleLongRaces:r.cfg.doubleLongRaces,minPercentDistance:r.cfg.minPercentDistance,jokerCount:r.cfg.jokerCount,jokerEnabled:r.cfg.jokerEnabled},changes:r.changes}:null;})())`,sandbox));
+  assert.deepEqual(parse([{label:'Top 5 barème',value:'41 · 38 · 35 · 32 · 30 pts…'}]),null,'un aperçu « Top 5 » tronqué ne remplace jamais l’échelle');
+  assert.deepEqual(parse([{label:'Catégorie',value:'Alfa Romeo Giulietta Spider Racer 1961 13 - 11'}]),null,'une ligne qui n’est pas une règle de barème est ignorée');
+  assert.deepEqual(parse([
+    {label:'Distribution des points',value:'13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1'},
+    {label:'Bonus Pole Qualif',value:'+1 point'},
+    {label:'Meilleur Temps en course',value:'+1 Point'},
+    {label:'Distance minimale',value:'75 % pour marquer'},
+    {label:'Course longue (1h)',value:'Points doublés (×2)'},
+    {label:'Règle Joker',value:'Sans Joker'}
+  ]),{cfg:{pointsScale:[13,11,9,7,6,5,4,3,2,1],polePoints:1,fastestLapPoints:1,doubleLongRaces:true,minPercentDistance:0.75,jokerCount:0,jokerEnabled:false},
+       changes:['échelle 13/11/9… (10 places)','pole +1','meilleur tour en course +1','distance minimale 75 %','course unique 1 h ×2','sans Joker']});
+  assert.deepEqual(parse([{label:'Bonus Pole Qualif',value:'Aucun'},{label:'Meilleur tour',value:'Aucun'},{label:'Règle Joker',value:'5 meilleures manches'}]),
+    {cfg:{pointsScale:[41,38,35],polePoints:0,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:5,jokerEnabled:true},changes:['pole +0','meilleur tour en course +0','Joker : 5 meilleures manches']});
+  assert.deepEqual(parse([{label:'Course longue (1h)',value:'Barème standard'},{label:'Règle Joker',value:'Toutes les manches'}]),
+    {cfg:{pointsScale:[41,38,35],polePoints:1,fastestLapPoints:0,doubleLongRaces:false,minPercentDistance:0.75,jokerCount:0,jokerEnabled:true},changes:['course unique 1 h ×1','Joker : toutes les manches']});
+  // Bouton « Appliquer les lignes du règlement au barème » : lit la saisie en cours du formulaire.
+  const {sandbox:sandbox2,getElementById,calls}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox2);
+  assert.match(getElementById('app').innerHTML,/Appliquer les lignes du règlement au barème/);
+  getElementById('evinfo-rules-count').value='2';
+  getElementById('evinfo-rule-label-0').value='Distribution des points';getElementById('evinfo-rule-value-0').value='13 - 11 - 9 - 7 - 6 - 5 - 4 - 3 - 2 - 1';
+  getElementById('evinfo-rule-label-1').value='Meilleur Temps en course';getElementById('evinfo-rule-value-1').value='+1 Point';
+  await vm.runInContext('applySportingRulesFromEditor()',sandbox2);
+  const put=calls.filter(c=>c.method==='PUT'&&c.url==='/api/events/'+fixture.event.slug).at(-1);
+  assert.deepEqual(put.body.pointsConfig.pointsScale,[13,11,9,7,6,5,4,3,2,1]);
+  assert.equal(put.body.pointsConfig.fastestLapPoints,1);
+  assert.match(getElementById('event-points-status').textContent,/Règlement appliqué au barème/);
+  // Rien d'exploitable : aucun PUT, message explicite.
+  calls.length=0;
+  getElementById('evinfo-rules-count').value='1';
+  getElementById('evinfo-rule-label-0').value='Départ';getElementById('evinfo-rule-value-0').value='19h30';
+  getElementById('evinfo-rules-count').value='1';
+  await vm.runInContext('applySportingRulesFromEditor()',sandbox2);
+  assert.equal(calls.filter(c=>c.method==='PUT').length,0);
+  assert.match(getElementById('event-points-status').textContent,/Rien à appliquer/);
+});
+
 test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un protocole dangereux',async()=>{
   const {sandbox}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));
