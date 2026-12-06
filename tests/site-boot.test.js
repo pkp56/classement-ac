@@ -3062,7 +3062,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   }};
   let server={};
   class FakeImage{constructor(){this.naturalWidth=36;this.naturalHeight=36;this._src='';}set src(v){this._src=v;setImmediate(()=>this.onload&&this.onload());}get src(){return this._src;}}
-  const skinDraws=[];
+  const skinDraws=[],boxFills=[];let lastCtx=null;
   const {sandbox,getElementById,calls}=makeBrowser([custom],(url,opts={})=>{
     if(url==='/api/events/layout-cup'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(custom)));
     if(url==='/api/layout-settings'&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(server)));
@@ -3070,7 +3070,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
     return null;
   },{Image:FakeImage});
   sandbox.document.createElement=tag=>{
-    if(tag==='canvas')return {width:0,height:0,getContext(){return {fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',fillRect(){},strokeRect(){},fillText(){},save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(img,...rest){if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN'))skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3]});}};},toDataURL(){return 'data:image/png;base64,AAAA';}};
+    if(tag==='canvas')return {width:0,height:0,getContext(){return lastCtx={fillStyle:'',strokeStyle:'',lineWidth:1,font:'',textAlign:'left',globalCompositeOperation:'source-over',fillRect(...r){if(this.fillStyle==='#e9e1cf')boxFills.push(r);},strokeRect(){},fillText(){},save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(img,...rest){if(img&&typeof img.src==='string'&&img.src.startsWith('data:image/png;base64,SKIN'))skinDraws.push({dx:rest[0],dy:rest[1],dw:rest[2],dh:rest[3],op:this.globalCompositeOperation});}};},toDataURL(){return 'data:image/png;base64,AAAA';}};
     if(tag==='a')return {href:'',download:'',click(){}};
     return {style:{}};
   };
@@ -3103,6 +3103,11 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   assert.equal(getElementById('lay-png-preview').src,'data:image/png;base64,AAAA');assert.equal(getElementById('lay-png-preview').hidden,false);
   assert.match(getElementById('lay-png-status').textContent,/Aperçu à jour \(non enregistré\)/);
   assert.ok(calls.every(c=>c.method!=='PUT'),'l’aperçu n’enregistre rien');
+  // Vignettes fondues dans le fond de la fiche (mode « multiply », comme les vignettes du site) : plus de rectangle blanc
+  // ni de cadre autour des skins ; le mode de fusion est rétabli après chaque vignette.
+  assert.ok(skinDraws.length>=4&&skinDraws.every(d=>d.op==='multiply'),'chaque vignette est dessinée en « multiply »');
+  assert.equal(boxFills.length,0,'aucun encadré beige derrière une vignette présente');
+  assert.equal(lastCtx.globalCompositeOperation,'source-over');
   // Podium : vignette 200×90 collée au bord droit (x=294), image « contain » centrée ; tableau : bandeaux 120 px (x=982).
   const contain=skinDraws.filter(d=>d.dx===352);
   assert.equal(contain.length,2,'podium : 2 vignettes (Alice, Bob)');assert.ok(contain.every(d=>d.dw===84&&d.dh===84),'podium : image centrée dans 200×90 (x=294)');

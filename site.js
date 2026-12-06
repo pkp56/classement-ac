@@ -3303,13 +3303,15 @@ async function renderDiscordCardPng(card,options){
   const trunc=(str,max)=>{const s=String(str||'');return s.length>max?s.slice(0,max-1)+'…':s;};
 
   // Miniature du skin (remplace la colonne « Leader / écart au leader »
-  // sur les fiches classement) : recadrage « cover » dans l'encadré
-  // pour le bandeau du tableau, « contain » (voiture entière, sans
-  // tronquer nez/queue) pour la vignette du podium ; repli sur les
-  // initiales si l'image est absente ou illisible.
+  // sur les fiches classement) : recadrage « cover » dans le bandeau du
+  // tableau, « contain » (voiture entière, sans tronquer nez/queue) pour la
+  // vignette du podium ; repli sur un encadré à initiales si l'image est
+  // absente ou illisible. Les aperçus AssettoHosting sont des JPEG sur fond
+  // blanc : la vignette est fondue dans le fond de la fiche (mode « multiply »,
+  // l'équivalent de mix-blend-mode:multiply des vignettes du site), sans
+  // rectangle blanc ni cadre autour de la voiture.
+  const blendSupported=()=>{try{ctx.globalCompositeOperation='multiply';return ctx.globalCompositeOperation==='multiply';}catch(_){return false;}};
   const drawSkinThumb=(img,x,y,w,h,label,fit='cover')=>{
-    ctx.fillStyle='#e9e1cf';ctx.fillRect(x,y,w,h);
-    ctx.strokeStyle='#ded3bd';ctx.lineWidth=1;ctx.strokeRect(x,y,w,h);
     const iw=img&&(img.naturalWidth||img.width),ih=img&&(img.naturalHeight||img.height);
     if(iw&&ih){
       let dw,dh,dx,dy;
@@ -3323,10 +3325,13 @@ async function renderDiscordCardPng(card,options){
       }
       const canClip=typeof ctx.save==='function'&&typeof ctx.beginPath==='function'&&typeof ctx.rect==='function'&&typeof ctx.clip==='function'&&typeof ctx.restore==='function';
       if(canClip){ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();}
+      const blend=blendSupported();
       try{ctx.drawImage(img,dx,dy,dw,dh);}catch(_){}
+      if(blend)ctx.globalCompositeOperation='source-over';
       if(canClip){try{ctx.restore();}catch(_){}}
-      ctx.strokeStyle='#cbbfa8';ctx.strokeRect(x,y,w,h);
     }else{
+      ctx.fillStyle='#e9e1cf';ctx.fillRect(x,y,w,h);
+      ctx.strokeStyle='#ded3bd';ctx.lineWidth=1;ctx.strokeRect(x,y,w,h);
       const initials=String(label||'').trim().split(/[\s._-]+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join('')||'—';
       ctx.font=`bold ${Math.max(10,Math.round(h*0.42))}px Arial, sans-serif`;
       ctx.fillStyle='#8a8f8a';ctx.textAlign='center';
