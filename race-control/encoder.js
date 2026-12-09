@@ -376,13 +376,22 @@ function sanitizeConfig(input = {}) {
   return c;
 }
 
+// Numero de section [SCRIPT_n] : CSP refuse deux sections de meme nom, et le
+// serveur peut deja declarer d'autres scripts (telemetrie [SCRIPT_2],
+// proprete [SCRIPT_3], etc.). Assaini sur 1..99, repli sur 1.
+function sanitizeScriptSection(raw) {
+  const n = Number.parseInt(String(raw ?? ''), 10);
+  return Number.isFinite(n) ? Math.min(99, Math.max(1, n)) : 1;
+}
+
 function buildCspExtraOptionsIni(rawCfg = {}, options = {}) {
   const cfg = sanitizeConfig(rawCfg);
   const scriptUrl = (options.scriptUrl || 'https://YOUR_HOST/rolling-start/csp/rolling_start.lua').trim();
   const compact = options.compact !== false;
+  const section = sanitizeScriptSection(options.section);
 
   const lines = [
-    '[SCRIPT_1]',
+    `[SCRIPT_${section}]`,
     `SCRIPT=${scriptUrl}`,
   ];
 
@@ -395,4 +404,4 @@ function buildCspExtraOptionsIni(rawCfg = {}, options = {}) {
   return lines.join('\n') + '\n';
 }
 
-window.GDSPRaceEncoder = { CFG_DEFAULTS, PRESETS, buildCspExtraOptionsIni };
+window.GDSPRaceEncoder = { CFG_DEFAULTS, PRESETS, buildCspExtraOptionsIni, sanitizeScriptSection };
