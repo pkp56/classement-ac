@@ -207,6 +207,53 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
   assert.deepEqual(saved.ahEntrants.map(e=>e.name),['Bob'],'un inscrit sans résultat peut être retiré');assert.ok(!saved.sessions.flatMap(s=>s.results).some(r=>r.id==='alice'),'les résultats précédents restent nettoyés');
 });
 
+test('lien direct /admin?tool=servers : ouvre l’onglet Serveurs CM et le quitte proprement', async () => {
+  // Session administrateur préexistante : le lien direct doit viser l'onglet,
+  // et sans session la page de connexion reste la première étape.
+  const {sandbox,getElementById}=makeBrowser([],null,{location:{pathname:'/admin',search:'?tool=servers'},authenticatedSession:true});
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInContext('page',sandbox),'admin');
+  assert.equal(vm.runInContext('adminTab',sandbox),'servers');
+  assert.match(getElementById('app').innerHTML,/Serveur CM 1[\s\S]+Serveur CM 2/);
+  assert.match(getElementById('app').innerHTML,/id="cm-servers-direct-link">\/admin\?tool=servers</);
+  // Le lien ne sert qu'aux écrans connus ; un onglet inconnu n'est pas retenu.
+  assert.equal(vm.runInContext("adminToolFromQuery('?tool=telemetry')",sandbox),'telemetry');
+  assert.equal(vm.runInContext("adminToolFromQuery('?tool=<script>')",sandbox),'');
+  assert.equal(vm.runInContext("adminToolFromQuery('')",sandbox),'');
+
+  // Un onglet inconnu ne détourne pas l'ouverture de l'administration.
+  const {sandbox:other}=makeBrowser([],null,{location:{pathname:'/admin',search:'?tool=inconnu'},authenticatedSession:true});
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInContext('adminTab',other),'desk');
+});
+
+test('l’onglet Serveurs CM propose le lien direct copiable vers cet écran', async () => {
+  const {sandbox}=makeBrowser([],null,{location:{pathname:'/admin',search:''},origin:'https://gdsp.example'});
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminTab='servers';page='admin'",sandbox);
+  const html=vm.runInContext('admin()',sandbox);
+  assert.match(html,/cm-links-card/);
+  assert.match(html,/Copier le lien/);
+  assert.match(html,/id="cm-servers-direct-status"/);
+  // Le lien complet est recalculé depuis l'origine, sans toucher à l'URL affichée.
+  sandbox.location.origin='https://gdsp.example';
+  assert.equal(vm.runInContext('adminServersDirectLink()',sandbox),'https://gdsp.example/admin?tool=servers');
+
+  // L'URL suit l'onglet ouvert : ?tool= pour les écrans directs, aucun paramètre sinon.
+  const replaced=[];
+  sandbox.location.pathname='/admin';sandbox.location.search='';
+  sandbox.history={replaceState:(state,title,url)=>{replaced.push(url);sandbox.location.search=String(url).includes('?')?'?'+String(url).split('?')[1]:'';}};
+  vm.runInContext("adminTabs('telemetry')",sandbox);
+  assert.equal(replaced.at(-1),'/admin?tool=telemetry');
+  vm.runInContext("adminTabs('desk')",sandbox);
+  assert.equal(replaced.at(-1),'/admin');
+  // Hors administration, l'URL des événements n'est jamais réécrite.
+  sandbox.location.pathname='/evenements/'+sandbox.events?.[0]?.slug;
+  const before=replaced.length;
+  vm.runInContext("adminTabs('servers')",sandbox);
+  assert.equal(replaced.length,before);
+});
+
 test('un lien événement reste prioritaire malgré une session administrateur', async () => {
   const slug=fixture.event.slug;
   const {sandbox}=makeBrowser([],url=>url==='/api/admin/verify'?response({ok:true,user:'Admin'}):null,{location:{pathname:'/evenements/'+slug+'/voiture'},authenticatedSession:true});
