@@ -55,23 +55,38 @@
     const parsed=new Date(day+'T12:00:00Z');
     return Number.isFinite(parsed.getTime())?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(parsed):day;
   }
+  // Calendrier : manches importées (résultats) + manches programmées. Une manche programmée le jour
+  // d'une manche importée est la même manche, même si l'identifiant du circuit ou de la variante
+  // diffère (ex. « Monza 1966 - Junior Course » programmée, « ks_monz66 · junior » importée) : elle
+  // ne s'affiche pas une seconde fois « à venir » et son nom sert d'intitulé à la manche importée.
+  // Seules les manches programmées sans résultat (plus de courses prévues que de résultats ce jour-là)
+  // restent « à venir ».
   function calendar(data){
     const entries=new Map();
+    const dayOf=v=>String(v||'').slice(0,10);
+    const keyOf=(day,track,layout)=>day+'\0'+text(track).toLowerCase()+'\0'+text(layout).toLowerCase();
+    const fallback=(track,layout)=>[readable(track),readable(layout)].filter(Boolean).join(' · ');
     function add(day,track,label,done,layout){
-      day=String(day||'').slice(0,10);if(!/^\d{4}-\d\d-\d\d$/.test(day))return;
-      track=text(track);layout=text(layout);
-      const key=day+'\0'+track.toLowerCase()+'\0'+layout.toLowerCase(),old=entries.get(key);
-      const fallback=[readable(track),readable(layout)].filter(Boolean).join(' · ');
-      entries.set(key,{day,label:text(label)||fallback||'Circuit à confirmer',done:!!done||!!old?.done});
+      day=dayOf(day);if(!/^\d{4}-\d\d-\d\d$/.test(day))return null;
+      const key=keyOf(day,track,layout),old=entries.get(key);
+      entries.set(key,{day,label:text(label)||fallback(track,layout)||'Circuit à confirmer',done:!!done||!!(old&&old.done)});
+      return key;
     }
-    for(const s of Array.isArray(data?.sessions)?data.sessions:[])if(s)add(s.date,s.track,'',true,s.trackConfig||s.layoutId);
+    const sessions=(Array.isArray(data?.sessions)?data.sessions:[]).filter(Boolean);
+    const doneByDay=new Map();
+    for(const s of sessions){const k=add(s.date,s.track,'',true,s.trackConfig||s.layoutId);if(k){const d=dayOf(s.date);doneByDay.set(d,(doneByDay.get(d)||[]).concat(k));}}
     const planned=data?.customCalendar&&typeof data.customCalendar==='object'?data.customCalendar:{};
     for(const [day,entry] of Object.entries(planned)){
-      const tracks=Array.isArray(entry)?entry:(Array.isArray(entry?.tracks)&&entry.tracks.length?entry.tracks:[entry]);
-      for(const item of tracks){
-        if(typeof item==='string')add(day,item,'',false);
-        else if(item&&typeof item==='object')add(day,item.trackId||item.track||item.id,item.trackName||item.name,false,item.layoutId||item.trackConfig);
-      }
+      const items=(Array.isArray(entry)?entry:(Array.isArray(entry?.tracks)&&entry.tracks.length?entry.tracks:[entry]))
+        .map(item=>typeof item==='string'?{track:item}:{track:item?.trackId||item?.track||item?.id,layout:item?.layoutId||item?.trackConfig,label:item?.trackName||item?.name})
+        .filter(item=>item&&(text(item.track)||text(item.label)));
+      const done=doneByDay.get(dayOf(day))||[];
+      const isDone=item=>{const k=keyOf(day,item.track,item.layout);return !!k&&!!entries.get(k)&&entries.get(k).done;};
+      const unmatched=items.filter(item=>!isDone(item));
+      const keep=Math.max(0,items.length-done.length);
+      const dropped=unmatched.slice(0,Math.max(0,unmatched.length-keep));
+      dropped.forEach((item,index)=>{const target=done[index]!=null&&entries.get(done[index]);if(target&&text(item.label))target.label=text(item.label);});
+      items.forEach(item=>{if(!dropped.includes(item))add(day,item.track,item.label,false,item.layout);});
     }
     return [...entries.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.label.localeCompare(b.label));
   }
