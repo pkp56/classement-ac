@@ -19,9 +19,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v27/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v28/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=22/);assert.match(html,/mobile\.css\?v=15/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=23/);assert.match(html,/mobile\.css\?v=15/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
   assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
@@ -78,6 +78,23 @@ test('direct mobile : instantané échappé sans cadre PC et carte du circuit re
   assert.ok(withMap.indexOf('data-live-map')<withMap.indexOf('class="result-row"'),'la carte apparaît au-dessus du tableau des temps');
   assert.match(liveView(acspSnap,'','cm1',mapData,false),/<details class="live-map-details" data-live-map>/);
   assert.equal(liveTrackMapHtml(acspSnap,{...mapData,sourceLayout:'gp'}),'','masquée si la variante ne correspond pas');
+});
+
+test('calendrier mobile : une manche programmée le jour d’un résultat est la même manche (pas de doublon « à venir »)',()=>{
+  // Cas réel : « Monza 1966 - Junior Course » programmée le 3 déc., résultats importés ce jour-là sous « ks_monz66 · junior ».
+  const ev={sessions:[{date:'2026-12-03T21:00:00Z',track:'ks_monz66',trackConfig:'junior',type:'RACE',results:[]}],customCalendar:{
+    '2026-12-03':{trackId:'monza_1966',trackName:'Monza 1966 - Junior Course',layoutId:'junior'},
+    '2026-12-10':{trackId:'vallelunga',trackName:'Vallelunga - Club'},'2026-12-17':{trackId:'citta',trackName:'Citta Di Aorta'}}};
+  assert.deepEqual(calendar(ev).map(x=>[x.day,x.label,x.done]),[['2026-12-03','Monza 1966 - Junior Course',true],['2026-12-10','Vallelunga - Club',false],['2026-12-17','Citta Di Aorta',false]]);
+  const html=eventDetail({slug:'cup',name:'Cup',kind:'cup',data:ev});
+  assert.equal((html.match(/<span class="pill">À venir<\/span>/g)||[]).length,2,'seules les deux manches restantes sont « à venir »');
+  assert.match(html,/<b>Monza 1966 - Junior Course<\/b><small>[^<]*<\/small><\/div><a class="pill" href="#detail=cup">Voir les résultats →<\/a> <a class="pill" href="#replay=cup">▶ Replay<\/a>/);
+  assert.doesNotMatch(html,/ks_monz66/,'la manche importée prend le nom programmé');
+  // Deux manches programmées le même jour, un seul résultat : la seconde reste « à venir ».
+  const two=calendar({sessions:[{date:'2026-12-03T21:00:00Z',track:'ks_monz66',trackConfig:'junior'}],customCalendar:{'2026-12-03':{tracks:[{trackId:'monza_1966',trackName:'Monza 1966 - Junior Course'},{trackId:'monza_1966',trackName:'Monza 1966 - Club',layoutId:'club'}]}}});
+  assert.deepEqual(two.map(x=>[x.label,x.done]),[['Monza 1966 - Club',false],['Monza 1966 - Junior Course',true]]);
+  // Sans résultat importé, la manche programmée reste « à venir ».
+  assert.deepEqual(calendar({customCalendar:{'2026-12-03':{trackId:'monza_1966',trackName:'Monza 1966 - Junior Course'}}}).map(x=>[x.label,x.done]),[['Monza 1966 - Junior Course',false]]);
 });
 
 test('engagés mobiles : services séparés sans toucher aux données sauvegardées',()=>{
