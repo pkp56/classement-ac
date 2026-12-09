@@ -190,6 +190,11 @@
               <label for="scriptUrl">URL publique du script CSP (.lua)</label>
               <input id="scriptUrl" type="text" placeholder="https://gdsp.duckdns.org/csp/rolling_start.lua" />
             </div>
+            <div class="field">
+              <label for="scriptSection">Numéro de section <code>[SCRIPT_n]</code></label>
+              <input id="scriptSection" type="number" min="1" max="99" step="1" value="1" />
+              <div class="hint">1 si le serveur ne déclare pas encore d'autre script. Décale si <code>[SCRIPT_1]</code> est déjà pris (télémétrie = 2, propreté = 3 côté GDSP).</div>
+            </div>
           </div>
 
           <div id="rollingSettingsBox" style="margin-top: 12px;">
@@ -645,9 +650,26 @@
         <div class="card">
           <h2>Configuration CSP pour Content Manager</h2>
           <p class="hint">Copiez ce bloc dans les Extra options du serveur choisi. Conservez les autres scripts, notamment la télémétrie [SCRIPT_2]. Redémarrez uniquement ce serveur pour appliquer les changements.</p>
-          <button class="btn btn-gold btn-sm" id="copyIniBtn" type="button">Copier [SCRIPT_1]</button>
+          <button class="btn btn-gold btn-sm" id="copyIniBtn" type="button">Copier le bloc CSP</button>
           <p id="configError" role="alert" style="color:#a00"></p>
           <textarea id="iniOut" rows="20" readonly></textarea>
+        </div>
+        <div class="card">
+          <h2>AssettoHosting — Snippet « Extra Options »</h2>
+          <p class="hint">
+            Pour le panneau AssettoHosting : <strong>CSP Options</strong> → <strong>CSP Extra Options</strong> → <strong>Extra Options Snippets</strong> → <strong>+ Add</strong>.
+            Le bloc ci-dessous contient sa propre section <code>[SCRIPT_n]</code> : coller dans <em>Section</em>, ou tout dans le même snippet.
+            Ne pas recopier <code>[SCRIPT_n]</code> en plus dans le champ <em>Section</em> du snippet, et conserver les snippets des autres scripts.
+          </p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="snippetName">Nom affiché du snippet</label>
+              <input id="snippetName" type="text" maxlength="80" value="GDSP Rolling Start" />
+            </div>
+          </div>
+          <div class="out-head"><span id="snippetBadge" class="badge">Génération…</span><button class="btn btn-gold btn-sm" id="copySnippetBtn" type="button">Copier le snippet</button></div>
+          <textarea id="snippetOut" rows="16" readonly></textarea>
+          <p id="snippetError" role="alert" class="hint"></p>
         </div>
       </div>
     </div>

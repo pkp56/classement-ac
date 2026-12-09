@@ -58,3 +58,76 @@ test('Page et script CSP publics sont disponibles sans modification du serveur A
   const encoder=await fetch(base+'/race-control/encoder.js');assert.equal(encoder.status,200);
   const lua=await fetch(base+'/csp/rolling_start.lua');assert.equal(lua.status,200);assert.match(lua.headers.get('content-type'),/^text\/plain/);assert.match(await lua.text(),/^-- GDSP Rolling Start & Race Control/);
 });
+
+test('Encodeur : section [SCRIPT_n] configurable, sans doublon possible', () => {
+  const sandbox = { window: {}, console };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'race-control/encoder.js'), 'utf8'), sandbox);
+  const enc = sandbox.window.GDSPRaceEncoder;
+
+  // Sans option, comportement historique : [SCRIPT_1].
+  assert.match(enc.buildCspExtraOptionsIni({}), /^\[SCRIPT_1\]\n/);
+  assert.match(enc.buildCspExtraOptionsIni({}, { section: 4 }), /^\[SCRIPT_4\]\n/);
+  // Une seule section générée : le serveur refuse deux [SCRIPT_n] identiques.
+  const block = enc.buildCspExtraOptionsIni({ paceKmh: 95 }, { section: 6 });
+  assert.equal((block.match(/^\[SCRIPT_\d+\]/gm) || []).length, 1);
+  assert.doesNotMatch(block, /\[SCRIPT_1\]/);
+  // Bornes : 1..99, entier, repli sur 1 si illisible.
+  assert.equal(enc.sanitizeScriptSection('0'), 1);
+  assert.equal(enc.sanitizeScriptSection('500'), 99);
+  assert.equal(enc.sanitizeScriptSection('abc'), 1);
+  assert.equal(enc.sanitizeScriptSection('3.9'), 3);
+  assert.equal(enc.sanitizeScriptSection(undefined), 1);
+});
+
+test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la section', () => {
+  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
+  const elements = {};
+  for (const match of html.matchAll(/<(input|select|textarea|button|div|span|p)[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    const tag = match[0], id = match[2];
+    elements[id] = { value: '', checked: false, type: /type="checkbox"/.test(tag) ? 'checkbox' : 'text', classList: { toggle() {}, remove() {} }, style: {}, addEventListener(type, fn) { this[type] = fn; }, appendChild() {}, replaceChildren() {}, select() {} };
+  }
+  const document = { getElementById: id => elements[id] || null, createElement: () => ({ style: {}, appendChild() {}, addEventListener() {} }), querySelectorAll: () => [] };
+  const context = { window: {}, document, URL, console, setTimeout, clearTimeout, Blob, TextEncoder, CompressionStream, Response, btoa, navigator: { clipboard: { writeText: async () => {} } } };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'race-control/encoder.js'), 'utf8'), context);
+  context.GDSPRaceEncoder = context.window.GDSPRaceEncoder;
+  vm.runInContext(fs.readFileSync(path.join(root, 'race-control/configurator.js'), 'utf8'), context);
+
+  // Le configurateur réinitialise l'URL au chargement : reposer le nom et la
+  // section comme un utilisateur devant la page vierge.
+  elements.snippetName.value = 'GDSP Rolling Start';
+  elements.scriptSection.value = '1';
+  vm.runInContext('generateOutputs()', context);
+  assert.match(html, /id="snippetName"[^>]*value="GDSP Rolling Start"/);
+  assert.match(html, /id="scriptSection"[^>]*value="1"/);
+  // Nom sur la première ligne, puis directement le bloc (champ Name du panneau).
+  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_1\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n/);
+  assert.doesNotMatch(elements.snippetOut.value, /^;/m, 'aucun commentaire dans le bloc INI');
+
+  // Changement de section : le bloc, le MOTD et le bouton suivent.
+  elements.scriptSection.value = '4';
+  vm.runInContext('generateOutputs()', context);
+  assert.match(elements.iniOut.value, /^\[SCRIPT_4\]\n/);
+  assert.match(elements.snippetOut.value, /\[SCRIPT_4\]/);
+  assert.doesNotMatch(elements.snippetOut.value, /\[SCRIPT_1\]/);
+  assert.equal(elements.copyIniBtn.textContent, 'Copier [SCRIPT_4]');
+
+  // Section illisible : ramenée à 1 et réaffichée telle quelle.
+  elements.scriptSection.value = 'abc';
+  vm.runInContext('generateOutputs()', context);
+  assert.equal(elements.scriptSection.value, '1');
+  assert.match(elements.iniOut.value, /^\[SCRIPT_1\]\n/);
+
+  // URL invalide : pas de snippet trompeur, erreur affichée.
+  elements.scriptUrl.value = 'https://test.invalid/\n[EVIL]';
+  vm.runInContext('generateOutputs()', context);
+  assert.equal(elements.snippetOut.value, '');
+  assert.match(elements.snippetError.textContent, /URL/);
+
+  // Nom de snippet nettoyé sur une ligne.
+  elements.scriptUrl.value = 'https://gdsp.duckdns.org/csp/rolling_start.lua';
+  elements.snippetName.value = '  GDSP\nRolling\tStart  ';
+  vm.runInContext('generateOutputs()', context);
+  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n/);
+});

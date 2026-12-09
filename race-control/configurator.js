@@ -231,6 +231,31 @@ async function updateMotd(ini, generation) {
   }
 }
 
+// Bloc AssettoHosting : nom du snippet + INI complet, pour copier en un clic.
+// Le resultat passe par le presse-papiers : INI n'ayant pas de commentaires,
+// les instructions restent affichees dans la page, pas dans le bloc.
+function buildSnippetText() {
+  const name = String(($('snippetName') && $('snippetName').value) || '').trim().replace(/[\r\n\t]+/g, ' ').slice(0, 80);
+  const ini = String(($('iniOut') && $('iniOut').value) || '').replace(/\r\n?/g, '\n').trim();
+  if (!ini) throw new Error('Configuration invalide : corrige l’URL du script avant de copier le snippet.');
+  // Une ligne de contexte, puis le bloc INI à coller tel quel.
+  return 'Nom du snippet (champ « Name ») : ' + (name || 'GDSP Rolling Start') + '\n' + ini + '\n';
+}
+
+function renderSnippetOutput() {
+  const out = $('snippetOut'), badge = $('snippetBadge'), error = $('snippetError');
+  if (!out) return;
+  try {
+    out.value = buildSnippetText();
+    if (badge) { badge.className = 'badge badge-ok'; badge.textContent = 'Prêt à coller'; }
+    if (error) error.textContent = '';
+  } catch (e) {
+    out.value = '';
+    if (badge) { badge.className = 'badge badge-err'; badge.textContent = 'Indisponible'; }
+    if (error) error.textContent = e.message;
+  }
+}
+
 function generateOutputs() {
   const generation = ++motdGeneration;
   const output = $('iniOut');
@@ -242,14 +267,22 @@ function generateOutputs() {
     const url = new URL(scriptUrl);
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('Saisis une URL HTTP ou HTTPS valide, sans identifiants.');
     const cfg = getConfigFromForm();
-    output.value = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:false});
-    motdIni = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:true});
+    const section = typeof GDSPRaceEncoder.sanitizeScriptSection === 'function'
+      ? GDSPRaceEncoder.sanitizeScriptSection($('scriptSection') && $('scriptSection').value)
+      : 1;
+    output.value = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:false, section});
+    motdIni = GDSPRaceEncoder.buildCspExtraOptionsIni(cfg, {scriptUrl, compact:true, section});
+    const sectionInput = $('scriptSection');
+    if (sectionInput && String(sectionInput.value) !== String(section)) sectionInput.value = String(section);
+    const copyIni = $('copyIniBtn');
+    if (copyIni) copyIni.textContent = `Copier [SCRIPT_${section}]`;
     error.textContent = '';
   } catch (e) {
     output.value = '';
     motdIni = '';
     error.textContent = e.message;
   }
+  renderSnippetOutput();
   updateMotd(motdIni, generation);
   try { renderPaceCarDelivery(); } catch { /* section optionnelle */ }
 }
@@ -421,6 +454,12 @@ async function init() {
 
   $('copyIniBtn').addEventListener('click', () => copyText('iniOut', 'copyIniBtn'));
   $('copyMotdBtn').addEventListener('click', () => { if (!$('copyMotdBtn').disabled) copyText('motdOut', 'copyMotdBtn'); });
+  if ($('copySnippetBtn')) $('copySnippetBtn').addEventListener('click', async () => {
+    try { renderSnippetOutput(); await copyText('snippetOut', 'copySnippetBtn'); }
+    catch { /* l'erreur est déjà affichée dans snippetError */ }
+  });
+  if ($('scriptSection')) $('scriptSection').addEventListener('input', scheduleGenerate);
+  if ($('snippetName')) $('snippetName').addEventListener('input', scheduleGenerate);
   generateOutputs();
 }
 
