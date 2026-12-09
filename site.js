@@ -4766,8 +4766,35 @@ async function applyPcSiteUpdate(event){
   try{const response=await apiPost('/api/admin/mobile-update/apply',{target,key}),data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Demande non confirmée.');status.textContent='Demande transmise. Le PC va redémarrer ; vérifie ensuite la version PC et mobile.';}
   catch(error){status.textContent='Demande non confirmée : '+(error.message||'erreur inconnue')+'. Si le site redémarre, attends et consulte l’état avant de réessayer.';}
 }
+// Carte « Accès direct » de l'onglet Serveurs CM : un lien /admin?tool=servers
+// ouvre cet écran après connexion, sans passer par le menu Administration.
+function adminServersDirectLink(){
+  const origin=(typeof location!=='undefined'&&location&&location.origin&&location.origin!=='null')?String(location.origin):'';
+  return (origin||'')+'/admin?tool=servers';
+}
+function renderServersLinksCard(){
+  return `<section class="cm-card cm-links-card"><span class="cm-step">ACCÈS DIRECT</span><h3>Lien vers cet écran</h3>`
+    +`<p>Un raccourci pour rouvrir cette page après connexion : <code>/admin?tool=servers</code>. Le lien n’ouvre que cet onglet d’administration, aucune donnée ni commande serveur.</p>`
+    +`<div class="cm-actions"><button type="button" class="btn secondary small" onclick="copyServersAdminLink(this)">Copier le lien</button><code id="cm-servers-direct-link">/admin?tool=servers</code></div>`
+    +`<p class="note" style="margin-top:10px" role="status" id="cm-servers-direct-status"></p>`
+    +`<p class="note" style="margin-top:10px">Le reste est ici : préréglages, état des serveurs, contenu manquant et scripts CSP. Aucune commande n’est lancée sans confirmation.</p></section>`;
+}
+function copyServersAdminLink(button){
+  const link=adminServersDirectLink(),status=document.getElementById('cm-servers-direct-status'),shown=document.getElementById('cm-servers-direct-link');
+  // Repli sans presse-papiers : le lien complet devient sélectionnable sur place,
+  // pour un copier manuel qui ne dépend d'aucune permission navigateur.
+  const done=ok=>{
+    if(!ok&&shown){shown.textContent=link;if(window.getSelection&&document.createRange){const range=document.createRange();range.selectNodeContents(shown);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}}
+    if(status)status.textContent=ok?'Lien copié : '+link:(shown?'Lien sélectionné : copie-le avec Ctrl+C.':'Lien : '+link);
+    if(button){const before=button.textContent;button.textContent=ok?'Copié !':(shown?'Ctrl+C':before);setTimeout(()=>{button.textContent=before},1400)}
+  };
+  try{
+    if(navigator.clipboard?.writeText)navigator.clipboard.writeText(link).then(()=>done(true),()=>done(false));
+    else done(false);
+  }catch(_){done(false)}
+}
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderCmMissingContentPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 async function checkCmPreflight(button){
   const id=document.getElementById('cm-server-select')?.value,target=document.getElementById('cm-preflight');
@@ -4879,7 +4906,29 @@ async function loadCmPreset(){
     });
   }catch(e){if(request===cmPresetRequest&&document.getElementById('cm-server-select')?.value===id){const el=document.getElementById('cm-server-result');if(el)el.textContent=e.message;}}
 }
-function adminTabs(x){cmPresetRequest++;cmStatusRequest++;adminTab=x;render()}
+// L'URL garde l'onglet ouvert quand il vient d'un lien direct (/admin?tool=…) :
+// un rechargement ou un favori retombe sur le même écran, sans toucher aux
+// liens vers un événement.
+function syncAdminToolUrl(tool){
+  if(!window.history||!window.location)return;
+  const path=window.location.pathname;
+  if(!['/admin','/mobile/admin'].includes(path))return;
+  // Onglet hors lien direct : l'ancien ?tool= est retiré pour ne pas rouvrir
+  // le mauvais écran au rechargement.
+  const linked=['servers','telemetry','race-control','general'].includes(tool);
+  window.history.replaceState({},'',linked?path+'?tool='+encodeURIComponent(tool):path);
+}
+function adminTabs(x){cmPresetRequest++;cmStatusRequest++;adminTab=x;syncAdminToolUrl(x);render()}
+// Onglets atteignables par un lien direct /admin?tool=… (mêmes entrées que le
+// menu Administration) : les liens partagés n'ouvrent que ces écrans connus.
+const ADMIN_LINK_TOOLS=['desk','general','telemetry','servers','race-control'];
+// Lit /admin?tool=servers et renvoie l'onglet demandé, sinon ''.
+function adminToolFromQuery(search){
+  try{
+    const value=new URLSearchParams(String(search||'')).get('tool');
+    return ADMIN_LINK_TOOLS.includes(value)?value:'';
+  }catch(_){return '';}
+}
 
 // Event creation (multi only)
 async function createEventPrompt(){
@@ -8060,13 +8109,15 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
         }catch(e){console.warn('serveur indisponible',e)}
         if(manualDrivers)sessions.forEach(s=>s.results.forEach(r=>{if(manualDrivers[r.id]){r.name=manualDrivers[r.id].name;r.team=manualDrivers[r.id].team||''}}));
       }
-      if(adminToken){try{const r=await apiGet('/api/admin/verify');const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error('bad token');adminAuth=true;adminUser=j.user||'Direction de course';page='admin'}catch(e){adminToken=null;adminAuth=false;localStorage.removeItem('gdsp_admin_token');sessionStorage.removeItem('gdsp_admin_token')}}
+      if(adminToken){try{const r=await apiGet('/api/admin/verify');const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error('bad token');adminAuth=true;adminUser=j.user||'Direction de course';page='admin';const linkedTool=adminToolFromQuery(window.location&&window.location.search);if(linkedTool)adminTab=linkedTool}catch(e){adminToken=null;adminAuth=false;localStorage.removeItem('gdsp_admin_token');sessionStorage.removeItem('gdsp_admin_token')}}
     }catch(e){app.innerHTML='Erreur de rendu : '+e.message}
   }
   // Lien direct vers l'administration : afficher aussi le formulaire de
   // connexion lorsque la session n'est pas encore authentifiée.
   if(window.location&&['/admin','/mobile/admin'].includes(window.location.pathname)){
     page='admin';
+    const linkedTool=adminToolFromQuery(window.location.search);
+    if(linkedTool)adminTab=linkedTool;
     if(window.location.pathname==='/mobile/admin'){
       document.body.classList.add('mobile-admin');
       const back=document.getElementById('mobile-admin-back');if(back)back.hidden=false;
