@@ -1875,11 +1875,14 @@ test('Direction de course : espaces distincts, imports conservés et miniatures 
   assert.match(run('admin()'),/Événement sélectionné[\s\S]+Administration générale[\s\S]+Télémétrie/);
   assert.match(run('admin()'),/Pilotes[\s\S]+Équipes/);
   assert.match(run('admin()'),/Télémétrie[\s\S]+Serveurs CM/);
-  assert.doesNotMatch(run('admin()'),/adminTabs\('race-control'\)/);
+  // Race Control est un onglet permanent du menu (sans événement requis).
+  assert.match(run('admin()'),/adminTabs\('race-control'\)/);
+  assert.match(run('admin()'),/Télémétrie[\s\S]+Race Control[\s\S]+Serveurs CM/);
   const savedEvent=run("eventContext");
   run("adminTab='race-control';eventContext=null");
   assert.match(run('admin()'),/Ouvrir le configurateur Race Control/);
   assert.match(run('admin()'),/href="\/race-control.html"/);
+  assert.match(run('admin()'),/ACCÈS DIRECT[\s\S]+cm-race-control-direct-link">\/admin\?tool=race-control</);
   assert.doesNotMatch(run('admin()'),/Sélectionne un championnat ou un open/);
   run("adminTab='servers'");
   assert.match(run('admin()'),/Serveurs CM[\s\S]+brouillon/);
