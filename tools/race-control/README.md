@@ -24,7 +24,11 @@ tester d'abord hors course officielle et ne pas assimiler les événements ou
 pénalités du script à une décision de commission. Le script n'a pas encore été
 validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
 
-Dans l'administration GDSP, l'onglet « Race Control » ouvre ce configurateur ;
+Dans l'administration GDSP, l'onglet **Race Control** (menu
+`Événement sélectionné · Administration générale · Télémétrie · Race Control ·
+Serveurs CM`) ouvre ce configurateur, et l'adresse
+`/admin?tool=race-control` y mène directement après connexion. Le configurateur
+reste aussi accessible seul, sans compte, sur `/race-control.html` ;
 la page reste accessible par URL directe et ne contient ni mot de passe ni
 commandes de lancement. Le MOTD `$CSP0:` est généré dans le navigateur par
 compression DEFLATE (API `CompressionStream`), avec limite de 2039 octets et
