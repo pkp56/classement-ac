@@ -22,6 +22,15 @@ Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installatio
 - **Application mobile** : barre de sections de l'événement → **🎬 Replay** (même lecteur, une vidéo par course, pastille « ▶ Replay » sur les manches disputées de la page événement). Seules les URLs locales `/api/videos/*.mp4` sont lues ; sans vidéo, la course est annoncée « à venir ».
 - Routes : `GET /api/videos` (liste publique), `GET /api/videos/:name` (flux, 206 avec `Range`), `GET /api/admin/videos`, `POST /api/admin/videos/upload` (multipart `video` + `eventSlug`, `round`, `course`), `DELETE /api/admin/videos/:name`.
 
+## Replays Assetto Corsa (`.acreplay`)
+
+- Page dédiée : **`/replays`** (aussi depuis **Administration → Outils du paddock → Replays .acreplay**, ou le rappel affiché sur l'onglet Replay d'un événement quand la session administrateur est ouverte).
+- Avec une session administrateur : un bouton active ou suspend les **nouveaux envois** ; le formulaire demande **événement + manche + course** puis accepte un fichier `.acreplay` (limite `REPLAY_MAX_UPLOAD_BYTES`, 2 Go par défaut). Le serveur le renomme `<slug>-m<manche>-course-<course>.acreplay` — aucun renommage manuel, et un nom incohérent est refusé.
+- Sans session administrateur, la page reste une liste publique des replays téléchargeables. Les replays déjà envoyés restent disponibles même quand les nouveaux envois sont désactivés.
+- Stockage hors base : dossier `REPLAY_DIR` (Windows : `E:\gdspreplay` par défaut, sinon `data/replays/`). Les réglages d'autorisation sont dans `data/replays-settings.json`, posés depuis la page.
+- Routes : `GET /api/replays`, `GET /api/replays/:name`, `GET/PUT /api/admin/replays/settings`, `POST /api/admin/replays/upload` (multipart `replay` + `eventSlug`, `round`, `course`).
+- À ne pas confondre avec les **vidéos MP4** de l'onglet Replay : celles-ci s'envoient depuis **Administration → Événements → Création & modification d'événement → Vidéos des courses (MP4)** et se lisent dans le navigateur.
+
 ## Développement et vérification
 
 - L’accueil GDSP est la page d’entrée ; les résultats s’ouvrent depuis l’onglet **Résultats**.

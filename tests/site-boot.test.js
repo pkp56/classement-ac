@@ -207,6 +207,28 @@ test('Administration / Pilotes : suppression explicite retire un pilote des insc
   assert.deepEqual(saved.ahEntrants.map(e=>e.name),['Bob'],'un inscrit sans résultat peut être retiré');assert.ok(!saved.sessions.flatMap(s=>s.results).some(r=>r.id==='alice'),'les résultats précédents restent nettoyés');
 });
 
+test('Replays .acreplay : l’administration mène à la page d’envoi et l’onglet Replay public l’annonce aux admins', async () => {
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const run=src=>vm.runInContext(src,sandbox);
+  run("adminAuth=true;adminUser='staff';page='admin';adminTab='general'");
+
+  // Raccourci dans les outils du paddock + écran dédié.
+  assert.match(run('admin()'),/Replays \.acreplay/);
+  run("adminTab='replays';eventContext=null");
+  const html=run('admin()');
+  assert.match(html,/Ouvrir la page Replays et l’envoi/);
+  assert.match(html,/href="\/replays"/);
+  assert.match(html,/REPLAY_MAX_UPLOAD_BYTES/);
+  assert.match(html,/Envoi du replay|Envoyer le replay/);
+  assert.doesNotMatch(html,/Sélectionne un championnat ou un open/);
+
+  // L'onglet Replay d'un événement rappelle l'envoi aux admins connectés seulement.
+  run("eventContext={slug:'champ-1',name:'Champ',kind:'championship',data:{}};currentSlug='champ-1';page='replay'");
+  assert.match(run('eventReplayTab()'),/Fichiers \.acreplay de cet événement[\s\S]+href="\/replays"/);
+  run("adminAuth=false");
+  assert.doesNotMatch(run('eventReplayTab()'),/Fichiers \.acreplay de cet événement/);
+});
+
 test('lien direct /admin?tool=servers : ouvre l’onglet Serveurs CM et le quitte proprement', async () => {
   // Session administrateur préexistante : le lien direct doit viser l'onglet,
   // et sans session la page de connexion reste la première étape.
