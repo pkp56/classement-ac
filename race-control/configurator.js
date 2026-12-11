@@ -234,12 +234,41 @@ async function updateMotd(ini, generation) {
 // Bloc AssettoHosting : nom du snippet + INI complet, pour copier en un clic.
 // Le resultat passe par le presse-papiers : INI n'ayant pas de commentaires,
 // les instructions restent affichees dans la page, pas dans le bloc.
+function snippetIsMinimal() {
+  const radio = document.getElementById('snippetModeMinimal');
+  return !radio || radio.checked;
+}
+
+// Snippet minimal : la section et l'URL, rien d'autre. Toutes les valeurs sont
+// injectées par le site au téléchargement, donc un emplacement modifié ici est
+// appliqué sans retoucher AssettoHosting.
+function buildMinimalSnippetIni() {
+  const match = String(($('iniOut') && $('iniOut').value) || '').match(/^\[SCRIPT_\d+\]\nSCRIPT=[^\n]+/m);
+  if (!match) throw new Error('Configuration invalide : corrige l’URL du script avant de copier le snippet.');
+  return match[0] + '\n';
+}
+
 function buildSnippetText() {
   const name = String(($('snippetName') && $('snippetName').value) || '').trim().replace(/[\r\n\t]+/g, ' ').slice(0, 80);
-  const ini = String(($('iniOut') && $('iniOut').value) || '').replace(/\r\n?/g, '\n').trim();
+  const minimal = snippetIsMinimal();
+  const ini = minimal
+    ? buildMinimalSnippetIni()
+    : String(($('iniOut') && $('iniOut').value) || '').replace(/\r\n?/g, '\n').trim();
   if (!ini) throw new Error('Configuration invalide : corrige l’URL du script avant de copier le snippet.');
-  // Une ligne de contexte, puis le bloc INI à coller tel quel.
-  return 'Nom du snippet (champ « Name ») : ' + (name || 'GDSP Rolling Start') + '\n' + ini + '\n';
+  // Une ligne de contexte, puis le bloc INI à coller tel quel. Rien d'autre :
+  // tout ce qui est copié doit rester collable dans AssettoHosting sans nettoyage.
+  return 'Nom du snippet (champ « Name ») : ' + (name || 'GDSP Rolling Start') + '\n'
+    + (ini.endsWith('\n') ? ini : ini + '\n');
+}
+
+function updateSnippetModeHint() {
+  const hint = $('snippetModeHint');
+  const badge = $('snippetModeBadge');
+  if (badge) badge.textContent = snippetIsMinimal() ? '2 lignes' : 'valeurs figées';
+  if (!hint) return;
+  hint.textContent = snippetIsMinimal()
+    ? 'Un snippet minimal ne change jamais : quand tu modifies un emplacement sur cette page, tous les serveurs qui utilisent son URL adoptent les nouvelles valeurs au prochain démarrage de session. Aucune modification à refaire dans AssettoHosting.'
+    : 'Un instantané fige les valeurs dans AssettoHosting : il faudra le recopier à chaque changement, et il ne suit pas les modifications faites sur cette page.';
 }
 
 function renderSnippetOutput() {
@@ -460,6 +489,11 @@ async function init() {
   });
   if ($('scriptSection')) $('scriptSection').addEventListener('input', scheduleGenerate);
   if ($('snippetName')) $('snippetName').addEventListener('input', scheduleGenerate);
+  for (const id of ['snippetModeMinimal', 'snippetModeSnapshot']) {
+    const radio = $(id);
+    if (radio) radio.addEventListener('change', () => { updateSnippetModeHint(); renderSnippetOutput(); });
+  }
+  updateSnippetModeHint();
   generateOutputs();
 
   // Préréglages servis par le site (module optionnel : la page fonctionne sans).
