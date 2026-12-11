@@ -1515,6 +1515,56 @@ function luaTable(obj){
   }
   return `{ ${parts.join(', ')} }`;
 }
+// --- Race Control : 4 préréglages modifiables depuis /race-control.html ---
+// L'URL choisie dans AssettoHosting détermine la copie servie. Le fichier Lua
+// servi n'est jamais réécrit : les valeurs sont injectées à la volée.
+const racePresets = require('./tools/race-control/presets');
+const RACE_PRESETS_FILE = process.env.RC_PRESETS_FILE
+  ? path.resolve(process.env.RC_PRESETS_FILE)
+  : path.join(ROOT,'data','race-control-presets.json');
+const racePresetStore = racePresets.createPresetStore({file:RACE_PRESETS_FILE});
+// Cache mémoire du source : le fichier ne change qu'au déploiement.
+let racePresetSource=null;
+function racePresetLua(){
+  if(racePresetSource===null)racePresetSource=fs.readFileSync(path.join(ROOT,'csp','rolling_start.lua'),'utf8');
+  return racePresetSource;
+}
+function sendRacePreset(res,slot){
+  const preset=racePresetStore.get(slot)||{slot,name:'',label:'',config:{}};
+  res.set('Cache-Control','no-cache');
+  res.type('text/plain; charset=utf-8');
+  try{
+    res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name}));
+  }catch(e){
+    console.error('race-control preset: injection impossible —',e.message);
+    // Repli utile : le script brut garde ses valeurs par défaut plutôt qu'un 500
+    // qui empêcherait le serveur AC de charger le départ lancé.
+    res.send(racePresetLua());
+  }
+}
+app.get('/csp/rolling_start.lua',(_req,res)=>sendRacePreset(res,1));
+app.get('/csp/rolling_start/:preset.lua',(req,res)=>{
+  const slot=racePresets.slotFromName(req.params.preset);
+  if(slot===null)return res.status(404).type('text/plain').send('-- préréglage inconnu (p1 à p4)');
+  sendRacePreset(res,slot);
+});
+// Lecture publique : la page Race Control affiche les 4 préréglages sans session.
+app.get('/api/race-control/presets',(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  const store=racePresetStore.read();
+  res.json({presets:store.presets.map(({error,...p})=>({...p,url:p.slot===1?'/csp/rolling_start.lua':'/csp/rolling_start/p'+p.slot+'.lua',error:error||undefined}))});
+});
+app.put('/api/race-control/presets/:slot',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const body=req.body&&typeof req.body==='object'?req.body:{};
+  if(body.config!==undefined&&(body.config===null||typeof body.config!=='object'||Array.isArray(body.config))){
+    return res.status(400).json({error:'Le champ config doit être un objet clé/valeur.'});
+  }
+  const result=racePresetStore.save(req.params.slot,{name:body.name,label:body.label,config:body.config});
+  if(!result.ok)return res.status(result.status||400).json({error:result.error});
+  res.json({preset:{...result.preset,url:result.preset.slot===1?'/csp/rolling_start.lua':'/csp/rolling_start/p'+result.preset.slot+'.lua'},warnings:result.warnings||[]});
+});
 function resolvePublicScriptOrigin(req){
   const configured=String(process.env.PUBLIC_SITE_URL||'').trim().replace(/\/+$/,'');
   if(configured)return configured;
@@ -2194,7 +2244,7 @@ app.get(['/healthz','/health'], (_req, res) => {
   res.status(200).json({ ok:true, service:'gdsp-frontend' });
 });
 // Scripts CSP publics : versions suivies dans le dépôt, sans configuration secrète.
-app.get('/csp/rolling_start.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','rolling_start.lua'));});
+// rolling_start.lua est servi plus haut avec le préréglage Race Control 1.
 app.get('/csp/rollingstart.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','rollingstart.lua'));});
 app.get('/csp/cleanliness.lua',(req,res)=>{
   res.set('Cache-Control','no-store');

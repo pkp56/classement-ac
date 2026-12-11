@@ -1,0 +1,336 @@
+'use strict';
+/*
+ * Quatre préréglages Race Control choisis depuis AssettoHosting.
+ *
+ * Le script Lua reste UN SEUL fichier (`csp/rolling_start.lua`). Ce qui change
+ * d'un préréglage à l'autre, ce sont les valeurs injectées par le site dans la
+ * copie qu'il sert :
+ *
+ *   /csp/rolling_start.lua            -> préréglage 1 (par défaut)
+ *   /csp/rolling_start/p2.lua         -> préréglage 2
+ *   /csp/rolling_start/p3.lua         -> préréglage 3
+ *   /csp/rolling_start/p4.lua         -> préréglage 4
+ *
+ * Côté AssettoHosting, chaque snapshot / chaque événement référence donc une URL
+ * différente : changer de préréglage = changer de ligne SCRIPT= dans le snippet,
+ * sans redéployer le script et sans toucher aux autres serveurs.
+ *
+ * Le fichier de réglages est privé (`data/race-control-presets.json`, ignoré par
+ * Git) : seule la projection Lua part dans le script public. Aucun secret n'y est
+ * stocké — le script est téléchargé par tous les pilotes.
+ *
+ * Les bornes reproduisent volontairement `sanitizeConfig()` de
+ * `race-control/encoder.js` : une valeur refusée à l'écriture doit produire un
+ * 400 explicite, jamais un script qui casse chez les pilotes.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PRESET_COUNT = 4;
+// Même contrat que l'encodeur du navigateur : toute clé absente garde le défaut
+// codé dans le Lua, on ne recopie donc que ce qui est surchargé.
+const MAX_KEYS = 120;
+
+const INT01 = new Set([
+  'enabled', 'everySession', 'autoFormation', 'allowP1Green', 'hideHudWhenAppOpen',
+  'showStartBanner', 'showCutCounter', 'debug', 'jumpEnabled', 'jumpRollingCatch',
+  'cutEnabled', 'cutEverySession', 'cutUseKunosInvalid', 'cutRepeatEvery',
+  'aiPaceFollow', 'aiPaceInLap', 'aiPaceDryRun', 'aiPaceCode', 'aiPaceLeadM',
+  'aiPaceKmh', 'safetyCarKey'
+]);
+
+const ENUMS = {
+  formationMode: ['1x1', '2x2'],
+  poleSide: ['left', 'right'],
+  startLength: ['full', 'short'],
+  shortMode: ['distance', 'spline', 'timer'],
+  greenTrigger: ['leader', 'both', 'light', 'any'],
+  autoGreenAt: ['line', 'any', 'accel'],
+  limiterMode: ['limiter', 'manual', 'off', 'none'],
+  penaltyMode: ['warn', 'slow', 'drive_through', 'stop_and_go', 'off'],
+  jumpPenaltyType: ['warn', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
+  jumpEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
+  cutPenaltyType: ['warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
+  cutEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
+  aiPaceMode: ['off', 'grid', 'any'],
+  aiPaceDriver: ['local', 'remote']
+};
+
+// [min, max] en unités du Lua (secondes, km/h, mètres, spline 0..1).
+const RANGES = {
+  formationLaps: [1, 5],
+  shortDistanceM: [80, 5000],
+  shortGreenSpline: [0.01, 0.98],
+  shortSec: [5, 300],
+  paceKmh: [40, 180],
+  catchupKmh: [0, 100],
+  fastKmh: [0, 300],
+  fastPct: [0, 100],
+  slowKmh: [0, 200],
+  bunchM: [0, 2000],
+  speedTolKmh: [0, 40],
+  targetGapM: [0, 200],
+  rowAlignTolM: [0, 60],
+  laneTolNorm: [0, 1],
+  oneToGoSpline: [0, 1],
+  accelZoneStart: [0, 1],
+  greenLineSpline: [0, 1],
+  slowSec: [0, 60],
+  driveLaps: [0, 10],
+  launchGraceSec: [0, 60],
+  maxFormationSec: [30, 900],
+  jumpStandingTolM: [0, 20],
+  jumpStandingMaxKmh: [0, 60],
+  jumpStopGoSec: [0, 120],
+  jumpServeLaps: [0, 10],
+  jumpEscStopGoSec: [0, 120],
+  jumpTimePenaltySec: [0, 120],
+  cutWheelsMin: [1, 4],
+  cutMinDurationSec: [0, 5],
+  cutMinSpeedKmh: [0, 200],
+  cutCooldownSec: [0, 60],
+  cutMaxBeforePenalty: [0, 10],
+  cutStopGoSec: [0, 120],
+  cutSlowSec: [0, 60],
+  cutServeLaps: [0, 10],
+  cutFinishTimeSec: [0, 180],
+  cutTimePenaltySec: [0, 180],
+  aiPaceKmh: [30, 180],
+  aiPaceLeadM: [10, 200]
+};
+
+const STRING_MAX = {
+  aiPaceName: 40,
+  aiPaceModel: 64,
+  safetyCarKey: 40,
+  cutDisabledZones: 4000
+};
+
+function clampNumber(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * Valide et normalise la surcharge d'un préréglage.
+ * @returns {{ok:true, config:object, warnings:string[]}|{ok:false, error:string}}
+ */
+function normalizeConfig(raw) {
+  if (raw == null) return { ok: true, config: {}, warnings: [] };
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'La configuration doit être un objet clé/valeur.' };
+  }
+  const keys = Object.keys(raw);
+  if (keys.length > MAX_KEYS) return { ok: false, error: 'Trop de clés dans la configuration.' };
+
+  const config = {};
+  const warnings = [];
+  for (const key of keys) {
+    // Un identifiant Lua valide seulement : la valeur part telle quelle dans le
+    // script servi, une clé exotique casserait la table entière.
+    if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(key)) {
+      return { ok: false, error: `Clé invalide : ${key}` };
+    }
+    const value = raw[key];
+    if (value === null || value === undefined || value === '') continue;
+
+    if (ENUMS[key]) {
+      const v = String(value);
+      if (!ENUMS[key].includes(v)) {
+        return { ok: false, error: `Valeur refusée pour ${key} : ${v}` };
+      }
+      config[key] = v;
+      continue;
+    }
+    if (INT01.has(key)) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return { ok: false, error: `Valeur non numérique pour ${key}.` };
+      config[key] = n ? 1 : 0;
+      continue;
+    }
+    if (RANGES[key]) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return { ok: false, error: `Valeur non numérique pour ${key}.` };
+      const [min, max] = RANGES[key];
+      const bounded = clampNumber(n, min, max);
+      if (bounded !== n) warnings.push(`${key} ramené de ${n} à ${bounded}.`);
+      config[key] = bounded;
+      continue;
+    }
+    if (STRING_MAX[key]) {
+      // Retours à la ligne et guillemets : la valeur est sérialisée en JSON
+      // (guillemets échappés) mais on refuse d'emblée ce qui n'a pas de sens.
+      const v = String(value).replace(/[\r\n\t]+/g, ' ').trim();
+      if (v.length > STRING_MAX[key]) return { ok: false, error: `Valeur trop longue pour ${key}.` };
+      if (v.includes('"') || v.includes('\\')) return { ok: false, error: `Caractère refusé dans ${key}.` };
+      config[key] = v;
+      continue;
+    }
+    // Clé inconnue : ignorée plutôt que propagée. Le Lua retombe sur son défaut.
+  }
+  return { ok: true, config, warnings };
+}
+
+/** Une entrée de préréglage telle que stockée. */
+function normalizePreset(raw, slotDate = new Date().toISOString()) {
+  const name = String((raw && raw.name) || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+  const label = String((raw && raw.label) || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 90);
+  const checked = normalizeConfig(raw && raw.config);
+  if (!checked.ok) throw new Error(checked.error);
+  return {
+    name: name || '',
+    label: label || '',
+    config: checked.config,
+    updatedAt: String((raw && raw.updatedAt) || slotDate)
+  };
+}
+
+function emptyStore() {
+  const presets = [];
+  for (let i = 1; i <= PRESET_COUNT; i += 1) {
+    presets.push({ slot: i, name: '', label: '', config: {}, updatedAt: null });
+  }
+  return { version: 1, presets };
+}
+
+function normalizeStore(raw) {
+  const base = emptyStore();
+  if (!raw || typeof raw !== 'object') return base;
+  const list = Array.isArray(raw.presets) ? raw.presets : [];
+  for (const item of list) {
+    const slot = Number(item && item.slot);
+    if (!Number.isInteger(slot) || slot < 1 || slot > PRESET_COUNT) continue;
+    try {
+      const preset = normalizePreset(item);
+      base.presets[slot - 1] = { slot, ...preset };
+    } catch (e) {
+      // Un préréglage corrompu ne doit pas bloquer le service des autres :
+      // il repart vide (donc valeurs par défaut du Lua).
+      base.presets[slot - 1] = { ...base.presets[slot - 1], error: e.message };
+    }
+  }
+  return base;
+}
+
+function createPresetStore(options = {}) {
+  const file = path.resolve(options.file || path.join(process.cwd(), 'data', 'race-control-presets.json'));
+  const readFile = options.readFile || ((p) => fs.readFileSync(p, 'utf8'));
+  const writeFile = options.writeFile || ((p, data) => fs.writeFileSync(p, data, { mode: 0o600 }));
+  const mkdir = options.mkdir || ((p) => fs.mkdirSync(p, { recursive: true }));
+
+  function read() {
+    try {
+      return normalizeStore(JSON.parse(readFile(file)));
+    } catch (e) {
+      if (e.code === 'ENOENT') return emptyStore();
+      // Fichier illisible : on sert les défauts sans écraser le fichier, pour ne
+      // pas perdre un contenu récupérable à la main.
+      return { ...emptyStore(), error: 'Réglages illisibles : les valeurs par défaut sont servies.' };
+    }
+  }
+
+  function get(slot) {
+    const n = Number(slot);
+    if (!Number.isInteger(n) || n < 1 || n > PRESET_COUNT) return null;
+    const store = read();
+    return store.presets[n - 1] || null;
+  }
+
+  function save(slot, patch) {
+    const n = Number(slot);
+    if (!Number.isInteger(n) || n < 1 || n > PRESET_COUNT) {
+      return { ok: false, status: 400, error: 'Préréglage inconnu (1 à 4).' };
+    }
+    const store = read();
+    const current = store.presets[n - 1] || { slot: n, name: '', label: '', config: {}, updatedAt: null };
+    const merged = {
+      name: patch && patch.name !== undefined ? patch.name : current.name,
+      label: patch && patch.label !== undefined ? patch.label : current.label,
+      config: patch && patch.config !== undefined ? patch.config : current.config,
+      updatedAt: new Date().toISOString()
+    };
+    // Un effacement est explicite : config vide + nom vide = préréglage remis à
+    // zéro (le Lua reprend tous ses défauts).
+    const checked = normalizeConfig(merged.config);
+    if (!checked.ok) return { ok: false, status: 400, error: checked.error };
+    const name = String(merged.name || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+    const label = String(merged.label || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 90);
+    const next = { slot: n, name, label, config: checked.config, updatedAt: merged.updatedAt };
+    store.presets[n - 1] = next;
+    const payload = { version: 1, presets: store.presets.map(({ error, ...rest }) => rest) };
+    try {
+      mkdir(path.dirname(file));
+      writeFile(file, JSON.stringify(payload, null, 2) + '\n');
+    } catch (e) {
+      return { ok: false, status: 500, error: 'Réglages non enregistrés : ' + e.message };
+    }
+    return { ok: true, preset: next, warnings: checked.warnings };
+  }
+
+  return { file, read, get, save };
+}
+
+/** Table Lua sûre : seules des valeurs scalaires déjà validées y entrent. */
+function toLuaTable(config) {
+  const parts = [];
+  for (const [k, v] of Object.entries(config || {})) {
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) continue;
+      parts.push(`${k} = ${v}`);
+    } else if (typeof v === 'string') {
+      // JSON.stringify échappe guillemets et antislashs : la chaîne reste une
+      // chaîne Lua valide. Les caractères de contrôle sont déjà refusés plus haut.
+      parts.push(`${k} = ${JSON.stringify(v)}`);
+    }
+  }
+  // `{}` est une table vide valide : le Lua fait alors `pairs()` dessus sans rien
+  // surcharger et garde tous ses défauts.
+  return parts.length ? `{ ${parts.join(', ')} }` : '{}';
+}
+
+/**
+ * Construit la copie servie du script.
+ * L'injection remplace le marqueur `-- __GDSP_QUERY_OVERRIDES__` du fichier
+ * source : le reste du Lua n'est pas modifié, et une version future du script
+ * qui déplace ce marqueur est détectée au démarrage des tests.
+ */
+function injectOverrides(source, config, meta = {}) {
+  const marker = 'local QUERY_OVERRIDES = nil -- __GDSP_QUERY_OVERRIDES__';
+  if (!source.includes(marker)) throw new Error('Marqueur QUERY_OVERRIDES absent du script Lua.');
+  const label = String(meta.label || '').replace(/[\r\n]+/g, ' ').slice(0, 90);
+  const slot = Number.isInteger(Number(meta.slot)) ? Number(meta.slot) : 1;
+  // La signature du script reste la toute première ligne : les outils qui
+  // vérifient « c'est bien rolling_start.lua » (curl | head -1) continuent de
+  // fonctionner. La mention du préréglage vient juste après.
+  const [first, ...rest] = source.split('\n');
+  const head = first + '\n'
+    + `-- GDSP Race Control — préréglage ${slot}${label ? ' « ' + label + ' »' : ''}`
+    + ` servi par le site le ${new Date().toISOString().slice(0, 10)}\n`;
+  // La table est déclarée sur le marqueur : le Lua la lit telle quelle, sans
+  // dépendance à un ordre d'exécution.
+  const injected = `local QUERY_OVERRIDES = ${toLuaTable(config)} -- injecté par GDSP`;
+  return head + rest.join('\n').replace(marker, injected);
+}
+
+/** Nom de fichier accepté par /csp/rolling_start/<name>.lua (ou défaut). */
+function slotFromName(name) {
+  const raw = String(name == null ? '' : name).trim();
+  if (raw === '' || raw === 'default' || raw === 'p1' || raw === '1') return 1;
+  const m = /^p?([2-4])$/.exec(raw);
+  return m ? Number(m[1]) : null;
+}
+
+module.exports = {
+  PRESET_COUNT,
+  ENUMS,
+  RANGES,
+  INT01,
+  STRING_MAX,
+  normalizeConfig,
+  normalizeStore,
+  emptyStore,
+  createPresetStore,
+  toLuaTable,
+  injectOverrides,
+  slotFromName
+};

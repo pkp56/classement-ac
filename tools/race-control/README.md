@@ -35,6 +35,33 @@ compression DEFLATE (API `CompressionStream`), avec limite de 2039 octets et
 copie désactivée au-delà. Le MOTD est une alternative au bloc CSP : vérifier
 au préalable la configuration et le message existants avant remplacement.
 
+## 4 préréglages servis (URL choisie dans AssettoHosting)
+
+`tools/race-control/presets.js` porte les 4 emplacements. Le site sert :
+
+```
+/csp/rolling_start.lua      emplacement 1 (défaut)
+/csp/rolling_start/p2.lua   emplacement 2
+/csp/rolling_start/p3.lua   emplacement 3
+/csp/rolling_start/p4.lua   emplacement 4
+```
+
+- Le fichier Lua du dépôt n'est **pas modifié** : `injectOverrides()` remplace
+  la ligne marqueur `local QUERY_OVERRIDES = nil -- __GDSP_QUERY_OVERRIDES__`
+  par la table de l'emplacement. Si ce marqueur disparaît d'une version future
+  du script, l'injection échoue et la route renvoie le script **brut** (valeurs
+  par défaut) : un départ lancé continue de fonctionner, jamais un 500.
+- La signature du script reste la première ligne des quatre copies.
+- Les valeurs sont validées côté serveur (énumérations, bornes, longueurs,
+  refus des guillemets et antislashs) : une entrée invalide est un `400`, pas un
+  Lua cassé chez 30 pilotes.
+- Écriture : `PUT /api/race-control/presets/:slot`, réservée à l'administrateur
+  du site (cookie de session + CSRF, comme le reste de l'administration).
+  Lecture : `GET /api/race-control/presets`, publique, sans secret.
+- Fichier privé : `data/race-control-presets.json` (hors Git), surchargeable par
+  `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
+  emplacements restent servis.
+
 ## Pace car IA (optionnel, depuis GDSP-RS 1.2.0)
 
 Le système de safety car humaine (mots-clés `safetyCarKey`, limiteur `paceKmh`,
