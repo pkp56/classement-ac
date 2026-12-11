@@ -174,3 +174,28 @@ test('Race Control : /csp/rolling_start/pN.lua sert chaque emplacement, PUT rés
   });
   assert.equal(badBody.status, 401);
 });
+
+test('Race Control : la page propose les 4 emplacements, en choisit un et le protège des modifications sans session', () => {
+  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
+  const client = fs.readFileSync(path.join(root, 'race-control/presets-client.js'), 'utf8');
+
+  // La page charge le client des préréglages ET la session admin (CSRF), sans
+  // laquelle l'enregistrement serait refusé avec un message incompréhensible.
+  assert.match(html, /<script src="\/assets\/admin-session\.js"><\/script>/);
+  assert.match(html, /<script src="\/race-control\/presets-client\.js"><\/script>/);
+  assert.match(html, /id="rcPresetsList"/);
+  assert.match(html, /id="savePresetBtn"/);
+  assert.match(html, /id="rcPresetName"/);
+
+  // Les 4 URL publiques sont annoncées, y compris la compatibilité du slot 1.
+  assert.match(client, /s === 1 \? '\/csp\/rolling_start\.lua' : '\/csp\/rolling_start\/p' \+ s \+ '\.lua'/);
+
+  // Un 401 n'est jamais présenté comme une panne : on dit quoi faire.
+  assert.match(client, /res\.status === 401[\s\S]{0,160}session administrateur requise/);
+  // Pas d'écriture sans confirmation, ni écrasement silencieux.
+  assert.match(client, /confirm\('Remplacer les valeurs de l’emplacement/);
+  // L'URL choisie part bien dans le même champ que le snippet existant.
+  assert.match(client, /document\.getElementById\('scriptUrl'\)[\s\S]{0,200}input\.value = rcPresetPageUrl\(slot\)/);
+  // Le nom du snippet AssettoHosting n'est jamais écrasé par le nom interne.
+  assert.match(client, /label: snippetName/);
+});
