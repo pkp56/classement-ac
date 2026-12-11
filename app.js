@@ -2071,11 +2071,32 @@ app.put('/api/admin/replays/settings',async(req,res)=>{
     res.set('Cache-Control','no-store').json({enabled:req.body.enabled,directory:REPLAY_DIR});
   }catch(err){console.error('Replay settings save failed:',err.message);res.status(500).json({error:'Impossible d’enregistrer le réglage.'})}
 });
+// Un envoi refusé (plafond, coupure) ne doit laisser aucun fichier temporaire :
+// ils s'accumuleraient dans REPLAY_DIR, hors de la liste publique mais sur le
+// disque du serveur. Seuls les noms `.upload-<uuid>.tmp` de cet envoi partent.
+async function removeReplayTempUploads(req){
+  const candidate=req&&req.file&&req.file.path?req.file.path:null;
+  const all=[];
+  if(candidate)all.push(candidate);
+  try{
+    const entries=await fs.promises.readdir(REPLAY_DIR,{withFileTypes:true});
+    for(const entry of entries){
+      if(entry.isFile()&&/^\.upload-[0-9a-f-]{36}\.tmp$/i.test(entry.name))all.push(path.join(REPLAY_DIR,entry.name));
+    }
+  }catch(_){}
+  for(const file of all){try{await fs.promises.unlink(file)}catch(_){}}
+}
 app.post('/api/admin/replays/upload',async(req,res,next)=>{
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
   if(!replaySetting().enabled)return res.status(409).json({error:'Les nouveaux envois de replays sont désactivés.'});
   replayUpload.single('replay')(req,res,async err=>{
-    if(err){const status=err.code==='LIMIT_FILE_SIZE'?413:400;return res.status(status).json({error:err.message||'Envoi du replay impossible.'})}
+    if(err){
+      // Même fuite que pour les vidéos : un replay trop gros refusé par multer
+      // laissait son `.upload-*.tmp` dans REPLAY_DIR.
+      await removeReplayTempUploads(req);
+      const status=err.code==='LIMIT_FILE_SIZE'?413:400;
+      return res.status(status).json({error:err.message||'Envoi du replay impossible.'});
+    }
     if(!req.file)return res.status(400).json({error:'Choisis un fichier .acreplay.'});
     try{
       const slug=String(req.body?.eventSlug||''),round=Number(req.body?.round),course=Number(req.body?.course);
