@@ -34,13 +34,24 @@ jobs:
           cache: npm
       - name: Installer les dépendances
         run: npm ci
-      # Les échecs intermittents (ports pris entre fichiers de test) doivent
-      # laisser une trace lisible : sans ce fichier, le journal GitHub est
-      # souvent inaccessible et on ne sait pas quel test a lâché.
+      # Le journal complet part dans un artefact, mais l'artefact n'est pas
+      # toujours téléchargeable. Les ANNOTATIONS, elles, sont lisibles via l'API
+      # et directement dans l'onglet « Summary » : on y écrit le nom des tests en
+      # échec et les dernières lignes de sortie.
       - name: Lancer la suite de tests
         run: |
           set -o pipefail
-          npx node --test --test-reporter=spec 2>&1 | tee test-output.log | tail -n 200
+          npx node --test --test-reporter=spec > test-output.log 2>&1 || echo "ÉCHEC" > test-failed
+          tail -n 40 test-output.log
+          test ! -f test-failed
+      - name: Résumer l'échec en annotation
+        if: always()
+        run: |
+          if [ -f test-failed ]; then
+            echo "::error title=Tests en échec::$(grep -m 12 -E '^(✖|✗|not ok)' test-output.log | tr '\n' ' ' | cut -c1-900)"
+            grep -m 40 -E '^(✖|✗|not ok)|Error|AssertionError|expected|actual' test-output.log \
+              | sed 's/%/%25/g' | while IFS= read -r line; do echo "::notice::$line"; done
+          fi
       - name: Publier le journal des tests
         if: always()
         uses: actions/upload-artifact@v4
