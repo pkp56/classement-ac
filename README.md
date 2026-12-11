@@ -22,6 +22,30 @@ Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installatio
 - **Application mobile** : barre de sections de l'événement → **🎬 Replay** (même lecteur, une vidéo par course, pastille « ▶ Replay » sur les manches disputées de la page événement). Seules les URLs locales `/api/videos/*.mp4` sont lues ; sans vidéo, la course est annoncée « à venir ».
 - Routes : `GET /api/videos` (liste publique), `GET /api/videos/:name` (flux, 206 avec `Range`), `GET /api/admin/videos`, `POST /api/admin/videos/upload` (multipart `video` + `eventSlug`, `round`, `course`), `DELETE /api/admin/videos/:name`.
 
+## Race Control : 4 préréglages servis par le site
+
+Le configurateur `/race-control.html` enregistre jusqu'à **4 jeux de valeurs**,
+servis comme 4 scripts distincts que l'on choisit dans AssettoHosting :
+
+| Emplacement | URL à déclarer dans le snippet `[SCRIPT_n]` |
+| --- | --- |
+| 1 (défaut) | `https://gdsp.duckdns.org/csp/rolling_start.lua` |
+| 2 | `https://gdsp.duckdns.org/csp/rolling_start/p2.lua` |
+| 3 | `https://gdsp.duckdns.org/csp/rolling_start/p3.lua` |
+| 4 | `https://gdsp.duckdns.org/csp/rolling_start/p4.lua` |
+
+- Le fichier `csp/rolling_start.lua` n'est **jamais réécrit** : le site injecte
+  la table `QUERY_OVERRIDES` dans la copie qu'il envoie. Un emplacement vide
+  sert `QUERY_OVERRIDES = {}`, donc les valeurs par défaut du script.
+- Changer de préréglage sur un serveur = changer la ligne `SCRIPT=` du snippet
+  AssettoHosting et redémarrer ce serveur. Les autres serveurs ne bougent pas.
+- L'écriture demande une session administrateur sur le site ; la lecture des 4
+  emplacements est publique. Réglages dans `data/race-control-presets.json`
+  (hors Git, surchargeable par `RC_PRESETS_FILE`) ; les valeurs sont validées
+  côté serveur (énumérations, bornes) avant écriture, avec un `400` explicite
+  plutôt qu'un script qui casserait chez les pilotes.
+- Aucun secret dans ces fichiers : ils sont téléchargés par tous les pilotes.
+
 ## Replays Assetto Corsa (`.acreplay`)
 
 - Page dédiée : **`/replays`** (aussi depuis **Administration → Outils du paddock → Replays .acreplay**, ou le rappel affiché sur l'onglet Replay d'un événement quand la session administrateur est ouverte).

@@ -461,6 +461,12 @@ async function init() {
   if ($('scriptSection')) $('scriptSection').addEventListener('input', scheduleGenerate);
   if ($('snippetName')) $('snippetName').addEventListener('input', scheduleGenerate);
   generateOutputs();
+
+  // Préréglages servis par le site (module optionnel : la page fonctionne sans).
+  if (typeof rcLoadPresets === 'function') {
+    if ($('savePresetBtn')) $('savePresetBtn').addEventListener('click', rcSaveSelectedPreset);
+    rcLoadPresets();
+  }
 }
 
 init();

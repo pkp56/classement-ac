@@ -85,6 +85,23 @@
     }
     .preset-btn:hover, .preset-btn.active { background: var(--ink); border-color: var(--ink); color: var(--cream); }
 
+    .rc-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+    @media (max-width: 640px) { .rc-presets { grid-template-columns: 1fr; } }
+    .rc-preset {
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+      background: #fbf7ec; display: flex; flex-direction: column; gap: 6px;
+    }
+    .rc-preset.is-selected { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+    .rc-preset-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .rc-preset-title { font-weight: 700; font-size: 0.86rem; color: var(--ink); }
+    .rc-preset-name { font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .rc-preset-url {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem;
+      background: var(--ink); color: #f4ecd8; padding: 5px 7px; border-radius: 4px;
+      overflow-x: auto; white-space: nowrap;
+    }
+    .rc-preset-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
     .field { display: flex; flex-direction: column; gap: 4px; }
@@ -158,6 +175,23 @@
         <div class="card">
           <h2>Préréglages &amp; Profils Rapides</h2>
           <div class="presets" id="presetsBar"></div>
+        </div>
+
+        <div class="card" id="rcPresetsCard">
+          <h2>0. Préréglages servis par le site <span class="badge badge-blue" id="rcPresetsBadge">4 emplacements</span></h2>
+          <p class="hint">
+            Chaque emplacement est servi comme un script distinct, à choisir dans
+            AssettoHosting. Le fichier Lua est le même : seules les valeurs changent.
+            Un emplacement vide reprend les valeurs par défaut du script.
+          </p>
+          <div class="rc-presets" id="rcPresetsList"></div>
+          <p class="hint">
+            Le formulaire ci-dessous règle les options : enregistre-les dans
+            l'emplacement voulu, puis remplace l'URL du script dans ton snippet
+            AssettoHosting par celle de cet emplacement. Enregistrer demande une
+            session administrateur sur ce site.
+          </p>
+          <p class="hint" id="rcPresetsStatus" role="status"></p>
         </div>
 
         <div class="card">
@@ -671,11 +705,28 @@
           <textarea id="snippetOut" rows="16" readonly></textarea>
           <p id="snippetError" role="alert" class="hint"></p>
         </div>
+        <div class="card">
+          <h2>Servi par le site — choisir l'emplacement</h2>
+          <div class="form-grid">
+            <div class="field">
+              <label for="rcPresetName">Nom interne de l'emplacement</label>
+              <input id="rcPresetName" type="text" maxlength="60" placeholder="ex. GT3 dimanche" />
+              <div class="hint">Facultatif. Sert à reconnaître l'emplacement dans cette page ; le nom du snippet AssettoHosting reste celui du champ ci-dessus.</div>
+            </div>
+          </div>
+          <div class="out-head"><button class="btn btn-gold btn-sm" id="savePresetBtn" type="button" disabled>Enregistrer dans un emplacement…</button></div>
+          <p class="hint" id="savePresetStatus" role="status">
+            Sélectionne d'abord un emplacement dans la section « Préréglages servis par le site ».
+            L'enregistrement remplace les valeurs de cet emplacement pour tous les serveurs qui utilisent son URL.
+          </p>
+        </div>
       </div>
     </div>
   </div>
+  <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/pace-car.js"></script>
+  <script src="/race-control/presets-client.js"></script>
   <script src="/race-control/configurator.js"></script>
 </body>
 </html>

@@ -206,6 +206,9 @@ data/global-drivers.json
 data/global-drivers.json.*
 data/layout-settings.json
 data/layout-settings.json.*
+# 4 préréglages Race Control (valeurs servies dans le script Lua public)
+data/race-control-presets.json
+data/race-control-presets.json.*
 # Réglages locaux et fichiers replay générés/chargés via la page /replays
 data/replays-settings.json
 data/replays/
