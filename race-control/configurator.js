@@ -255,10 +255,11 @@ function buildSnippetText() {
     ? buildMinimalSnippetIni()
     : String(($('iniOut') && $('iniOut').value) || '').replace(/\r\n?/g, '\n').trim();
   if (!ini) throw new Error('Configuration invalide : corrige l’URL du script avant de copier le snippet.');
-  // Une ligne de contexte, puis le bloc INI à coller tel quel. Rien d'autre :
-  // tout ce qui est copié doit rester collable dans AssettoHosting sans nettoyage.
-  return 'Nom du snippet (champ « Name ») : ' + (name || 'GDSP Rolling Start') + '\n'
-    + (ini.endsWith('\n') ? ini : ini + '\n');
+  // Le bouton copie UNIQUEMENT le contenu du champ « Section » d'AssettoHosting.
+  // Le nom du snippet est un champ séparé du panneau : l'écrire ici collerait une
+  // ligne que CSP reçoit telle quelle (constaté sur la capture du 11/12).
+  void name;
+  return ini.endsWith('\n') ? ini : ini + '\n';
 }
 
 function updateSnippetModeHint() {

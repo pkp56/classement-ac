@@ -90,7 +90,7 @@ test('Encodeur : section [SCRIPT_n] configurable, sans doublon possible', () => 
   assert.equal(enc.sanitizeScriptSection(undefined), 1);
 });
 
-test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la section', () => {
+test('Configurateur : le bloc AssettoHosting copie la seule section, jamais le nom du snippet', () => {
   const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
   const elements = {};
   for (const match of html.matchAll(/<(input|select|textarea|button|div|span|p)[^>]*\bid="([^"]+)"[^>]*>/g)) {
@@ -121,7 +121,10 @@ test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la sect
   assert.match(html, /id="scriptSection"[^>]*value="1"/);
   // Par défaut, snippet MINIMAL : la section et l'URL, aucune valeur figée dans
   // AssettoHosting — donc un emplacement modifié sur le site s'applique seul.
-  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_1\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n$/);
+  // Le bloc copié est EXACTEMENT le contenu du champ « Section » : le nom du
+  // snippet appartient à un autre champ du panneau et ne doit pas y figurer.
+  assert.equal(elements.snippetOut.value, '[SCRIPT_1]\nSCRIPT=https://gdsp.duckdns.org/csp/rolling_start.lua\n');
+  assert.doesNotMatch(elements.snippetOut.value, /Nom du snippet/);
   assert.doesNotMatch(elements.snippetOut.value, /paceKmh=/, 'aucune valeur figée en mode minimal');
   assert.ok(elements.iniOut.value.split('\n').length > 20, 'le bloc complet reste disponible séparément');
 
@@ -137,7 +140,8 @@ test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la sect
   elements.snippetModeMinimal.checked = false;
   elements.snippetModeSnapshot.checked = true;
   vm.runInContext('renderSnippetOutput()', context);
-  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_4\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n/);
+  assert.match(elements.snippetOut.value, /^\[SCRIPT_4\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n/);
+  assert.doesNotMatch(elements.snippetOut.value, /Nom du snippet/);
   assert.match(elements.snippetOut.value, /paceKmh=/);
   assert.doesNotMatch(elements.snippetOut.value, /^;/m, 'aucun commentaire dans le bloc INI');
   elements.snippetModeMinimal.checked = true;
@@ -156,9 +160,9 @@ test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la sect
   assert.equal(elements.snippetOut.value, '');
   assert.match(elements.snippetError.textContent, /URL/);
 
-  // Nom de snippet nettoyé sur une ligne.
+  // Le nom du snippet n'entre jamais dans le bloc copié.
   elements.scriptUrl.value = 'https://gdsp.duckdns.org/csp/rolling_start.lua';
   elements.snippetName.value = '  GDSP\nRolling\tStart  ';
   vm.runInContext('generateOutputs()', context);
-  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n/);
+  assert.match(elements.snippetOut.value, /^\[SCRIPT_1\]\n/);
 });

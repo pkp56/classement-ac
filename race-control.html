@@ -702,12 +702,19 @@
         <div class="card">
           <h2>AssettoHosting — Snippet « Extra Options » <span class="badge badge-blue" id="snippetModeBadge">2 lignes</span></h2>
           <p class="hint">
-            Pour le panneau AssettoHosting : <strong>CSP Options</strong> → <strong>CSP Extra Options</strong> → <strong>Extra Options Snippets</strong> → <strong>+ Add</strong>.
-            Le bloc ci-dessous contient sa propre section <code>[SCRIPT_n]</code> : coller dans <em>Section</em>, ou tout dans le même snippet.
-            Ne pas recopier <code>[SCRIPT_n]</code> en plus dans le champ <em>Section</em> du snippet, et conserver les snippets des autres scripts.
+            AssettoHosting : <strong>CSP Options</strong> → <strong>CSP Extra Options</strong> → <strong>Extra Options Snippets</strong> → <strong>+ Add</strong>.
+            Colle le bloc ci-dessous <strong>uniquement dans le champ <em>Section</em></strong> du snippet.
           </p>
 
-          <div class="snippet-mode" role="group" aria-label="Contenu du snippet">
+          <div class="form-grid">
+            <div class="field">
+              <label for="snippetName">Nom du snippet (champ <em>Name</em>)</label>
+              <input id="snippetName" type="text" maxlength="80" value="GDSP Rolling Start" />
+              <div class="hint">Se recopie à la main dans le champ <em>Name</em>. Il ne fait jamais partie du bloc copié.</div>
+            </div>
+          </div>
+
+          <div class="snippet-mode" role="group" aria-label="Contenu du bloc Section">
             <label class="snippet-mode-opt">
               <input type="radio" name="snippetMode" id="snippetModeMinimal" value="minimal" checked />
               <span><strong>Minimal (recommandé)</strong> — 2 lignes, les valeurs viennent du site</span>
@@ -717,21 +724,14 @@
               <span><strong>Instantané</strong> — valeurs figées dans AssettoHosting</span>
             </label>
           </div>
+          <div class="out-head"><span id="snippetBadge" class="badge">Génération…</span><button class="btn btn-gold btn-sm" id="copySnippetBtn" type="button">Copier le bloc Section</button></div>
+          <textarea id="snippetOut" rows="12" readonly></textarea>
+          <p id="snippetError" role="alert" class="hint"></p>
           <p class="hint" id="snippetModeHint">
             Un snippet minimal ne change jamais : quand tu modifies un emplacement sur cette page,
             tous les serveurs qui utilisent son URL adoptent les nouvelles valeurs au prochain démarrage de session.
             Aucune modification à refaire dans AssettoHosting.
           </p>
-
-          <div class="form-grid">
-            <div class="field">
-              <label for="snippetName">Nom affiché du snippet</label>
-              <input id="snippetName" type="text" maxlength="80" value="GDSP Rolling Start" />
-            </div>
-          </div>
-          <div class="out-head"><span id="snippetBadge" class="badge">Génération…</span><button class="btn btn-gold btn-sm" id="copySnippetBtn" type="button">Copier le snippet</button></div>
-          <textarea id="snippetOut" rows="16" readonly></textarea>
-          <p id="snippetError" role="alert" class="hint"></p>
         </div>
         <div class="card">
           <h2>Servi par le site — choisir l'emplacement</h2>
