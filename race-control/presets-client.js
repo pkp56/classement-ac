@@ -31,6 +31,12 @@ function rcPresetPageUrl(slot) {
   return origin + rcPresetUrl(slot);
 }
 
+// Contenu exact à coller dans le champ « Section » d'AssettoHosting pour cet
+// emplacement : la section et l'URL, rien d'autre. Aucune saisie nécessaire.
+function rcPresetSectionBlock(slot) {
+  return '[SCRIPT_' + slot + ']\nSCRIPT=' + rcPresetPageUrl(slot) + '\n';
+}
+
 function rcPresetSetStatus(text, isError) {
   const el = document.getElementById('rcPresetsStatus');
   if (!el) return;
@@ -82,13 +88,14 @@ function rcRenderPresets() {
       + '<button type="button" class="btn btn-sm" data-rc-action="use" data-slot="' + slot + '">'
       + (inSnippet ? '✓ Utilisé dans le snippet' : 'Utiliser dans le snippet') + '</button>'
       + '<button type="button" class="btn btn-sm" data-rc-action="load" data-slot="' + slot + '">Charger ses valeurs</button>'
-      + '<button type="button" class="btn btn-sm" data-rc-action="copy" data-slot="' + slot + '">Copier l’URL</button>'
+      + '<button type="button" class="btn btn-sm" data-rc-action="copy-block" data-slot="' + slot + '">Copier le bloc AssettoHosting</button>'
       + '</div>';
     list.appendChild(card);
   }
   list.querySelectorAll('button[data-rc-action]').forEach(btn => {
     btn.addEventListener('click', () => rcPresetAction(btn.dataset.rcAction, Number(btn.dataset.slot)));
   });
+  if (typeof rcWireAllCopyButtons === 'function') rcWireAllCopyButtons();
   const badge = document.getElementById('rcPresetsBadge');
   if (badge) badge.textContent = rcPresets.filter(p => Object.keys(p.config || {}).length).length + ' / 4 réglés';
   const saveBtn = document.getElementById('savePresetBtn');
@@ -98,10 +105,28 @@ function rcRenderPresets() {
   }
 }
 
+function rcCopyText(text, doneMessage) {
+  const done = () => rcPresetSetStatus(doneMessage + '\n' + text.replace(/\n$/, ''), false);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => {
+      // Presse-papiers refusé (http, iframe) : on montre le bloc à recopier.
+      rcPresetSetStatus(doneMessage + '\n' + text.replace(/\n$/, ''), false);
+    });
+    return;
+  }
+  rcPresetSetStatus(doneMessage + '\n' + text.replace(/\n$/, ''), false);
+}
+
 function rcPresetAction(action, slot) {
   const preset = rcPresets.find(p => Number(p.slot) === slot);
   if (action === 'use') {
     rcUseSlotInSnippet(slot);
+    return;
+  }
+  if (action === 'copy-block') {
+    rcCopyText(rcPresetSectionBlock(slot),
+      'Bloc collé pour l’emplacement ' + slot + ' : [SCRIPT_' + slot + '] + ligne SCRIPT=. '
+      + 'Dans AssettoHosting, colle-le dans le champ Section du snippet (le champ Name se remplit à la main).');
     return;
   }
   if (action === 'copy') {
@@ -144,6 +169,30 @@ function rcUseSlotInSnippet(slot) {
   rcRenderPresets();
   rcPresetSetStatus('Snippet et bloc CSP réglés sur l’emplacement ' + slot + '. '
     + 'Copie le snippet dans AssettoHosting et redémarre les serveurs concernés : les autres gardent leur URL.');
+}
+
+// Les quatre blocs d'un coup : un seul copier-coller par snippet dans
+// AssettoHosting, sans rien retaper ni risquer une faute dans l'URL.
+function rcAllSectionBlocks() {
+  return RC_PRESET_SLOTS.map(slot => rcPresetSectionBlock(slot).replace(/\n$/, '')).join('\n\n') + '\n';
+}
+function rcAllSnippetNames() {
+  const base = String((document.getElementById('snippetName') || {}).value || '').trim() || 'GDSP Rolling Start';
+  return RC_PRESET_SLOTS.map(slot => base + ' — emplacement ' + slot).join('\n') + '\n';
+}
+function rcWireAllCopyButtons() {
+  const blocks = document.getElementById('copyAllSectionsBtn');
+  if (blocks && !blocks.dataset.wired) {
+    blocks.dataset.wired = '1';
+    blocks.addEventListener('click', () => rcCopyText(rcAllSectionBlocks(),
+      'Les 4 blocs sont copiés : colle chacun dans le champ Section du snippet correspondant (1, 2, 3, 4).'));
+  }
+  const names = document.getElementById('copyAllNamesBtn');
+  if (names && !names.dataset.wired) {
+    names.dataset.wired = '1';
+    names.addEventListener('click', () => rcCopyText(rcAllSnippetNames(),
+      'Les 4 noms sont copiés : un par champ Name, dans le même ordre que les blocs.'));
+  }
 }
 
 async function rcSaveSelectedPreset() {

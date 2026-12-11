@@ -45,6 +45,11 @@ servis comme 4 scripts distincts que l'on choisit dans AssettoHosting :
   côté serveur (énumérations, bornes) avant écriture, avec un `400` explicite
   plutôt qu'un script qui casserait chez les pilotes.
 - Aucun secret dans ces fichiers : ils sont téléchargés par tous les pilotes.
+- **Blocs prêts à coller** : la page donne, pour chaque emplacement, le contenu
+  exact du champ **Section** (`[SCRIPT_n]` + `SCRIPT=…`), avec un bouton par
+  emplacement et un bouton « Copier les 4 blocs ». Aucune URL n'est recopiée à
+  la main : c'est la source des fautes de frappe (`…/rolling_start.lua.p1.lua`
+  renvoie 404).
 - **Snippet minimal** (mode par défaut de la page) : le bouton copie uniquement
   le contenu du champ **Section** d'AssettoHosting, soit deux lignes,
   `[SCRIPT_n]` et `SCRIPT=…`. Le nom du snippet est un autre champ du panneau, à

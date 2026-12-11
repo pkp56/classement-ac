@@ -216,3 +216,21 @@ test('Race Control : les 4 snippets AssettoHosting tiennent en 2 lignes et n’e
   const snippet = configurator.slice(configurator.indexOf('function buildSnippetText'), configurator.indexOf('function updateSnippetModeHint'));
   assert.doesNotMatch(snippet, /'# /, 'pas de commentaire ajouté au snippet');
 });
+
+test('Race Control : blocs AssettoHosting prêts à coller, sans faute de recopie possible', () => {
+  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
+  const client = fs.readFileSync(path.join(root, 'race-control/presets-client.js'), 'utf8');
+
+  // Boutons de copie en masse + par emplacement.
+  assert.match(html, /id="copyAllSectionsBtn"/);
+  assert.match(html, /id="copyAllNamesBtn"/);
+  assert.match(client, /data-rc-action="copy-block"/);
+
+  // Le bloc est construit à partir des seules URL servies : la faute de frappe
+  // constatée en production (`rolling_start.lua.p1.lua`) ne peut plus arriver.
+  assert.match(client, /return '\[SCRIPT_' \+ slot \+ '\]\\nSCRIPT=' \+ rcPresetPageUrl\(slot\) \+ '\\n'/);
+
+  // Le presse-papiers n'est jamais le seul chemin : le bloc s'affiche aussi.
+  assert.match(client, /function rcCopyText/);
+  assert.match(client, /rcPresetSetStatus\(doneMessage \+ '\\n' \+ text/);
+});
