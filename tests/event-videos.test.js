@@ -39,6 +39,18 @@ test('Vidéos : noms de fichiers normalisés, un par course, et refus des chemin
   assert.equal(DEFAULT_MAX_UPLOAD_BYTES, 4 * 1024 * 1024 * 1024);
 });
 
+/** Décrit un dossier où un temporaire d'envoi est resté, pour un échec lisible. */
+function describeTempLeak(dir) {
+  const names = fs.readdirSync(dir);
+  const temps = names.filter(n => /^\.upload-[0-9a-f-]{36}\.tmp$/i.test(n));
+  if (!temps.length) return 'contenu inattendu : ' + JSON.stringify(names);
+  const details = temps.map(n => {
+    try { const st = fs.statSync(path.join(dir, n)); return `${n} (${st.size} octets)`; }
+    catch (_) { return n; }
+  });
+  return 'fichier(s) temporaire(s) d’envoi resté(s) dans le dossier : ' + details.join(', ');
+}
+
 test('Vidéos : liste publique, lecture Range 206, envoi et suppression administrateur, plafond de taille', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-videos-'));
   const small = createEventVideos({ dir, maxUploadBytes: 16 });
@@ -86,8 +98,9 @@ test('Vidéos : liste publique, lecture Range 206, envoi et suppression administ
     assert.equal(created.url, '/api/videos/gdsp-cup-m1-course-1.mp4');
     assert.equal(created.size, 8);
     assert.ok(fs.existsSync(path.join(dir, 'gdsp-cup-m1-course-1.mp4')));
-    // Aucun fichier temporaire résiduel.
-    assert.deepEqual(fs.readdirSync(dir), ['gdsp-cup-m1-course-1.mp4']);
+    // Aucun fichier temporaire résiduel. Message explicite : un nom `.upload-*`
+    // désigne le temporaire de multer, un autre nom une convention inattendue.
+    assert.deepEqual(fs.readdirSync(dir), ['gdsp-cup-m1-course-1.mp4'], describeTempLeak(dir));
 
     r = await upload(Buffer.alloc(4), { eventSlug: 'gdsp-cup', round: 0, course: 1 }, admin);
     assert.equal(r.status, 400);
@@ -95,7 +108,7 @@ test('Vidéos : liste publique, lecture Range 206, envoi et suppression administ
     assert.equal(r.status, 400);
     r = await upload(Buffer.alloc(4), { eventSlug: 'gdsp-cup', round: 1, course: 1, filename: 'video.mkv' }, admin);
     assert.equal(r.status, 400);
-    assert.deepEqual(fs.readdirSync(dir), ['gdsp-cup-m1-course-1.mp4']);
+    assert.deepEqual(fs.readdirSync(dir), ['gdsp-cup-m1-course-1.mp4'], describeTempLeak(dir));
 
     // Liste publique : événement, manche, course, taille, URL.
     r = await fetch(base + '/api/videos');
@@ -160,5 +173,68 @@ test('Vidéos : remplacer une vidéo existante et ignorer fichiers temporaires o
     assert.deepEqual(listing.files.map(f => f.name), ['un-evenement-m2-course-1.mp4']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Vidéos : un envoi refusé (plafond dépassé) ne laisse aucun fichier temporaire', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-videos-leak-'));
+  const videos = createEventVideos({ dir, maxUploadBytes: 16 });
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  videos.mount(app, { verifyAdmin: async () => true });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // Multer écrit le fichier PUIS découvre le dépassement : sans nettoyage, le
+    // temporaire reste dans le dossier et apparaît à côté des vidéos.
+    const form = new FormData();
+    form.append('eventSlug', 'gdsp-cup');
+    form.append('round', '1');
+    form.append('course', '1');
+    form.append('video', new Blob([Buffer.alloc(17)], { type: 'video/mp4' }), 'grosse-video.mp4');
+    const res = await fetch(base + '/api/admin/videos/upload', { method: 'POST', body: form });
+    assert.equal(res.status, 413);
+    assert.deepEqual(fs.readdirSync(dir), [], describeTempLeak(dir));
+    // La liste publique reste vide et cohérente.
+    assert.deepEqual(await (await fetch(base + '/api/videos')).json(), { files: [] });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('Vidéos : la réponse d’un envoi refusé arrive APRÈS le nettoyage du temporaire', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-videos-order-'));
+  const videos = createEventVideos({ dir, maxUploadBytes: 16 * 1024 * 1024 });
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  videos.mount(app, { verifyAdmin: async () => true });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = (slug, round) => {
+    const form = new FormData();
+    form.append('eventSlug', slug);
+    form.append('round', String(round));
+    form.append('course', '1');
+    form.append('video', new Blob([Buffer.alloc(4)], { type: 'video/mp4' }), 'v.mp4');
+    return fetch(base + '/api/admin/videos/upload', { method: 'POST', body: form });
+  };
+  try {
+    // Un premier envoi valide (201) laisse un fichier définitif.
+    assert.equal((await send('gdsp-cup', 1)).status, 201);
+    // Envoi refusé (400, slug invalide) : à l'instant où la réponse arrive, le
+    // temporaire doit déjà avoir disparu. Mesuré sans le correctif : 5 réponses
+    // sur 400 arrivaient avant le nettoyage fait par le `finally`, d'où
+    // l'exposition passagère d'un `.upload-*.tmp` dans la liste publique.
+    for (let i = 0; i < 120; i += 1) {
+      const res = await send('a b', 1);
+      assert.equal(res.status, 400);
+      await res.json();
+      assert.deepEqual(fs.readdirSync(dir), ['gdsp-cup-m1-course-1.mp4'],
+        `tour ${i} : un temporaire subsistait encore au moment de la réponse`);
+    }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
 });
