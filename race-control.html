@@ -101,6 +101,14 @@
       overflow-x: auto; white-space: nowrap;
     }
     .rc-preset-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .snippet-mode { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
+    .snippet-mode-opt {
+      display: flex; align-items: flex-start; gap: 8px; cursor: pointer;
+      border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: #fbf7ec;
+      font-weight: 400; font-size: 0.82rem; color: var(--ink);
+    }
+    .snippet-mode-opt input { width: auto; margin-top: 2px; }
+    .snippet-mode-opt:has(input:checked) { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
@@ -692,12 +700,29 @@
           <textarea id="iniOut" rows="20" readonly></textarea>
         </div>
         <div class="card">
-          <h2>AssettoHosting — Snippet « Extra Options »</h2>
+          <h2>AssettoHosting — Snippet « Extra Options » <span class="badge badge-blue" id="snippetModeBadge">2 lignes</span></h2>
           <p class="hint">
             Pour le panneau AssettoHosting : <strong>CSP Options</strong> → <strong>CSP Extra Options</strong> → <strong>Extra Options Snippets</strong> → <strong>+ Add</strong>.
             Le bloc ci-dessous contient sa propre section <code>[SCRIPT_n]</code> : coller dans <em>Section</em>, ou tout dans le même snippet.
             Ne pas recopier <code>[SCRIPT_n]</code> en plus dans le champ <em>Section</em> du snippet, et conserver les snippets des autres scripts.
           </p>
+
+          <div class="snippet-mode" role="group" aria-label="Contenu du snippet">
+            <label class="snippet-mode-opt">
+              <input type="radio" name="snippetMode" id="snippetModeMinimal" value="minimal" checked />
+              <span><strong>Minimal (recommandé)</strong> — 2 lignes, les valeurs viennent du site</span>
+            </label>
+            <label class="snippet-mode-opt">
+              <input type="radio" name="snippetMode" id="snippetModeSnapshot" value="snapshot" />
+              <span><strong>Instantané</strong> — valeurs figées dans AssettoHosting</span>
+            </label>
+          </div>
+          <p class="hint" id="snippetModeHint">
+            Un snippet minimal ne change jamais : quand tu modifies un emplacement sur cette page,
+            tous les serveurs qui utilisent son URL adoptent les nouvelles valeurs au prochain démarrage de session.
+            Aucune modification à refaire dans AssettoHosting.
+          </p>
+
           <div class="form-grid">
             <div class="field">
               <label for="snippetName">Nom affiché du snippet</label>

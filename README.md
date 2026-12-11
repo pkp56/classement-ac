@@ -45,6 +45,11 @@ servis comme 4 scripts distincts que l'on choisit dans AssettoHosting :
   côté serveur (énumérations, bornes) avant écriture, avec un `400` explicite
   plutôt qu'un script qui casserait chez les pilotes.
 - Aucun secret dans ces fichiers : ils sont téléchargés par tous les pilotes.
+- **Snippet minimal** (mode par défaut de la page) : le snippet AssettoHosting ne
+  contient que deux lignes, `[SCRIPT_n]` et `SCRIPT=…`. Les valeurs viennent du
+  site, donc modifier un emplacement dans `/race-control.html` s'applique à tous
+  les serveurs qui utilisent cette URL, sans retoucher AssettoHosting. Le mode
+  « Instantané » fige les valeurs pour qui préfère garder la main localement.
 
 ## Replays Assetto Corsa (`.acreplay`)
 

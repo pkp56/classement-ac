@@ -15,9 +15,19 @@ test('Configurateur CSP initialise et génère les paramètres choisis sans requ
   const elements={};
   for(const match of html.matchAll(/<(input|select|textarea|button|div|span|p)[^>]*\bid="([^"]+)"[^>]*>/g)) {
     const tag=match[0], id=match[2];
-    elements[id]={value:'',checked:false,type:/type="checkbox"/.test(tag)?'checkbox':'text',classList:{toggle(){},remove(){}},style:{},addEventListener(type,fn){this[type]=fn;},appendChild(){},replaceChildren(){},select(){}};
+    // Les boutons radio gardent l'état coché déclaré dans le HTML : le mode de
+    // snippet par défaut fait partie du contrat de la page.
+    const kind=/type="radio"/.test(tag)?'radio':(/type="checkbox"/.test(tag)?'checkbox':'text');
+    elements[id]={value:'',checked:kind!=='text'&&/\bchecked\b/.test(tag),type:kind,classList:{toggle(){},remove(){}},style:{},addEventListener(type,fn){this[type]=fn;},appendChild(){},replaceChildren(){},select(){}};
   }
   const document={getElementById:id=>elements[id]||null,createElement:()=>({style:{},appendChild(){},addEventListener(){}}),querySelectorAll:()=>[]};
+  // Le mode de snippet se lit via getElementById('snippetModeMinimal').checked :
+  // un seul bouton radio coché à la fois, comme dans le navigateur.
+  for(const radio of ['snippetModeMinimal','snippetModeSnapshot']){
+    if(elements[radio]) elements[radio].addEventListener('change',()=>{
+      for(const other of ['snippetModeMinimal','snippetModeSnapshot']) if(elements[other]) elements[other].checked=(other===radio);
+    });
+  }
   const context={window:{},document,URL,console,setTimeout,clearTimeout,Blob,TextEncoder,CompressionStream,Response,btoa,navigator:{clipboard:{writeText:async()=>{}}}};
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(root,'race-control/encoder.js'),'utf8'),context);
@@ -85,7 +95,15 @@ test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la sect
   const elements = {};
   for (const match of html.matchAll(/<(input|select|textarea|button|div|span|p)[^>]*\bid="([^"]+)"[^>]*>/g)) {
     const tag = match[0], id = match[2];
-    elements[id] = { value: '', checked: false, type: /type="checkbox"/.test(tag) ? 'checkbox' : 'text', classList: { toggle() {}, remove() {} }, style: {}, addEventListener(type, fn) { this[type] = fn; }, appendChild() {}, replaceChildren() {}, select() {} };
+    const kind = /type="radio"/.test(tag) ? 'radio' : (/type="checkbox"/.test(tag) ? 'checkbox' : 'text');
+    // État coché déclaré dans le HTML : le mode de snippet par défaut en dépend.
+    elements[id] = { value: '', checked: kind !== 'text' && /\bchecked\b/.test(tag), type: kind, classList: { toggle() {}, remove() {} }, style: {}, addEventListener(type, fn) { this[type] = fn; }, appendChild() {}, replaceChildren() {}, select() {} };
+  }
+  // Un seul bouton radio coché, comme dans le navigateur.
+  for (const radio of ['snippetModeMinimal', 'snippetModeSnapshot']) {
+    if (elements[radio]) elements[radio].addEventListener('change', () => {
+      for (const other of ['snippetModeMinimal', 'snippetModeSnapshot']) if (elements[other]) elements[other].checked = (other === radio);
+    });
   }
   const document = { getElementById: id => elements[id] || null, createElement: () => ({ style: {}, appendChild() {}, addEventListener() {} }), querySelectorAll: () => [] };
   const context = { window: {}, document, URL, console, setTimeout, clearTimeout, Blob, TextEncoder, CompressionStream, Response, btoa, navigator: { clipboard: { writeText: async () => {} } } };
@@ -101,17 +119,30 @@ test('Configurateur : le bloc AssettoHosting nomme le snippet et reprend la sect
   vm.runInContext('generateOutputs()', context);
   assert.match(html, /id="snippetName"[^>]*value="GDSP Rolling Start"/);
   assert.match(html, /id="scriptSection"[^>]*value="1"/);
-  // Nom sur la première ligne, puis directement le bloc (champ Name du panneau).
-  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_1\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n/);
-  assert.doesNotMatch(elements.snippetOut.value, /^;/m, 'aucun commentaire dans le bloc INI');
+  // Par défaut, snippet MINIMAL : la section et l'URL, aucune valeur figée dans
+  // AssettoHosting — donc un emplacement modifié sur le site s'applique seul.
+  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_1\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n$/);
+  assert.doesNotMatch(elements.snippetOut.value, /paceKmh=/, 'aucune valeur figée en mode minimal');
+  assert.ok(elements.iniOut.value.split('\n').length > 20, 'le bloc complet reste disponible séparément');
 
-  // Changement de section : le bloc, le MOTD et le bouton suivent.
+  // Changement de section : le bloc, le MOTD et le bouton suivent (toujours minimal).
   elements.scriptSection.value = '4';
   vm.runInContext('generateOutputs()', context);
   assert.match(elements.iniOut.value, /^\[SCRIPT_4\]\n/);
   assert.match(elements.snippetOut.value, /\[SCRIPT_4\]/);
   assert.doesNotMatch(elements.snippetOut.value, /\[SCRIPT_1\]/);
   assert.equal(elements.copyIniBtn.textContent, 'Copier [SCRIPT_4]');
+
+  // Mode instantané : la totalité des valeurs est figée dans le snippet.
+  elements.snippetModeMinimal.checked = false;
+  elements.snippetModeSnapshot.checked = true;
+  vm.runInContext('renderSnippetOutput()', context);
+  assert.match(elements.snippetOut.value, /^Nom du snippet \(champ « Name »\) : GDSP Rolling Start\n\[SCRIPT_4\]\nSCRIPT=https:\/\/gdsp\.duckdns\.org\/csp\/rolling_start\.lua\n/);
+  assert.match(elements.snippetOut.value, /paceKmh=/);
+  assert.doesNotMatch(elements.snippetOut.value, /^;/m, 'aucun commentaire dans le bloc INI');
+  elements.snippetModeMinimal.checked = true;
+  elements.snippetModeSnapshot.checked = false;
+  vm.runInContext('renderSnippetOutput()', context);
 
   // Section illisible : ramenée à 1 et réaffichée telle quelle.
   elements.scriptSection.value = 'abc';

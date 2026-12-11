@@ -199,3 +199,20 @@ test('Race Control : la page propose les 4 emplacements, en choisit un et le pro
   // Le nom du snippet AssettoHosting n'est jamais écrasé par le nom interne.
   assert.match(client, /label: snippetName/);
 });
+
+test('Race Control : les 4 snippets AssettoHosting tiennent en 2 lignes et n’exigent rien d’autre', () => {
+  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
+  const configurator = fs.readFileSync(path.join(root, 'race-control/configurator.js'), 'utf8');
+
+  // Mode minimal affiché et coché par défaut ; mode instantané toujours offert.
+  assert.match(html, /id="snippetModeMinimal"[^>]*checked/);
+  assert.match(html, /id="snippetModeSnapshot"/);
+  assert.match(html, /2 lignes, les valeurs viennent du site/);
+
+  // Le minimal est réduit à la section et à l'URL du script.
+  assert.match(configurator, /match\(\/\^\\\[SCRIPT_\\d\+\\\]\\nSCRIPT=\[\^\\n\]\+\/m\)/);
+
+  // Aucune ligne de commentaire ajoutée au bloc copié (AH n'analyse pas `#`).
+  const snippet = configurator.slice(configurator.indexOf('function buildSnippetText'), configurator.indexOf('function updateSnippetModeHint'));
+  assert.doesNotMatch(snippet, /'# /, 'pas de commentaire ajouté au snippet');
+});
