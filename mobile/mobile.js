@@ -142,12 +142,30 @@
   }
   // Livrée d'un engagé : même visuel que le site — photo dédiée du pilote, livrée importée de la fiche
   // voiture, puis aperçu AssettoHosting (et non plus seulement l'aperçu AH dans un cadre blanc).
+  // Pilotes connus de l'événement (résultats, un par identifiant) ; un inscrit ne désigne un pilote que si son nom est sans ambiguïté.
+  function eventDriversOf(ev){
+    const data=ev&&typeof ev.data==='object'?ev.data:{},drivers=[],seen=new Set();
+    for(const s of Array.isArray(data.sessions)?data.sessions:[])for(const r of Array.isArray(s?.results)?s.results:[]){if(r&&r.id&&text(r.name)&&!seen.has(r.id)){seen.add(r.id);drivers.push(r);}}
+    return drivers;
+  }
+  function entrantDriverId(ev,entrant){
+    const norm=s=>String(s||'').trim().toLocaleLowerCase('fr'),name=norm(entrant?.name);
+    if(!name)return '';
+    const found=eventDriversOf(ev).filter(d=>norm(d.name)===name);
+    return found.length===1?String(found[0].id):'';
+  }
+  // Drapeau d'un engagé (annuaire global, sinon saisie de l'événement) : devant le nom, comme sur le site.
+  function entrantFlag(ev,entrant){
+    const views=typeof module!=='undefined'&&module.exports?require('./event-views'):(window.gdspMobileEventViews||{});
+    const id=entrantDriverId(ev,entrant);
+    if(!id||!views||typeof views.driverFlag!=='function')return '';
+    try{return views.driverFlag(ev,id)||'';}catch(_){return '';}
+  }
   function entrantImage(ev,entrant){
     const views=typeof module!=='undefined'&&module.exports?require('./profile-views'):(window.gdspMobileProfileViews||{});
     if(!views||typeof views.driverImage!=='function')return skinUrl(ev?.data||{},text(entrant?.car),text(entrant?.skin));
     const data=ev&&typeof ev.data==='object'?ev.data:{},norm=s=>String(s||'').trim().toLocaleLowerCase('fr'),name=norm(entrant?.name);
-    const drivers=[],seen=new Set();
-    for(const s of Array.isArray(data.sessions)?data.sessions:[])for(const r of Array.isArray(s?.results)?s.results:[]){if(r&&r.id&&text(r.name)&&!seen.has(r.id)){seen.add(r.id);drivers.push(r);}}
+    const drivers=eventDriversOf(ev);
     const found=drivers.filter(d=>norm(d.name)===name);
     const driver=found.length===1?Object.assign({},found[0],{model:text(entrant?.car)||found[0].model,skin:text(entrant?.skin)||found[0].skin}):{id:'',name:text(entrant?.name),model:text(entrant?.car),skin:text(entrant?.skin)};
     try{return views.driverImage(ev,driver,drivers)||'';}catch(_){return skinUrl(data,text(entrant?.car),text(entrant?.skin));}
@@ -164,7 +182,7 @@
     return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1>`
       +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${rich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
       +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a> <a class="pill" href="#replay=${slug}">▶ Replay</a>`:'<span class="pill">À venir</span>'}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
-      +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
+      +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${entrantFlag(ev,d)}${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
   }
@@ -412,7 +430,7 @@
         html='<a class="back" href="#more">← Retour à Plus</a><h1 class="page-title">Administration</h1><section class="panel"><p>Outil indisponible.</p></section>';
       }else if(match){
         const slug=match[1];if(!validSlug(slug))throw new Error('Événement invalide.');
-        const [ev]=await Promise.all([request('/api/events/'+encodeURIComponent(slug)),loadLayoutDefaults()]);
+        const [ev]=await Promise.all([request('/api/events/'+encodeURIComponent(slug)),loadLayoutDefaults(),loadGlobalDrivers()]);
         if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
         html=eventDetail(ev,mobileLayoutDefaults);
       }else if(tab==='home'||tab==='events'){

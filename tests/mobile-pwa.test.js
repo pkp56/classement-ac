@@ -19,13 +19,13 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v29/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v30/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=24/);assert.match(html,/mobile\.css\?v=16/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=25/);assert.match(html,/mobile\.css\?v=16/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
   assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
-  assert.match(html,/results-engine\.js\?v=7/);assert.match(html,/event-views\.js\?v=9/);assert.match(html,/profile-engine\.js\?v=7/);assert.match(html,/profile-views\.js\?v=12/);assert.match(html,/assets\/driver-flags\.js\?v=2/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
+  assert.match(html,/results-engine\.js\?v=7/);assert.match(html,/event-views\.js\?v=10/);assert.match(html,/profile-engine\.js\?v=7/);assert.match(html,/profile-views\.js\?v=12/);assert.match(html,/assets\/driver-flags\.js\?v=2/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
 });
 
 test('événements mobiles : échappement, liens locaux, pas de classement inventé',()=>{
@@ -104,11 +104,15 @@ test('accueil événement mobile : livrées des engagés comme sur le site (phot
     ahEntrants:[{name:'Alice',team:'A',car:'alfa',skin:'gara'},{name:'Bob',team:'B',car:'alfa',skin:'gara'},{name:'Chloé',team:'C',car:'alfa',skin:'other'}],
     carSheets:[{id:'alfa',liveries:[{id:'gara',image:localImg,name:'Gara'}]}],
     driverPhotos:{alice:'data:image/png;base64,QUJD'},
+    driverNationalities:{alice:'FR'},
     sessions:[{type:'RACE',date:'2026-12-03T21:00:00Z',track:'ks_monz66',results:[{id:'alice',name:'Alice',team:'A'},{id:'bob',name:'Bob',team:'B'}]}],
     layout:{site:{entrantsThumbW:160}}
   }};
   const html=eventDetail(ev);
-  const row=name=>{const start=html.indexOf('<b>'+name+'</b>'),next=html.indexOf('<div class="row">',start),stop=html.indexOf('</section>',start);return html.slice(start,Math.min(next<0?Infinity:next,stop));};
+  const row=name=>{const at=html.indexOf(name+'</b>'),start=html.lastIndexOf('<div class="row">',at),next=html.indexOf('<div class="row">',at),stop=html.indexOf('</section>',at);return html.slice(start,Math.min(next<0?Infinity:next,stop));};
+  // Drapeau du pilote devant son nom (annuaire global, sinon saisie de l'événement) : rien sans nationalité.
+  assert.match(row('Alice'),/<b><img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy">Alice<\/b>/);
+  assert.match(row('Bob'),/<b>Bob<\/b>/);
   // Alice : photo dédiée (comme les classements du site) ; Bob : livrée importée de la fiche voiture ; Chloé : aperçu AssettoHosting.
   assert.match(row('Alice'),/<img class="entrant-skin" data-livery-image src="data:image\/png;base64,QUJD" alt="Livrée de Alice" loading="lazy" style="--entrant-skin-w:160px;--entrant-skin-h:90px">/);
   assert.match(row('Bob'),new RegExp('<img class="entrant-skin" data-livery-image src="/'+localImg+'" alt="Livrée de Bob" loading="lazy" style="--entrant-skin-w:160px;--entrant-skin-h:90px">'));

@@ -1905,7 +1905,9 @@ function eventHome(){
     const liveryCell=skinSrc
       ?`<img class="ev-entrant-skin" src="${esc(skinSrc)}" alt="Livrée de ${esc(d.name)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="ev-entrants-empty" hidden>Aperçu indisponible</span>`
       :`<span class="ev-entrants-empty">Aperçu indisponible</span>`;
-    return `<tr><th scope="row">${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
+    // Drapeau du pilote (annuaire global, sinon saisie de l'événement) devant son nom, comme dans les classements.
+    const known=driverForEntrant(d);
+    return `<tr><th scope="row">${known?driverFlag(known.id):''}${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
   }).join('')}</tbody></table></div></section>`:'';
   const servicesPanel=serviceEntrants.length?`<section class="panel"><h2>Véhicules de service</h2><p class="note">Ces inscriptions sont conservées mais ne sont pas comptées parmi les engagés : ${serviceEntrants.map(e=>esc(e.name)+' ('+esc(GDSPEntrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'';
   return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${infoGridHtml}${galleryHtml}<div class="ev-two-col">${calendarPanel}${podiumPanel}</div>${entrantsPanel}${servicesPanel}</div>`;
