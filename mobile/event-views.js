@@ -176,5 +176,5 @@
       +`<p class="muted">${count?`${count} vidéo${count>1?'s':''} disponible${count>1?'s':''} · une par course, lecture intégrée.`:'Aucune vidéo pour le moment : les courses apparaîtront ici dès leur publication.'}</p>`
       +(sections||'<section class="panel"><p>Aucune manche importée pour cet événement.</p></section>');
   }
-  return {formatTime,resultStatus,resultView,carView,circuitView,replayView,formatBytes,carsFor,mergeCircuitRounds,safeMedia,setGlobalDrivers};
+  return {formatTime,resultStatus,resultView,carView,circuitView,replayView,formatBytes,carsFor,mergeCircuitRounds,safeMedia,setGlobalDrivers,driverFlag};
 });

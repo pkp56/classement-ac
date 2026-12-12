@@ -2799,13 +2799,17 @@ test('Accueil événement : « Pilotes engagés » montre la photo dédiée du p
       ahEntrantsServer:'fr2',
       ahEntrants:[{name:'Alice',team:'A',car:'alfa',skin:'gara'},{name:'Bob',team:'B',car:'alfa',skin:'gara'},{name:'Chloé',team:'C',car:'alfa',skin:'other'},{name:'Double',team:'D',car:'alfa',skin:'gara'}],
       carSheets:[{id:'alfa',liveries:[{id:'gara',image:${JSON.stringify(localImg)},name:'Gara'}]}],
-      driverPhotos:{alice:'data:image/png;base64,QUJD',double:'data:image/png;base64,QUJD'}
+      driverPhotos:{alice:'data:image/png;base64,QUJD',double:'data:image/png;base64,QUJD'},
+      driverNationalities:{alice:'FR'}
     }};
     allDrivers=()=>[{id:'alice',name:'Alice',team:'A'},{id:'bob',name:'Bob',team:'B'},{id:'d1',name:'Double',team:'D'},{id:'d2',name:'Double',team:'D'}];
     rounds=()=>[];eventHome();`,sandbox);
   const panel=html.match(/<section class="panel ev-entrants"[\s\S]*?<\/section>/)[0];
-  const row=name=>{const m=panel.match(new RegExp('<th scope="row">'+name+'<\\/th><\\/tr>|<th scope="row">'+name+'<[\\s\\S]*?<\\/tr>'));assert.ok(m,'ligne '+name);return m[0];};
+  const row=name=>{const m=panel.match(new RegExp('<th scope="row">(?:<img[^>]*>)?'+name+'<\\/(?:th|tr)>[\\s\\S]*?<\\/tr>'));assert.ok(m,'ligne '+name);return m[0];};
   // Alice : photo dédiée (même visuel que la colonne Voiture des classements), avant la livrée importée et l'aperçu AH.
+  // Drapeau du pilote devant son nom (annuaire/saisie de l'événement), rien pour un pilote sans nationalité.
+  assert.match(row('Alice'),/<th scope="row"><img class="driver-flag" src="\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy">Alice<\/th>/);
+  assert.match(row('Bob'),/<th scope="row">Bob<\/th>/);
   assert.match(row('Alice'),/<img class="ev-entrant-skin" src="data:image\/png;base64,QUJD" alt="Livrée de Alice"/);
   assert.match(vm.runInContext("car('Alice','alice')",sandbox),/src="data:image\/png;base64,QUJD"/);
   // Bob (sans photo) : livrée importée de la fiche voiture ; Chloé : aperçu AssettoHosting ; « Double » (nom ambigu dans les résultats) : pas de photo.
