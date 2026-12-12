@@ -35,7 +35,8 @@ test('mobile : accueil, choix événement, données distinctes et live',async()=
   await tick();assert.match(b.content.innerHTML,/La passion de la course/);assert.match(b.content.innerHTML,/Coupe/);assert.doesNotMatch(b.content.innerHTML,/>Old</);
   b.sandbox.location.hash='#event=cup';await b.listeners.hashchange();assert.match(b.content.innerHTML,/Bienvenue/);assert.match(b.content.innerHTML,/Alice/);assert.equal(b.nav[1].attrs['aria-current'],'page');
   b.sandbox.location.hash='#live';await b.listeners.hashchange();assert.match(b.content.innerHTML,/Direct indisponible/);
-  assert.deepEqual(calls,['/api/events','/api/events/cup','/api/live/config','/api/live/status']);
+  // La page événement charge en parallèle les valeurs par défaut de mise en page (taille des livrées des engagés).
+  assert.deepEqual(calls,['/api/events','/api/events/cup','/api/layout-settings','/api/live/config','/api/live/status']);
 });
 test('mobile : archives visibles et vues événement sans cadre intégré',async()=>{
   const b=browser(async url=>url==='/api/events'?reply({events:[

@@ -19,9 +19,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v28/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v29/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=23/);assert.match(html,/mobile\.css\?v=15/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=24/);assert.match(html,/mobile\.css\?v=16/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
   assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
@@ -95,6 +95,30 @@ test('calendrier mobile : une manche programmée le jour d’un résultat est la
   assert.deepEqual(two.map(x=>[x.label,x.done]),[['Monza 1966 - Club',false],['Monza 1966 - Junior Course',true]]);
   // Sans résultat importé, la manche programmée reste « à venir ».
   assert.deepEqual(calendar({customCalendar:{'2026-12-03':{trackId:'monza_1966',trackName:'Monza 1966 - Junior Course'}}}).map(x=>[x.label,x.done]),[['Monza 1966 - Junior Course',false]]);
+});
+
+test('accueil événement mobile : livrées des engagés comme sur le site (photo dédiée → livrée importée → aperçu AH), sans cadre, taille du réglage de mise en page',()=>{
+  const localImg='assets/mod-previews/'+'c'.repeat(64)+'.jpg';
+  const ev={slug:'cup',name:'Cup',kind:'cup',data:{
+    ahEntrantsServer:'http://example',
+    ahEntrants:[{name:'Alice',team:'A',car:'alfa',skin:'gara'},{name:'Bob',team:'B',car:'alfa',skin:'gara'},{name:'Chloé',team:'C',car:'alfa',skin:'other'}],
+    carSheets:[{id:'alfa',liveries:[{id:'gara',image:localImg,name:'Gara'}]}],
+    driverPhotos:{alice:'data:image/png;base64,QUJD'},
+    sessions:[{type:'RACE',date:'2026-12-03T21:00:00Z',track:'ks_monz66',results:[{id:'alice',name:'Alice',team:'A'},{id:'bob',name:'Bob',team:'B'}]}],
+    layout:{site:{entrantsThumbW:160}}
+  }};
+  const html=eventDetail(ev);
+  const row=name=>{const start=html.indexOf('<b>'+name+'</b>'),next=html.indexOf('<div class="row">',start),stop=html.indexOf('</section>',start);return html.slice(start,Math.min(next<0?Infinity:next,stop));};
+  // Alice : photo dédiée (comme les classements du site) ; Bob : livrée importée de la fiche voiture ; Chloé : aperçu AssettoHosting.
+  assert.match(row('Alice'),/<img class="entrant-skin" data-livery-image src="data:image\/png;base64,QUJD" alt="Livrée de Alice" loading="lazy" style="--entrant-skin-w:160px;--entrant-skin-h:90px">/);
+  assert.match(row('Bob'),new RegExp('<img class="entrant-skin" data-livery-image src="/'+localImg+'" alt="Livrée de Bob" loading="lazy" style="--entrant-skin-w:160px;--entrant-skin-h:90px">'));
+  assert.match(row('Chloé'),/<img class="entrant-skin" data-livery-image src="\/api\/ah-skin-preview\?server=http%3A%2F%2Fexample&amp;model=alfa&amp;skin=other" alt="Livrée de Chloé" loading="lazy" style="--entrant-skin-w:160px;--entrant-skin-h:90px">/);
+  assert.doesNotMatch(html,/background:#fff/);
+  // Taille : réglage propre à l'événement > valeurs par défaut du site > 128×72 ; hors bornes → défaut (mêmes bornes que le site).
+  assert.match(eventDetail({...ev,data:{...ev.data,layout:{site:{entrantsThumbW:9999}}}}),/style="--entrant-skin-w:128px;--entrant-skin-h:72px"/);
+  assert.match(eventDetail({...ev,data:{...ev.data,layout:undefined}},{site:{entrantsThumbW:100}}),/style="--entrant-skin-w:100px;--entrant-skin-h:56px"/);
+  const css=fs.readFileSync(path.join(root,'mobile/mobile.css'),'utf8');
+  assert.match(css,/\.entrant-skin\{width:var\(--entrant-skin-w,128px\);height:var\(--entrant-skin-h,72px\);object-fit:contain;mix-blend-mode:multiply\}/,'fond blanc fondu dans le fond, sans cadre, comme les vignettes du site');
 });
 
 test('engagés mobiles : services séparés sans toucher aux données sauvegardées',()=>{
