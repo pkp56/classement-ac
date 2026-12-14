@@ -214,6 +214,8 @@ data/replays-settings.json
 # Réglages privés du bot Discord (choix de synchronisation par serveur)
 data/discord-bot-settings.json
 data/discord-bot-settings.json.tmp
+data/discord-global-schedule.json
+data/discord-global-schedule.json.tmp
 data/replays/
 # Vidéos MP4 des courses (onglet Replay) téléversées depuis l'administration
 data/videos/

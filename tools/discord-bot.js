@@ -1,12 +1,18 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { Client, GatewayIntentBits, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
-const { synchronizeGuild, KIND_LABELS } = require('./discord-site-sync');
+const { synchronizeGuild, KIND_LABELS, filterEvents, ensureGlobalChannel, publishGlobalSnapshot } = require('./discord-site-sync');
 const { getGuildConfig, saveGuildConfig, resetGuildConfig } = require('./discord-bot-config');
+const { SiteCardRenderer } = require('./discord-site-cards');
+const { latestSundayKey, isSundayBeforeNoon, zonedParts } = require('./discord-weekly-schedule');
 
 const token = String(process.env.DISCORD_BOT_TOKEN || '').trim();
 const guildId = String(process.env.DISCORD_GUILD_ID || '').trim();
 const siteUrl = String(process.env.DISCORD_SITE_URL || process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+const timezone = String(process.env.DISCORD_TIMEZONE || 'Europe/Amsterdam').trim();
+const scheduleStatePath = path.join(__dirname, '..', 'data', 'discord-global-schedule.json');
 if (!token || !guildId || !siteUrl) {
   console.error('Configuration manquante : renseigne DISCORD_BOT_TOKEN, DISCORD_GUILD_ID et DISCORD_SITE_URL (ou PUBLIC_SITE_URL).');
   process.exit(1);
@@ -65,12 +71,13 @@ async function fetchSiteEvents() {
   if (!response.ok) throw new Error(`Le site répond HTTP ${response.status} sur /api/events.`);
   const payload = await response.json();
   if (!Array.isArray(payload.events)) throw new Error('Réponse inattendue de /api/events (liste events absente).');
-  const events = await Promise.all(payload.events.map(async listed => {
+  return Promise.all(payload.events.map(async listed => {
     const response = await fetch(`${siteUrl}/api/events/${encodeURIComponent(listed.slug)}`, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`Impossible de lire l'événement « ${listed.name || listed.slug} » (HTTP ${response.status}).`);
-    return response.json();
+    const event = await response.json();
+    if (!event.event_date && listed.event_date) event.event_date = listed.event_date;
+    return event;
   }));
-  return events;
 }
 
 function configSummary(config) {
@@ -137,11 +144,67 @@ async function handleConfigCommand(interaction) {
   }
 }
 
+function readScheduleState() {
+  try {
+    const data = JSON.parse(fs.readFileSync(scheduleStatePath, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+}
+function saveScheduleState(state) {
+  fs.mkdirSync(path.dirname(scheduleStatePath), { recursive: true });
+  const temporary = `${scheduleStatePath}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, scheduleStatePath);
+}
+let globalAttemptAt = 0;
+async function checkWeeklyGlobal() {
+  const weekKey = latestSundayKey(new Date(), timezone);
+  if (!weekKey) return;
+  let state = readScheduleState();
+  if (!state.lastGlobalWeek) {
+    const localParts = zonedParts(new Date(), timezone);
+    if (localParts.weekday !== 'Sun') {
+      state.lastGlobalWeek = weekKey;
+      saveScheduleState(state);
+      return;
+    }
+  }
+  if (String(state.lastGlobalWeek || '') >= weekKey || Date.now() - globalAttemptAt < 15 * 60 * 1000) return;
+  globalAttemptAt = Date.now();
+  let renderer;
+  try {
+    const guild = await client.guilds.fetch(guildId);
+    renderer = new SiteCardRenderer(siteUrl, { timezone });
+    const card = await renderer.renderGlobal();
+    if (!card) throw new Error('Le site ne fournit pas de fiche Global (PNG) pour le moment.');
+    const result = await publishGlobalSnapshot({ guild, siteUrl, botUserId: client.user.id, card, weekKey });
+    state.lastGlobalWeek = weekKey;
+    saveScheduleState(state);
+    console.log(result.alreadyPublished
+      ? `Fiche Global ${weekKey} déjà présente; historique conservé.`
+      : `Fiche Global publiée dans #classement-global pour la semaine ${weekKey}.`);
+  } catch (error) {
+    console.error('Publication hebdomadaire du Global échouée :', error.message);
+  } finally {
+    if (renderer) await renderer.close().catch(() => {});
+  }
+}
+function startWeeklyGlobalSchedule() {
+  checkWeeklyGlobal().catch(error => console.error('Planification Global :', error.message));
+  const timer = setInterval(() => checkWeeklyGlobal().catch(error => console.error('Planification Global :', error.message)), 60 * 1000);
+  timer.unref();
+}
+
 client.once('ready', async () => {
   try {
     const guild = await client.guilds.fetch(guildId);
     await registerCommands(guild);
+    await ensureGlobalChannel(guild, siteUrl);
     console.log(`Bot GDSP connecté sous ${client.user.tag}; commandes /site-sync et /site-config prêtes dans ${guild.name}.`);
+    startWeeklyGlobalSchedule();
   } catch (error) {
     console.error('Démarrage du bot impossible :', error.message);
     process.exitCode = 1;
@@ -171,14 +234,36 @@ client.on('interactionCreate', async interaction => {
     return;
   }
   await interaction.deferReply({ ephemeral: true });
+  let renderer;
   try {
     const events = await fetchSiteEvents();
     const config = getGuildConfig(guildId);
-    const result = await synchronizeGuild({ guild: interaction.guild, events, siteUrl, botUserId: client.user.id, config });
-    await interaction.editReply(`Synchronisation terminée : **${result.events} événement(s) correspondant au filtre** (${events.length} sur le site), **${result.created} création(s)** et **${result.updated} mise(s) à jour**. Les salons non concernés ne sont pas supprimés.\n${configSummary(config)}`);
+    const selected = filterEvents(events, config);
+    renderer = new SiteCardRenderer(siteUrl, { timezone });
+    await renderer.start();
+    const renderedBySlug = {};
+    const renderWarnings = [];
+    for (const event of selected) {
+      try {
+        renderedBySlug[event.slug] = await renderer.renderEvent(event.slug);
+      } catch (error) {
+        console.error(`Génération des fiches PNG de ${event.slug} :`, error.message);
+        renderWarnings.push(`${event.name} : ${String(error.message || error).slice(0, 120)}`);
+        renderedBySlug[event.slug] = {};
+      }
+    }
+    const result = await synchronizeGuild({ guild: interaction.guild, events, siteUrl, botUserId: client.user.id, config, renderedBySlug });
+    const warnings = [...result.warnings, ...renderWarnings].slice(0, 3);
+    const extra = warnings.length ? `\n⚠ ${warnings.join('\n⚠ ')}` : '';
+    await interaction.editReply(`Synchronisation terminée : **${result.events} événement(s)** (${result.archives} année(s) d’archives), **${result.cardsPosted} fiche(s) PNG** mise(s) à jour, **${result.created} création(s)** et **${result.updated} mise(s) à jour**. Les fiches sont jointes comme images, pas comme liens.\n${configSummary(config)}${extra}`);
   } catch (error) {
     console.error('Synchronisation Discord échouée :', error);
-    await interaction.editReply(`Échec de la synchronisation : ${String(error.message || error).slice(0, 1500)}`);
+    const detail = /Executable doesn't exist|browserType\.launch/i.test(String(error.message || error))
+      ? 'Chromium manque sur cet ordinateur. Dans le dossier du projet, lance `npx playwright install chromium`, puis redémarre le bot.'
+      : String(error.message || error).slice(0, 1200);
+    await interaction.editReply(`Échec de la synchronisation : ${detail}`);
+  } finally {
+    if (renderer) await renderer.close().catch(() => {});
   }
 });
 

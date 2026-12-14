@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  MARKER_PREFIX, slugChannelName, eventUrl, calendarEntries, standingsRows, infoEmbed, standingsEmbed
+  MARKER_PREFIX, slugChannelName, eventUrl, calendarEntries, standingsRows, infoEmbed, standingsEmbed,
+  eventOccurredDate, archiveYear, groupArchivedEvents, imageEmbed, posterBuffer
 } = require('../tools/discord-site-sync');
 
 const event = {
@@ -48,4 +49,30 @@ test('embeds include event details, link, standings and stable update markers', 
 test('missing standings fall back to a link instead of inventing data', () => {
   const embed = standingsEmbed({ ...event, data: {} }, 'https://example.test');
   assert.match(embed.description, /disponible sur la page/);
+});
+
+test('archive events group by year and sort chronologically', () => {
+  const grouped = groupArchivedEvents([
+    { slug: 'late', name: 'Fin 2026', kind: 'archive', event_date: '2026-11-10' },
+    { slug: 'old', name: 'Début 2025', kind: 'archive', data: { sessions: [{ date: '2025-02-03T18:00:00Z' }] } },
+    { slug: 'early', name: 'Début 2026', kind: 'archive', event_date: '2026-01-08' },
+    { slug: 'no-date', name: 'Sans date', kind: 'archive' }
+  ]);
+  assert.deepEqual(grouped.map(group => group.year), ['2025', '2026', 'Sans-date']);
+  assert.deepEqual(grouped[1].events.map(item => item.slug), ['early', 'late']);
+  assert.equal(eventOccurredDate(grouped[0].events[0]), '2025-02-03');
+  assert.equal(archiveYear(grouped[2].events[0]), 'Sans-date');
+});
+
+test('PNG embed displays an attached image, not a site link', () => {
+  const embed = imageEmbed('Course 1', 'event-course.png', 'sync-marker');
+  assert.deepEqual(embed.image, { url: 'attachment://event-course.png' });
+  assert.equal(embed.footer.text, 'sync-marker');
+});
+
+test('site poster data URLs are converted to image attachments', async () => {
+  const poster = await posterBuffer('data:image/png;base64,aGVsbG8=', 'https://example.test');
+  assert.equal(poster.filename, 'affiche.png');
+  assert.equal(poster.buffer.toString(), 'hello');
+  assert.equal(await posterBuffer('https://other.example/poster.png', 'https://example.test'), null);
 });
