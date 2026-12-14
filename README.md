@@ -12,7 +12,7 @@ Site de championnat GDSP servi par Node/Express, notamment sur le PC Windows der
 - La connexion navigateur exige HTTPS et `EVENTS_SOURCE=local` ; HTTP loopback est réservé aux essais sur le PC. Voir [LOT2-CONNEXION-SECURISEE.md](LOT2-CONNEXION-SECURISEE.md) pour les détails et les limites.
 - `/healthz` et `/health` : processus Node ; `/api/health` : disponibilité des événements. L'absence d'un serveur Assetto Corsa n'est pas une panne du site.
 
-Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installation Windows, les vérifications Caddy, les limites et les sauvegardes. Détail API : [tools/events/README.md](tools/events/README.md).
+Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installation Windows, les vérifications Caddy, les limites et les sauvegardes. Détail API : [tools/events/README.md](tools/events/README.md). Le bot Discord qui synchronise les salons avec les événements du site est documenté dans [docs/bot-discord.md](docs/bot-discord.md) (`npm run start:discord`).
 
 ## Vidéos des courses (onglet Replay)
 

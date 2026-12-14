@@ -5,11 +5,13 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
+    "start:discord": "node tools/discord-bot.js",
     "test": "node --test"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
+    "discord.js": "^14.28.1",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
