@@ -1,7 +1,8 @@
 'use strict';
 
 const { Client, GatewayIntentBits, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
-const { synchronizeGuild } = require('./discord-site-sync');
+const { synchronizeGuild, KIND_LABELS } = require('./discord-site-sync');
+const { getGuildConfig, saveGuildConfig, resetGuildConfig } = require('./discord-bot-config');
 
 const token = String(process.env.DISCORD_BOT_TOKEN || '').trim();
 const guildId = String(process.env.DISCORD_GUILD_ID || '').trim();
@@ -17,12 +18,46 @@ const command = new SlashCommandBuilder()
   .setDescription('Crée ou met à jour les salons GDSP avec les informations du site')
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
   .setDMPermission(false);
+const kindChoices = [
+  ['all', 'Tous les événements'], ['championship', 'Championnats'], ['endurance', 'Endurance'],
+  ['cup', 'Cup'], ['open', 'Open'], ['fiesta', 'Fiesta'], ['trackday', 'Trackday'], ['archive', 'Archives']
+];
+const themeChoices = [['gdsp', 'Or GDSP'], ['bleu', 'Bleu'], ['violet', 'Violet'], ['vert', 'Vert']];
+const layoutChoices = [['detaille', 'Détaillée'], ['compact', 'Compacte']];
 
-async function registerCommand(guild) {
+const configCommand = new SlashCommandBuilder()
+  .setName('site-config')
+  .setDescription('Configure les événements et la présentation des salons GDSP')
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
+  .setDMPermission(false)
+  .addSubcommand(sub => sub.setName('afficher').setDescription('Affiche les réglages actuels'))
+  .addSubcommand(sub => sub.setName('evenements').setDescription('Choisit les événements à synchroniser')
+    .addStringOption(option => option.setName('type').setDescription('Type d’événement à inclure')
+      .setRequired(true).addChoices(...kindChoices.map(([value, name]) => ({ name, value }))))
+  )
+  .addSubcommand(sub => sub.setName('contenu').setDescription('Choisit les informations affichées')
+    .addBooleanOption(option => option.setName('briefing').setDescription('Afficher la présentation / le briefing'))
+    .addBooleanOption(option => option.setName('voiture').setDescription('Afficher la voiture'))
+    .addBooleanOption(option => option.setName('format').setDescription('Afficher le format de course'))
+    .addBooleanOption(option => option.setName('calendrier').setDescription('Afficher le calendrier'))
+    .addBooleanOption(option => option.setName('classement').setDescription('Afficher les lignes de classement'))
+  )
+  .addSubcommand(sub => sub.setName('style').setDescription('Choisit les couleurs et la densité des fiches')
+    .addStringOption(option => option.setName('couleur').setDescription('Couleur des fiches')
+      .addChoices(...themeChoices.map(([value, name]) => ({ name, value }))))
+    .addStringOption(option => option.setName('mise-en-page').setDescription('Niveau de détail')
+      .addChoices(...layoutChoices.map(([value, name]) => ({ name, value }))))
+  )
+  .addSubcommand(sub => sub.setName('reinitialiser').setDescription('Rétablit les réglages par défaut'));
+
+async function registerCommands(guild) {
+  const definitions = [command, configCommand];
   const existing = await guild.commands.fetch();
-  const current = existing.find(item => item.name === command.name);
-  if (current) await current.edit(command.toJSON());
-  else await guild.commands.create(command.toJSON());
+  for (const definition of definitions) {
+    const current = existing.find(item => item.name === definition.name);
+    if (current) await current.edit(definition.toJSON());
+    else await guild.commands.create(definition.toJSON());
+  }
 }
 
 async function fetchSiteEvents() {
@@ -38,11 +73,75 @@ async function fetchSiteEvents() {
   return events;
 }
 
+function configSummary(config) {
+  const content = config.content;
+  const kindLabel = config.kind === 'all' ? 'Tous les événements' : (KIND_LABELS[config.kind] || config.kind);
+  const themeLabel = themeChoices.find(([value]) => value === config.theme)?.[1] || 'Or GDSP';
+  const layoutLabel = layoutChoices.find(([value]) => value === config.layout)?.[1] || 'Détaillée';
+  const selected = [
+    content.briefing && 'briefing', content.car && 'voiture', content.format && 'format',
+    content.calendar && 'calendrier', content.standings && 'classement'
+  ].filter(Boolean);
+  return `**Événements :** ${kindLabel}\n**Informations :** ${selected.length ? selected.join(', ') : 'aucune (seuls les liens restent)'}\n**Style :** ${themeLabel}, ${layoutLabel}`;
+}
+function requireManageChannels(interaction) {
+  return !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels);
+}
+async function handleConfigCommand(interaction) {
+  const subcommand = interaction.options.getSubcommand();
+  let config = getGuildConfig(guildId);
+  if (subcommand === 'afficher') {
+    await interaction.reply({ content: configSummary(config), ephemeral: true });
+    return;
+  }
+  if (subcommand === 'reinitialiser') {
+    config = resetGuildConfig(guildId);
+    await interaction.reply({ content: `Réglages réinitialisés.\n${configSummary(config)}\nRelance /site-sync pour mettre à jour les salons existants.`, ephemeral: true });
+    return;
+  }
+  if (subcommand === 'evenements') {
+    config.kind = interaction.options.getString('type', true);
+    config = saveGuildConfig(guildId, config);
+    await interaction.reply({ content: `Filtre enregistré : **${config.kind === 'all' ? 'tous les événements' : KIND_LABELS[config.kind]}**. Relance /site-sync pour appliquer le réglage.`, ephemeral: true });
+    return;
+  }
+  if (subcommand === 'contenu') {
+    const names = { briefing: 'briefing', voiture: 'car', format: 'format', calendrier: 'calendar', classement: 'standings' };
+    let changed = false;
+    for (const [optionName, configName] of Object.entries(names)) {
+      const value = interaction.options.getBoolean(optionName);
+      if (value !== null) {
+        config.content[configName] = value;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      await interaction.reply({ content: 'Choisis au moins une option (oui/non) à modifier.', ephemeral: true });
+      return;
+    }
+    config = saveGuildConfig(guildId, config);
+    await interaction.reply({ content: `Contenu enregistré.\n${configSummary(config)}\nRelance /site-sync pour appliquer les changements.`, ephemeral: true });
+    return;
+  }
+  if (subcommand === 'style') {
+    const theme = interaction.options.getString('couleur');
+    const layout = interaction.options.getString('mise-en-page');
+    if (!theme && !layout) {
+      await interaction.reply({ content: 'Choisis une couleur et/ou une mise en page.', ephemeral: true });
+      return;
+    }
+    if (theme) config.theme = theme;
+    if (layout) config.layout = layout;
+    config = saveGuildConfig(guildId, config);
+    await interaction.reply({ content: `Style enregistré.\n${configSummary(config)}\nRelance /site-sync pour appliquer les changements.`, ephemeral: true });
+  }
+}
+
 client.once('ready', async () => {
   try {
     const guild = await client.guilds.fetch(guildId);
-    await registerCommand(guild);
-    console.log(`Bot GDSP connecté sous ${client.user.tag}; commande /site-sync prête dans ${guild.name}.`);
+    await registerCommands(guild);
+    console.log(`Bot GDSP connecté sous ${client.user.tag}; commandes /site-sync et /site-config prêtes dans ${guild.name}.`);
   } catch (error) {
     console.error('Démarrage du bot impossible :', error.message);
     process.exitCode = 1;
@@ -51,16 +150,32 @@ client.once('ready', async () => {
 });
 
 client.on('interactionCreate', async interaction => {
-  if (!interaction.isChatInputCommand() || interaction.commandName !== 'site-sync') return;
+  if (!interaction.isChatInputCommand() || !['site-sync', 'site-config'].includes(interaction.commandName)) return;
   if (interaction.guildId !== guildId) {
     await interaction.reply({ content: 'Cette commande n’est pas configurée sur ce serveur.', ephemeral: true });
+    return;
+  }
+  if (!requireManageChannels(interaction)) {
+    await interaction.reply({ content: 'Il faut la permission « Gérer les salons » pour utiliser cette commande.', ephemeral: true });
+    return;
+  }
+  if (interaction.commandName === 'site-config') {
+    try {
+      await handleConfigCommand(interaction);
+    } catch (error) {
+      console.error('Configuration Discord échouée :', error);
+      const reply = { content: `Impossible d’enregistrer les réglages : ${String(error.message || error).slice(0, 1200)}`, ephemeral: true };
+      if (interaction.replied || interaction.deferred) await interaction.followUp(reply);
+      else await interaction.reply(reply);
+    }
     return;
   }
   await interaction.deferReply({ ephemeral: true });
   try {
     const events = await fetchSiteEvents();
-    const result = await synchronizeGuild({ guild: interaction.guild, events, siteUrl, botUserId: client.user.id });
-    await interaction.editReply(`Synchronisation terminée : **${events.length} événement(s)**, **${result.created} création(s)** et **${result.updated} mise(s) à jour**. Les salons absents du site ne sont pas supprimés.`);
+    const config = getGuildConfig(guildId);
+    const result = await synchronizeGuild({ guild: interaction.guild, events, siteUrl, botUserId: client.user.id, config });
+    await interaction.editReply(`Synchronisation terminée : **${result.events} événement(s) correspondant au filtre** (${events.length} sur le site), **${result.created} création(s)** et **${result.updated} mise(s) à jour**. Les salons non concernés ne sont pas supprimés.\n${configSummary(config)}`);
   } catch (error) {
     console.error('Synchronisation Discord échouée :', error);
     await interaction.editReply(`Échec de la synchronisation : ${String(error.message || error).slice(0, 1500)}`);

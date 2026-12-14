@@ -1,9 +1,12 @@
 'use strict';
 
+const { normalizeConfig } = require('./discord-bot-config');
+
 const KIND_LABELS = Object.freeze({
   championship: 'Championnat', endurance: 'Endurance', cup: 'Cup', open: 'Open',
   fiesta: 'Fiesta', trackday: 'Trackday', archive: 'Archive'
 });
+const THEME_COLORS = Object.freeze({ gdsp: 0xD9A441, bleu: 0x4B78A8, violet: 0x8B5CF6, vert: 0x2E9D69 });
 const MARKER_PREFIX = 'gdsp-site-sync:';
 
 function cleanText(value, max = 1000) {
@@ -35,35 +38,45 @@ function standingsRows(data = {}) {
     };
   }).filter(row => row.name);
 }
-function infoEmbed(event, siteUrl) {
+function infoEmbed(event, siteUrl, rawConfig = {}) {
+  const config = normalizeConfig(rawConfig);
   const data = event.data || {};
   const info = data.eventInfo || {};
   const url = eventUrl(siteUrl, event.slug);
   const fields = [{ name: 'Type', value: KIND_LABELS[event.kind] || cleanText(event.kind, 80) || 'Événement', inline: true }];
-  if (info.car) fields.push({ name: 'Voiture', value: cleanText(info.car, 200), inline: true });
-  if (info.formatText) fields.push({ name: 'Format', value: cleanText(info.formatText, 1000), inline: false });
-  const briefing = cleanText(info.briefing || info.description, 3000);
-  const calendar = calendarEntries(data);
+  if (config.content.car && info.car) fields.push({ name: 'Voiture', value: cleanText(info.car, 200), inline: true });
+  if (config.content.format && info.formatText) fields.push({ name: 'Format', value: cleanText(info.formatText, 1000), inline: false });
+  const briefing = config.content.briefing ? cleanText(info.briefing || info.description, config.layout === 'compact' ? 650 : 3000) : '';
+  const calendar = config.content.calendar ? calendarEntries(data) : [];
   const calendarText = calendar.length
     ? calendar.map(item => `• **${cleanText(item.date, 30)}**${item.label ? ` — ${cleanText(item.label, 100)}` : ''}`).join('\n').slice(0, 1000)
     : '';
+  if (config.layout === 'compact') {
+    const details = fields.map(field => `**${field.name} :** ${field.value}`).join(' · ').slice(0, 1000);
+    fields.length = 0;
+    if (details) fields.push({ name: 'En bref', value: details, inline: false });
+  }
   if (calendarText) fields.push({ name: 'Calendrier', value: calendarText, inline: false });
   return {
-    color: 0xD9A441,
+    color: THEME_COLORS[config.theme],
     title: cleanText(event.name, 256) || 'Événement GDSP',
     url,
-    description: briefing || 'Retrouvez la présentation, le calendrier et les informations à jour sur le site GDSP.',
+    description: briefing || 'Retrouvez les informations à jour sur la page de cet événement.',
     fields,
     footer: { text: `${MARKER_PREFIX}${event.slug}:infos` }
   };
 }
-function standingsEmbed(event, siteUrl) {
-  const rows = standingsRows(event.data || {});
-  const description = rows.length
-    ? rows.map(row => `**${row.position}.** ${row.name}${row.points !== undefined && row.points !== null ? ` — ${cleanText(row.points, 20)} pts` : ''}`).join('\n').slice(0, 4000)
-    : 'Le classement détaillé est disponible sur la page de l’événement.';
+function standingsEmbed(event, siteUrl, rawConfig = {}) {
+  const config = normalizeConfig(rawConfig);
+  const rows = config.content.standings ? standingsRows(event.data || {}) : [];
+  const description = !config.content.standings
+    ? 'L’affichage du classement est désactivé. Modifie ce réglage avec `/site-config contenu`.'
+    : rows.length
+      ? rows.slice(0, config.layout === 'compact' ? 5 : 15)
+        .map(row => `**${row.position}.** ${row.name}${row.points !== undefined && row.points !== null ? ` — ${cleanText(row.points, 20)} pts` : ''}`).join('\n').slice(0, 4000)
+      : 'Le classement détaillé est disponible sur la page de l’événement.';
   return {
-    color: 0x4B78A8,
+    color: THEME_COLORS[config.theme],
     title: `Classement — ${cleanText(event.name, 210)}`,
     url: eventUrl(siteUrl, event.slug),
     description,
@@ -71,11 +84,18 @@ function standingsEmbed(event, siteUrl) {
   };
 }
 
-async function synchronizeGuild({ guild, events, siteUrl, botUserId }) {
+function filterEvents(events, rawConfig = {}) {
+  const config = normalizeConfig(rawConfig);
+  return (Array.isArray(events) ? events : []).filter(event => event && /^[a-z0-9][a-z0-9-]{1,60}$/.test(String(event.slug || '')) &&
+    (config.kind === 'all' || event.kind === config.kind));
+}
+
+async function synchronizeGuild({ guild, events, siteUrl, botUserId, config: rawConfig = {} }) {
+  const config = normalizeConfig(rawConfig);
+  const selectedEvents = filterEvents(events, config);
   let created = 0;
   let updated = 0;
-  for (const event of events) {
-    if (!event || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(String(event.slug || ''))) continue;
+  for (const event of selectedEvents) {
     const categoryName = `🏁 ${slugChannelName(event.slug)}`.slice(0, 100);
     let category = guild.channels.cache.find(channel => channel.type === 4 && channel.name === categoryName);
     if (!category) {
@@ -83,8 +103,8 @@ async function synchronizeGuild({ guild, events, siteUrl, botUserId }) {
       created += 1;
     }
     for (const spec of [
-      { name: 'infos', label: 'infos', embed: infoEmbed(event, siteUrl) },
-      { name: 'classement', label: 'classement', embed: standingsEmbed(event, siteUrl) }
+      { name: 'infos', label: 'infos', embed: infoEmbed(event, siteUrl, config) },
+      { name: 'classement', label: 'classement', embed: standingsEmbed(event, siteUrl, config) }
     ]) {
       let channel = guild.channels.cache.find(item => item.type === 0 && item.parentId === category.id && item.name === spec.name);
       if (!channel) {
@@ -112,7 +132,7 @@ async function synchronizeGuild({ guild, events, siteUrl, botUserId }) {
       }
     }
   }
-  return { created, updated, events: events.length };
+  return { created, updated, events: selectedEvents.length };
 }
 
-module.exports = { KIND_LABELS, MARKER_PREFIX, cleanText, slugChannelName, eventUrl, calendarEntries, standingsRows, infoEmbed, standingsEmbed, synchronizeGuild };
+module.exports = { KIND_LABELS, THEME_COLORS, MARKER_PREFIX, cleanText, slugChannelName, eventUrl, calendarEntries, standingsRows, infoEmbed, standingsEmbed, filterEvents, synchronizeGuild };
