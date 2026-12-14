@@ -1302,19 +1302,20 @@ test('Global levels follow fixed displayed-score bands rather than population qu
 test('Permanent event landing URL restores the intended event and supports Back to home', async () => {
   const handlers = {};
   const location = {pathname:'/evenements/'+encodeURIComponent(fixture.event.slug)};
-  const history = {pushState(_state,_title,path){location.pathname=path}};
+  const history = {state:null,pushState(state,_title,path){this.state=state;location.pathname=path},replaceState(state,_title,path){this.state=state;location.pathname=path}};
   const {sandbox,getElementById}=makeBrowser([],null,{location,history,addEventListener(type,fn){handlers[type]=fn}});
   await new Promise(resolve=>setTimeout(resolve,0));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(vm.runInContext('page',sandbox),'event');
   assert.equal(vm.runInContext('currentSlug',sandbox),fixture.event.slug);
   assert.match(getElementById('app').innerHTML,/ev-shell/);
-  location.pathname='/';await handlers.popstate();
+  // Ancienne entrée / lien direct sans état : l'URL seule décide la page.
+  location.pathname='/';history.state=null;await handlers.popstate();
   assert.equal(vm.runInContext('page',sandbox),'hub');
   assert.match(getElementById('app').innerHTML,/href="\/evenements\//);
   await sandbox.switchEvent(fixture.event.slug);
   assert.equal(location.pathname,'/evenements/'+encodeURIComponent(fixture.event.slug));
-  location.pathname='/evenements/'+encodeURIComponent(fixture.event.slug)+'/voiture';
+  location.pathname='/evenements/'+encodeURIComponent(fixture.event.slug)+'/voiture';history.state=null;
   await handlers.popstate();
   assert.equal(vm.runInContext('page',sandbox),'voiture');
   assert.match(getElementById('app').innerHTML,/FICHE VOITURE/);
@@ -3258,6 +3259,59 @@ test('Mise en page par événement : Création & modification d’événement �
   await frun('saveEventLayoutForm()');
   assert.match(failing.getElementById('evlay-status').textContent,/Non enregistré :/);
   assert.equal(frun('effectiveLayout().png.podiumThumbW'),150);
+});
+
+test('Historique du navigateur : chaque onglet, fiche et page est une entrée ; Retour / Avant retrouvent la vue exacte',async()=>{
+  const listeners={},entries=[];let index=-1,sandboxRef=null;
+  const hist={
+    get state(){return index>=0?entries[index].state:null;},
+    pushState(state,_,url){entries.splice(index+1);entries.push({state,url:url||null});index++;if(url&&sandboxRef.location)sandboxRef.location.pathname=url;},
+    replaceState(state,_,url){if(index<0){entries.push({state,url:url||null});index=0;}else entries[index]={state,url:url||entries[index].url};if(url&&sandboxRef.location)sandboxRef.location.pathname=url;},
+    back(){if(index<=0)return Promise.resolve();index--;const e=entries[index];if(e.url&&sandboxRef.location)sandboxRef.location.pathname=e.url;return listeners.popstate();},
+    forward(){if(index>=entries.length-1)return Promise.resolve();index++;const e=entries[index];if(e.url&&sandboxRef.location)sandboxRef.location.pathname=e.url;return listeners.popstate();}
+  };
+  const slug=fixture.event.slug,start='/evenements/'+slug;
+  const other={slug:'history-other',name:'Autre événement',kind:'open',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8,6]},data:{sessions:[],penMap:{},ahEntrants:[]}};
+  const browser=makeBrowser([other],(url,opts={})=>url==='/api/events/history-other'&&(!opts.method||opts.method==='GET')?response(JSON.parse(JSON.stringify(other))):null,{
+    location:{pathname:start,search:'',hash:'',href:'https://gdsp.example'+start,origin:'https://gdsp.example'},
+    history:hist,
+    addEventListener(type,fn){listeners[type]=fn;}
+  });
+  sandboxRef=browser.sandbox;
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const run=src=>vm.runInContext(src,browser.sandbox);
+  assert.equal(typeof listeners.popstate,'function','gestionnaire popstate installé');
+  // Chargement direct : l'état de la page (accueil de l'événement) reprend l'entrée initiale, sans doublon.
+  assert.equal(entries.length,1);assert.equal(entries[0].state.page,'event');assert.equal(entries[0].state.slug,slug);
+  // Onglets, sous-onglets et fiches : une entrée chacun ; même onglet recliqué : rien.
+  run("setEventSubTab('classement')");assert.equal(entries.length,2);assert.equal(entries[1].state.page,'classement');assert.equal(entries[1].url,start);
+  run("ranktab='equipes';render()");assert.equal(entries.length,3);assert.equal(entries[2].state.ranktab,'equipes');
+  run("setEventSubTab('circuit')");assert.equal(entries.length,4);assert.equal(entries[3].state.page,'circuit');assert.equal(entries[3].url,start+'/circuit');assert.equal(browser.sandbox.location.pathname,start+'/circuit');
+  run("setEventSubTab('circuit')");run("render()");assert.equal(entries.length,4,'ni re-clic ni rafraîchissement ne créent une entrée');
+  // Retour : Classements puis son sous-onglet Équipes, puis l'accueil de l'événement ; Avant remonte.
+  await hist.back();assert.equal(entries.length,4,'Retour n’ajoute jamais d’entrée');assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'equipes');assert.equal(browser.sandbox.location.pathname,start);
+  await hist.back();assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'pilotes');
+  await hist.back();assert.equal(run('page'),'event');
+  await hist.forward();assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'pilotes');
+  await hist.forward();assert.equal(run('ranktab'),'equipes');
+  // Hub puis retour : URL '/' pour l'accueil, retour sur l'événement et son onglet.
+  // (Avant s'est arrêté au sous-onglet Équipes : l'entrée « Circuit » qui suivait est remplacée, comme dans un navigateur.)
+  await run("go('accueil')");assert.equal(entries.length,4);assert.equal(entries[3].state.page,'hub');assert.equal(entries[3].url,'/');assert.equal(browser.sandbox.location.pathname,'/');
+  await run("go('accueil')");assert.equal(entries.length,4,'Accueil déjà affiché : pas de doublon');
+  await hist.back();assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'equipes');assert.equal(browser.sandbox.location.pathname,start);
+  // Changement d'événement puis Retour : revient à l'événement et à l'onglet précédents.
+  await run("switchEvent('history-other')");assert.equal(entries.length,4);assert.equal(entries[3].state.slug,'history-other');assert.equal(entries[3].state.page,'event');assert.equal(browser.sandbox.location.pathname,'/evenements/history-other');
+  await run("switchEvent('history-other')");assert.equal(entries.length,4,'même événement re-sélectionné : pas de doublon');
+  await hist.back();assert.equal(run('eventContext.slug'),slug);assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'equipes');assert.equal(browser.sandbox.location.pathname,start);
+  // Administration : chaque espace est une entrée, Retour revient à la page publique précédente.
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';go('admin')".replace("go('admin')","page='admin';adminTab='events';eventsSubTab='editor';render()"));
+  assert.equal(entries.length,4);assert.equal(entries[3].state.page,'admin');assert.equal(entries[3].state.adminTab,'events');assert.equal(entries[3].state.eventsSubTab,'editor');
+  run("adminTabs('layout')");assert.equal(entries.length,5);assert.equal(entries[4].state.adminTab,'layout');
+  await hist.back();assert.equal(run('adminTab'),'events');assert.equal(run('eventsSubTab'),'editor');
+  await hist.back();assert.equal(run('page'),'classement');assert.equal(run('ranktab'),'equipes');
+  // Ancienne entrée sans état (ou lien direct) : repli sur l'URL, sans ajout d'entrée.
+  entries[index]={state:null,url:start+'/circuit'};browser.sandbox.location.pathname=start+'/circuit';await listeners.popstate();
+  assert.equal(run('page'),'circuit');assert.equal(run('eventContext.slug'),slug);assert.equal(entries.length,5);
 });
 
 test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 clic et message 429 anti brute-force',async()=>{
