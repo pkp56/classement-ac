@@ -266,6 +266,42 @@ async function detectLiveTiming(){
   }catch(e){hasLiveTiming=false}
   return hasLiveTiming;
 }
+// ---------- Historique du navigateur (Retour / Avant) ----------
+// Chaque changement de vue — page, onglet d'événement, sous-onglet des Classements ou des
+// Résultats, fiche pilote, espace d'administration, événement sélectionné — devient une entrée
+// d'historique portant l'état complet : Retour et Avant retrouvent la vue exacte, pas seulement
+// la dernière URL d'événement. Un rendu qui ne change pas la vue (chargement de données,
+// actualisation, même onglet cliqué deux fois) n'ajoute rien ; la première entrée du chargement
+// est reprise (remplacée) plutôt que dupliquée. Les URL publiques restent celles du serveur :
+// '/', '/evenements/<slug>' et '/evenements/<slug>/(circuit|voiture|replay)'.
+let navHold=false;
+function navSnapshot(){
+  return {v:1,slug:(eventContext&&eventContext.slug)||currentSlug||'',page,ranktab,eventtab,driverId,globalDriverId,eventSheetTab,adminTab,eventsSubTab};
+}
+function navSame(a,b){
+  if(!a||!b||a.v!==1||b.v!==1)return false;
+  for(const k of ['slug','page','ranktab','eventtab','driverId','globalDriverId','eventSheetTab','adminTab','eventsSubTab'])if(String(a[k]||'')!==String(b[k]||''))return false;
+  return true;
+}
+function navUrl(s){
+  if((s.page==='hub'||s.page==='accueil')&&backendMulti)return '/';
+  if(isEventPage(s.page)&&s.slug)return '/evenements/'+encodeURIComponent(s.slug)+((s.page==='circuit'||s.page==='voiture'||s.page==='replay')?'/'+s.page:'');
+  return null;
+}
+function navRestore(st){
+  const str=v=>typeof v==='string'?v:'';
+  page=str(st.page)||'accueil';ranktab=str(st.ranktab)||'pilotes';eventtab=str(st.eventtab)||'resultats';
+  driverId=str(st.driverId);globalDriverId=str(st.globalDriverId);eventSheetTab=str(st.eventSheetTab)||'settings';
+  adminTab=str(st.adminTab)||'desk';eventsSubTab=st.eventsSubTab==='editor'?'editor':'catalog';
+}
+// Après chaque rendu : la vue courante devient l'entrée courante de l'historique.
+function navSync(){
+  if(navHold||!window.history||typeof window.history.pushState!=='function')return;
+  const st=navSnapshot(),cur=window.history.state;
+  if(navSame(st,cur))return;
+  const url=navUrl(st)||(window.location?window.location.pathname+(window.location.search||'')+(window.location.hash||''):null);
+  try{if(cur)window.history.pushState(st,'',url);else window.history.replaceState(st,'',url);}catch(_){}
+}
 async function go(x){
   // Pré-charger un événement par défaut si on va sur une page événementielle (event/classement/manches/pilotes)
   // sans avoir d'eventContext (ex: on arrive sur un lien profond, ou on clique sur l'onglet Événement depuis le hub).
@@ -282,7 +318,7 @@ async function go(x){
   if(x==='event'||x==='classement'||x==='manches'||x==='circuit'||x==='voiture'||x==='replay')driverId='';
   page=x;window.scrollTo(0,0);
   // 'accueil' et 'hub' = la VRAIE page d'accueil GDSP (hero 65/35, Règlements, Stats, Discord) en mode multi
-  if((x==='accueil'||x==='hub')&&backendMulti){page='hub';if(window.history&&window.location)window.history.pushState({},'', '/');render();return}
+  if((x==='accueil'||x==='hub')&&backendMulti){page='hub';render();return}
   if((x==='global'||x==='gpilote')&&backendMulti){
     app.innerHTML=`<div class="panel"><p class="note">Chargement des données de tous les événements…</p></div>`;
     nav();
@@ -302,11 +338,6 @@ function setEventSubTab(tab){
   if(tab!=='pilotes')driverId='';
   page=tab;
   render();
-  if(tab==='circuit'||tab==='voiture'||tab==='replay')syncEventSubTabHistory(tab);
-  else if(window.history&&window.location&&/\/(circuit|voiture|replay)\/?$/.test(window.location.pathname)){
-    const slug=(eventContext&&eventContext.slug)||currentSlug;
-    if(slug)window.history.pushState({},'','/evenements/'+encodeURIComponent(slug));
-  }
 }
 function openEventRoundResult(rIdx){
   const rs=rounds();
@@ -369,7 +400,6 @@ function renderEventSwitcher(){
 async function switchEvent(slug){
   if(!slug){goHome();return} // choix "— Changer…" vide → retour accueil GDSP
   await loadEvent(slug);
-  if(window.history&&window.location)window.history.pushState({},'', '/evenements/'+encodeURIComponent(slug));
   page='event'; // ouvrir sur l'onglet Accueil de l'événement sélectionné
   round=0;sessionIndex=1;driverId='';compareA='';compareB='';ranktab='pilotes';
   render();window.scrollTo(0,0);
@@ -7037,8 +7067,9 @@ async function chooseAdminEvent(slug){
   if(!slug)return;
   if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
   round=0;sessionIndex=0;selectedRaceAdj=null;commissionIncidentSession='';commissionIncidentPilot='';driverId='';compareA='';compareB='';
-  if(window.history)window.history.replaceState({},'', '/evenements/'+encodeURIComponent(slug));
   adminTabs('desk');
+  // L'URL suit l'événement choisi (lien direct après rechargement) sans toucher à l'entrée d'historique.
+  if(window.history&&window.location&&window.history.state)try{window.history.replaceState(window.history.state,'','/evenements/'+encodeURIComponent(slug))}catch(_){}
 }
 function adminWorkspace(){
   const general=adminTab==='general'||adminGeneralTools.some(([id])=>id===adminTab),telemetry=adminTab==='telemetry',raceControl=adminTab==='race-control',servers=adminTab==='servers';
@@ -7997,7 +8028,12 @@ function scheduleTableScrollHints(){
 if(typeof window.addEventListener==='function')window.addEventListener('resize',scheduleTableScrollHints,{passive:true});
 
 // ---------- RENDER ----------
+function eventSubTabUrl(tab){return navUrl({page:tab,slug:(eventContext&&eventContext.slug)||currentSlug||''});}
 function render(){
+  renderView();
+  navSync();
+}
+function renderView(){
   refreshEventLayout();
   // Keep landing metadata consistent after in-app navigation as well as direct loads.
   if(document.querySelector&&window.location){
@@ -8047,17 +8083,6 @@ function render(){
   updateTableScrollHints();
 }
 // URL dédiée aux fiches Circuit et Voiture (lien direct et navigation Retour).
-function eventSubTabUrl(tab){
-  const slug=(eventContext&&eventContext.slug)||currentSlug;
-  return slug?'/evenements/'+encodeURIComponent(slug)+'/'+(tab==='voiture'?'voiture':tab==='replay'?'replay':'circuit'):null;
-}
-function circuitUrl(){return eventSubTabUrl('circuit')}
-function syncEventSubTabHistory(tab){
-  const target=eventSubTabUrl(tab);
-  if(!target||!window.history||!window.location)return;
-  if(window.location.pathname!==target)window.history.pushState({},'',target);
-}
-function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
 
 // ---------- BOOTSTRAP ----------
 (async()=>{
@@ -8154,11 +8179,21 @@ function syncCircuitHistory(){syncEventSubTabHistory('circuit')}
   render();
 })();
 
-// Permanent landing pages: Back/Forward restores the event without adding history entries.
+// Retour / Avant : la vue exacte de l'entrée d'historique est reconstituée (état complet enregistré
+// avec l'entrée ; anciennes entrées et liens directs : URL seule), sans jamais ajouter d'entrée.
 if(window.addEventListener)window.addEventListener('popstate',async()=>{
-  const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
-  if(match){
-    try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event';driverId='';render()}
-    catch(error){window.location.reload()}
-  }else if(window.location.pathname==='/'){page='hub';render()}
+  navHold=true;
+  try{
+    const st=window.history&&window.history.state;
+    const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
+    if(st&&st.v===1){
+      const slug=String(st.slug||'');
+      if(slug&&(!eventContext||eventContext.slug!==slug)){try{await loadEvent(decodeURIComponent(slug))}catch(error){window.location.reload();return}}
+      navRestore(st);
+      render();
+    }else if(match){
+      try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event';driverId='';render()}
+      catch(error){window.location.reload()}
+    }else if(window.location.pathname==='/'){page='hub';render()}
+  }finally{navHold=false;}
 });

@@ -188,7 +188,7 @@ Détails, variables d'environnement, simulateur de test et limites :
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans
 JavaScript (présentation et calendrier). Les cartes du hub sont de vrais liens.
-Le navigateur restaure l'événement à l'ouverture directe et gère Retour/Suivant.
+Le navigateur restaure l'événement à l'ouverture directe et gère Retour/Suivant : chaque changement de vue (page, onglet d'événement, sous-onglet des Classements ou des Résultats, fiche pilote, espace d'administration, événement sélectionné) est une entrée d'historique portant l'état complet (`history.state`), donc **Retour** et **Avant** retrouvent la vue exacte. Les URL publiques restent `/`, `/evenements/<slug>` et `/evenements/<slug>/(circuit|voiture|replay)` ; un rendu sans changement de vue n'ajoute aucune entrée, un onglet déjà affiché non plus, et la restauration n'en crée jamais.
 Les classements, résultats détaillés et profils restent interactifs : leur rendu
 serveur et leurs URL dédiées ne font pas encore partie de cette première étape.
 
