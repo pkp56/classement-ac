@@ -672,8 +672,10 @@ function mergeCalendarRoundTracks(existing,incoming){
 function allDrivers(){let map=new Map;for(const s of sessions)for(const r of s.results){if(!map.has(r.id))map.set(r.id,{...r});}return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name))}
 function info(){return ''}
 function head(k,t,desc=''){
-  const prefix = backendMulti && eventContext && eventContext.name ? (eventContext.kind||'').toUpperCase()+' · '+eventContext.name : '';
-  const eye = prefix ? prefix : 'GDSP / '+k;
+  // Les pages globales (classement Global, profil pilote) couvrent tous les événements :
+  // elles ne portent jamais le nom de l'événement courant dans leur sur-titre.
+  const prefix = k!=='global' && backendMulti && eventContext && eventContext.name ? (eventContext.kind||'').toUpperCase()+' · '+eventContext.name : '';
+  const eye = prefix ? prefix : (k==='global' ? 'GDSP / Global · tous les événements' : 'GDSP / '+k);
   return `<div class="eyebrow">${esc(eye)}</div><h1>${t}</h1>${desc?`<p class="note">${desc}</p>`:''}`;
 }
 function table(headers,rows){

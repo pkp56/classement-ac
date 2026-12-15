@@ -3575,5 +3575,22 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=178/);
+  assert.match(indexSource, /site\.js\?v=179/);
+});
+
+test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
+  const { sandbox, getElementById } = makeBrowser();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setImmediate(resolve));
+  // Un événement « courant » existe (préchargé au démarrage) : il ne doit pas titrer les pages globales.
+  await vm.runInContext("backendMulti=true;eventContext={slug:'cup-x',name:'Cup De Test',kind:'cup',data:{sessions:[]}}", sandbox);
+  const eyebrow = html => (html.match(/<div class="eyebrow">([^<]*)<\/div>/) || [])[1];
+  assert.equal(eyebrow(vm.runInContext("head('global','Classement GLOBAL Discord')", sandbox)), 'GDSP / Global · tous les événements');
+  assert.equal(eyebrow(vm.runInContext("head('classements','Classement')", sandbox)), 'CUP · Cup De Test');
+  assert.equal(eyebrow(vm.runInContext("head('résultats','Les manches')", sandbox)), 'CUP · Cup De Test');
+  // Rendu réel de la page Global : même sur-titre, sans le nom de l'événement.
+  await vm.runInContext("go('global')", sandbox);
+  const html = getElementById('app').innerHTML;
+  assert.equal(eyebrow(html), 'GDSP / Global · tous les événements');
+  assert.match(html, /Classement GLOBAL Discord/);
 });
