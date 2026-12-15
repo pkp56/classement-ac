@@ -2058,6 +2058,9 @@ app.get('/api/replays/:name',async(req,res)=>{
     res.download(full,name);
   }catch(_){res.sendStatus(404)}
 });
+// Positions des voitures extraites des replays (.acreplay) : replay de la course sur la
+// carte de l'onglet Circuit. Fichier dérivé construit à la demande (ou juste après l'envoi).
+const replayPositions=require('./tools/lib/replay-positions').mountReplayPositions(app,{dir:REPLAY_DIR,roots:localModRoots});
 app.get('/api/admin/replays/settings',async(req,res)=>{
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
   res.set('Cache-Control','no-store').json({...replaySetting(),directory:REPLAY_DIR});
@@ -2106,6 +2109,8 @@ app.post('/api/admin/replays/upload',async(req,res,next)=>{
       const target=path.join(REPLAY_DIR,name);
       try{const old=await fs.promises.lstat(target);if(!old.isFile()||old.isSymbolicLink())return res.status(409).json({error:'La cible de replay est invalide.'})}catch(e){if(e.code!=='ENOENT')throw e}
       await fs.promises.copyFile(req.file.path,target);
+      // Analyse en arrière-plan : les positions seront prêtes avant la première visite de l'onglet Circuit.
+      replayPositions.build(name).catch(e=>console.error('Replay positions build failed:',e.message));
       res.status(201).json({ok:true,name,size:req.file.size});
     }catch(e){console.error('Replay upload failed:',e.message);if(!res.headersSent)res.status(500).json({error:'Impossible d’enregistrer le replay.'})}
     finally{await fs.promises.unlink(req.file.path).catch(()=>{})}

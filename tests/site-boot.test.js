@@ -3653,7 +3653,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=183/);
+  assert.match(indexSource, /site\.js\?v=184/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3696,7 +3696,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=183/);
+  assert.match(indexSource, /site\.js\?v=184/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3740,4 +3740,77 @@ test('Analyse après-course : un pilote abandonné descend en dernière position
   assert.ok(Math.abs(rentree.y - (Number(p5[1]) + 4)) < 0.6, 'libellé de l’abandonné pas en dernière position');
   const ys = labels.map(l => l.y).sort((x, y) => x - y);
   for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 12.5, `libellés trop proches : ${ys.join(', ')}`);
+});
+
+test('Onglet Circuit : replay de la course sur la carte (positions, lecture, suivi d\'un pilote)', async () => {
+  const slug='replay-cup';
+  const replayName=slug+'-m1-course-1.acreplay';
+  const remote={slug,name:'Replay Cup',kind:'cup',points_config:{},data:{
+    circuitRounds:[{id:'local:replay',round:1,label:'M1',name:'Mont-Tremblant',shortName:'Mt-Tremblant',trackId:'mt-tremblant_69',layoutId:'',
+      country:'Canada',city:'Mont-Tremblant',lengthM:4200,lengthStr:'4,200 km',
+      outline:{path:'M0 0 L900 0 L900 500 L0 500 Z',viewBox:'0 0 1000 560',samples:[],sectors:[],corners:[]},
+      profile:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:-10,max:10,delta:20},
+      profiles:{default:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:-10,max:10,delta:20}},
+      sectorSplits:[],surfaces:[],approximateOutline:false,outlineSource:'fast_lane.ai',technicalUnavailable:false,status:'done'}]
+  }};
+  const positions={v:1,intervalMs:33,frames:31,durationMs:990,stepMs:495,stepFrames:15,track:{id:'mt-tremblant_69',layout:''},
+    line:{bounds:{minX:-5,maxX:105,minZ:-5,maxZ:55},points:[[0,0],[100,0],[100,50],[0,50],[0,0]],lengthM:300},
+    cars:[{name:'Alice',team:'GDSP',nation:'FRA',carId:'lola_t290',livery:'0',samples:[[0,0,0],[50,50,1.5],[100,50,3]],laps:[0,0,1],lapTimes:[90000]},
+          {name:'Bob',team:'',nation:'BEL',carId:'lola_t290',livery:'0',samples:[[10,10,0],null,[90,10,2]],laps:[0,0,1],lapTimes:[90000]}]};
+  const {sandbox,getElementById}=makeBrowser([remote],url=>{
+    if(url==='/api/events/'+slug)return response(remote);
+    if(url==='/api/replays')return response({files:[{name:replayName}]});
+    if(url==='/api/replays/'+encodeURIComponent(replayName)+'/positions.json')return response(positions);
+    return null;
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext('loadEvent('+JSON.stringify(slug)+')',sandbox);
+  await vm.runInContext('circuitsData()',sandbox);
+  vm.runInContext("page='circuit';render()",sandbox);
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("page='circuit';render()",sandbox);
+
+  const html=getElementById('app').innerHTML;
+  assert.match(html,/Replay de la course/);
+  assert.match(html,/cir-replay-car/);
+  assert.match(html,/Alice/);
+  assert.match(html,/cir-replay-chip/);
+  assert.doesNotMatch(html,/Analyse du replay en cours/);
+
+  // Projection : mêmes bornes que la fiche circuit (marge 34 dans un viewBox 1000×560).
+  const proj=JSON.parse(vm.runInContext('JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('+JSON.stringify(replayName)+').data);return {a:[p.x(0),p.y(0)],b:[p.x(100),p.y(50)]};})())',sandbox));
+  assert.ok(proj.a[0]>34&&proj.a[0]<400,'la ligne doit rester dans la marge');
+  assert.ok(proj.b[0]>proj.a[0]&&proj.b[1]>proj.a[1],'x → droite, z → bas');
+
+  // Interpolation entre deux échantillons (pas de saut à 2 Hz) et masquage hors piste.
+  const mid=JSON.parse(vm.runInContext('JSON.stringify(circuitReplaySampleAt(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[0],250,495))',sandbox));
+  assert.ok(mid.x>20&&mid.x<30&&mid.z>20&&mid.z<30,'position interpolée à mi-chemin (pas de saut)');
+  assert.equal(mid.lap,0);
+  assert.equal(vm.runInContext('circuitReplaySampleAt(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[1],495,495)===null',sandbox),true,'Bob hors piste : aucun point');
+
+  // Cap : calculé depuis le déplacement (l'orientation brute du replay reste brute), et
+  // conservé quand la voiture ne bouge plus.
+  const dirs=JSON.parse(vm.runInContext('JSON.stringify(circuitReplayHeadings(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[0]))',sandbox));
+  assert.ok(Math.abs(dirs[0]-Math.PI/4)<1e-6,'cap diagonal au premier échantillon');
+  assert.ok(Math.abs(dirs[1])<1e-6,'cap vers la droite ensuite');
+  assert.ok(Math.abs(dirs[2])<1e-6,'cap conservé quand la voiture s\'arrête');
+  assert.ok(Math.abs(vm.runInContext('circuitReplayHeadingAt(circuitReplayHeadings(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[0]),247.5,495)',sandbox)-Math.PI/8)<1e-3,'cap interpolé entre deux échantillons');
+
+  // Montage du lecteur : les voitures sont placées, celle suivie est marquée.
+  const fakeCars=[0,1].map(()=>({attrs:{},cls:new Set(),setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(k,on){if(on)fakeCars[0].cls.add(k);}}}));
+  const svg={closest:()=>({dataset:{replay:replayName}}),querySelectorAll:()=>fakeCars,cls:new Set(),classList:{toggle(k,on){if(on)svg.cls.add(k);else svg.cls.delete(k);}}};
+  const original=sandbox.document.getElementById;
+  sandbox.document.getElementById=id=>id==='cir-replay-svg'?svg:original(id);
+  vm.runInContext('circuitReplayMount();circuitReplaySeek(990);circuitReplayToggleFollow(0)',sandbox);
+  assert.equal(vm.runInContext('circuitReplayFollow',sandbox),'0');
+  assert.equal(vm.runInContext('circuitReplayTimeMs',sandbox),990);
+  assert.match(fakeCars[0].attrs.transform,/^translate\(/);
+  assert.equal(fakeCars[0].attrs.visibility,'visible');
+  assert.equal(fakeCars[1].attrs.visibility,'visible','Bob est revenu en piste à la fin');
+  // Au milieu (t = 495 ms), Bob est hors piste : sa voiture est masquée.
+  fakeCars[1].attrs={};
+  vm.runInContext('circuitReplaySeek(495)',sandbox);
+  assert.equal(fakeCars[1].attrs.visibility,'hidden','Bob hors piste : masqué');
+  assert.ok(svg.cls.has('following'),'les autres voitures sont atténuées quand on suit un pilote');
+  sandbox.document.getElementById=original;
 });

@@ -2714,6 +2714,192 @@ function circuitDateLabel(round){
   return 'Date à confirmer';
 }
 
+// ---------- Replay de la course sur la carte du circuit (.acreplay → positions) ----------
+// Le serveur extrait du replay Assetto Corsa un échantillon de positions toutes les 500 ms
+// (`GET /api/replays/<nom>/positions.json`) ; le navigateur le rejoue sur le tracé du circuit,
+// avec la même projection que la fiche (VIEW 1000×560, marge 34) pour que les deux se superposent.
+const CIRCUIT_VIEW={w:1000,h:560,pad:34};
+let circuitReplayList={slug:'',names:null};          // noms des .acreplay disponibles (liste /api/replays)
+const circuitReplayData=new Map();                   // nom du replay → {state:'loading'|'ready'|'error', data, error}
+let circuitReplayCourse=1,circuitReplayFollow='',circuitReplayPlaying=false,circuitReplayTimeMs=0,circuitReplayRate=1;
+let circuitReplayRaf=0,circuitReplayLastTs=0,circuitReplayView=null,circuitReplayMounted='';
+
+function circuitReplayName(round,course){return `${eventVideoSlug()}-m${round&&round.round!=null?round.round:''}-course-${course}.acreplay`;}
+function circuitReplayCourses(round){
+  if(circuitReplayList.slug!==eventVideoSlug()||!circuitReplayList.names)return [];
+  const names=circuitReplayList.names;
+  return [1,2,3,4,5].filter(c=>names.includes(circuitReplayName(round,c)));
+}
+function loadCircuitReplayList(){
+  const slug=eventVideoSlug();
+  if(!slug||circuitReplayList.slug===slug)return;
+  circuitReplayList={slug,names:null};
+  apiGet('/api/replays').then(r=>r.ok?r.json():null).then(j=>{
+    circuitReplayList={slug,names:Array.isArray(j&&j.files)?j.files.map(f=>f&&f.name).filter(Boolean):[]};
+    if(page==='circuit')render();
+  }).catch(()=>{circuitReplayList={slug,names:[]};});
+}
+function loadCircuitReplayPositions(name){
+  if(circuitReplayData.has(name))return;
+  circuitReplayData.set(name,{state:'loading'});
+  apiGet('/api/replays/'+encodeURIComponent(name)+'/positions.json')
+    .then(r=>r.ok?r.json():r.json().catch(()=>null).then(j=>Promise.reject(new Error((j&&j.error)||('HTTP '+r.status)))))
+    .then(data=>{circuitReplayData.set(name,{state:'ready',data});if(page==='circuit')render();})
+    .catch(e=>{circuitReplayData.set(name,{state:'error',error:e.message||'Analyse impossible'});if(page==='circuit')render();});
+}
+function fmtReplayClock(ms){const s=Math.max(0,Math.round(ms/1000));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
+function fmtReplayDuration(ms){const s=Math.max(0,Math.round(ms/1000));return s>=60?`${Math.floor(s/60)} min ${s%60} s`:`${s} s`;}
+function circuitReplayProjector(data){
+  let b=data.line&&data.line.bounds?data.line.bounds:null;
+  if(!b){
+    b={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
+    for(const car of data.cars)for(const s of car.samples){if(!s)continue;b.minX=Math.min(b.minX,s[0]);b.maxX=Math.max(b.maxX,s[0]);b.minZ=Math.min(b.minZ,s[1]);b.maxZ=Math.max(b.maxZ,s[1]);}
+    if(!Number.isFinite(b.minX))b={minX:0,maxX:1,minZ:0,maxZ:1};
+  }
+  // Même projection que la fiche circuit (tools/lib/circuit-round.js `project`).
+  const w=CIRCUIT_VIEW.w-CIRCUIT_VIEW.pad*2,h=CIRCUIT_VIEW.h-CIRCUIT_VIEW.pad*2;
+  const scale=Math.min(w/((b.maxX-b.minX)||1),h/((b.maxZ-b.minZ)||1));
+  const offX=CIRCUIT_VIEW.pad+(w-(b.maxX-b.minX)*scale)/2,offY=CIRCUIT_VIEW.pad+(h-(b.maxZ-b.minZ)*scale)/2;
+  return {x:x=>offX+(x-b.minX)*scale,y:z=>offY+(z-b.minZ)*scale,scale};
+}
+// Cap d'une voiture à chaque échantillon : direction du déplacement vers l'échantillon suivant
+// (en radians, atan2(dz, dx), comme la projection x → droite, z → bas). Quand la voiture est
+// à l'arrêt ou hors piste, on garde le dernier cap connu.
+function circuitReplayHeadings(car){
+  const s=car.samples,n=s.length,out=new Array(n).fill(null);
+  for(let k=0;k<n-1;k++){
+    const a=s[k],b=s[k+1];
+    if(!a||!b)continue;
+    const dx=b[0]-a[0],dz=b[1]-a[1];
+    if(dx*dx+dz*dz<1)continue;
+    out[k]=Math.atan2(dz,dx);
+  }
+  let last=null;
+  for(let k=0;k<n;k++){if(out[k]==null)out[k]=last;else last=out[k];}
+  if(!n)return out;
+  // Les échantillons qui précèdent le premier déplacement prennent le premier cap connu.
+  let first=null;
+  for(let k=0;k<n;k++){if(out[k]!=null){first=out[k];break;}}
+  if(first!=null)for(let k=0;k<n&&out[k]==null;k++)out[k]=first;
+  return out;
+}
+function circuitReplayHeadingAt(dirs,t,stepMs){
+  if(!dirs.length)return 0;
+  const k=Math.max(0,t)/stepMs,i=Math.min(dirs.length-1,Math.floor(k)),j=Math.min(dirs.length-1,i+1);
+  const a=dirs[i],b=dirs[j];
+  if(a==null)return b==null?0:b;
+  if(b==null||j===i)return a;
+  let dh=b-a;if(dh>Math.PI)dh-=2*Math.PI;if(dh<-Math.PI)dh+=2*Math.PI;
+  const f=Math.min(1,k-i);
+  return a+dh*f;
+}
+function circuitReplaySampleAt(car,t,stepMs){
+  const k=Math.max(0,t)/stepMs,i=Math.min(car.samples.length-1,Math.floor(k)),j=Math.min(car.samples.length-1,i+1),f=k-i;
+  const a=car.samples[i],b=car.samples[j];
+  // Un échantillon null = voiture hors piste (non connectée) : on ne l'affiche pas,
+  // et on ne « devine » pas sa position entre deux échantillons valides.
+  if(!a)return null;
+  if(!b||f>=1)return {x:a[0],z:a[1],h:a[2],lap:car.laps[i]};
+  let dh=b[2]-a[2];if(dh>Math.PI)dh-=2*Math.PI;if(dh<-Math.PI)dh+=2*Math.PI;
+  return {x:a[0]+(b[0]-a[0])*f,z:a[1]+(b[1]-a[1])*f,h:a[2]+dh*f,lap:f<0.5?car.laps[i]:car.laps[j]};
+}
+function circuitReplayMapHtml(data){
+  const proj=circuitReplayProjector(data);
+  const trackPath=data.line?data.line.points.map((p,i)=>`${i?'L':'M'}${proj.x(p[0]).toFixed(1)} ${proj.y(p[1]).toFixed(1)}`).join(' '):'';
+  const trackPaths=trackPath?`<path class="cir-replay-track" d="${trackPath}"/><path class="cir-replay-center" d="${trackPath}"/>`:'';
+  const start=data.line?`<circle class="cir-replay-start" cx="${proj.x(data.line.points[0][0]).toFixed(1)}" cy="${proj.y(data.line.points[0][1]).toFixed(1)}" r="6"/>`:'';
+  const carColor=i=>RACE_CHART_PALETTE[i%RACE_CHART_PALETTE.length];
+  const cars=data.cars.map((c,i)=>`<g class="cir-replay-car" data-i="${i}" visibility="hidden"><circle r="7.5" fill="${carColor(i)}" stroke="#f8f2e4" stroke-width="1.6"/><polygon class="cir-replay-nose" points="12.5,0 6,-3.6 6,3.6"/><text x="12" y="4.2">${esc(String(c.name||'Pilote').slice(0,18))}</text></g>`).join('');
+  const chips=data.cars.map((c,i)=>`<button type="button" class="cir-replay-chip ${circuitReplayFollow===String(i)?'active':''}" style="--c:${carColor(i)}" onclick="circuitReplayToggleFollow(${i})" title="Suivre ${esc(c.name)}"><i></i>${esc(c.name)}</button>`).join('');
+  const noLine=data.line?'':'<div class="cir-replay-noline">Tracé du circuit indisponible (fast_lane.ai absent du serveur) : seuls les déplacements sont affichés.</div>';
+  return `<div class="cir-replay-stage">${noLine}<svg id="cir-replay-svg" viewBox="0 0 ${CIRCUIT_VIEW.w} ${CIRCUIT_VIEW.h}" role="img" aria-label="Replay de la course sur le circuit">${trackPaths}${start}${cars}</svg><span class="cir-map-tag">REPLAY · ${esc(data.track.id||'')}${data.track.layout?' · '+esc(data.track.layout):''}</span></div>`
+    +`<div class="cir-replay-controls"><button type="button" class="btn small" id="cir-replay-play" onclick="circuitReplayTogglePlay()">▶ Lecture</button>`
+    +`<span id="cir-replay-time" class="cir-replay-time">0:00 / ${fmtReplayClock(data.durationMs)}</span>`
+    +`<input id="cir-replay-slider" type="range" min="0" max="${Math.max(1,data.durationMs)}" step="${data.stepMs}" value="${Math.min(circuitReplayTimeMs,data.durationMs)}" oninput="circuitReplaySeek(+this.value)" aria-label="Position dans la course">`
+    +`<select id="cir-replay-rate" onchange="circuitReplayRate=+this.value" aria-label="Vitesse de lecture">${[0.5,1,2,4,8].map(r=>`<option value="${r}" ${r===circuitReplayRate?'selected':''}>${r}×</option>`).join('')}</select>`
+    +`<span id="cir-replay-lap" class="cir-replay-lap"></span></div>`
+    +`<div class="cir-replay-chips">${chips}</div>`;
+}
+function circuitReplayBlock(round){
+  loadCircuitReplayList();
+  const courses=circuitReplayCourses(round);
+  if(!courses.length)return '';
+  if(!courses.includes(circuitReplayCourse))circuitReplayCourse=courses[0];
+  const name=circuitReplayName(round,circuitReplayCourse);
+  loadCircuitReplayPositions(name);
+  const st=circuitReplayData.get(name);
+  const tabs=courses.length>1?`<div class="cir-replay-courses">${courses.map(c=>`<button type="button" class="${c===circuitReplayCourse?'active':''}" onclick="circuitReplayCourse=${c};circuitReplayTimeMs=0;circuitReplayPlaying=false;render()">Course ${c}</button>`).join('')}</div>`:'';
+  let body;
+  if(!st||st.state==='loading')body=`<div class="cir-replay-wait">Analyse du replay en cours… <span class="muted">(une seule fois, quelques secondes pour un fichier volumineux)</span></div>`;
+  else if(st.state==='error')body=`<div class="cir-replay-wait">Replay indisponible : ${esc(st.error)}</div>`;
+  else body=circuitReplayMapHtml(st.data);
+  const meta=st&&st.state==='ready'?`${st.data.cars.length} voiture${st.data.cars.length>1?'s':''} · ${fmtReplayDuration(st.data.durationMs)} · extrait du replay Assetto Corsa`:'';
+  return `<div class="cir-section-head"><div><div class="eyebrow">Replay de la course</div><h2>Revivre la course sur le tracé</h2></div><div class="cir-map-legend big">${esc(meta)}</div></div>${tabs}<div class="cir-replay" data-replay="${esc(name)}">${body}</div>`;
+}
+function circuitReplayDraw(){
+  const v=circuitReplayView;if(!v)return;
+  const t=Math.min(circuitReplayTimeMs,v.data.durationMs);
+  v.cars.forEach((el,i)=>{
+    const car=v.data.cars[i];if(!car)return;
+    const p=circuitReplaySampleAt(car,t,v.data.stepMs);
+    if(!p){el.setAttribute('visibility','hidden');return;}
+    el.setAttribute('visibility','visible');
+    const deg=circuitReplayHeadingAt(v.dirs[i],t,v.data.stepMs)*180/Math.PI;
+    el.setAttribute('transform',`translate(${v.proj.x(p.x).toFixed(1)} ${v.proj.y(p.z).toFixed(1)}) rotate(${deg.toFixed(1)})`);
+    el.classList.toggle('followed',circuitReplayFollow===String(i));
+    if(circuitReplayFollow===String(i)&&v.lap)v.lap.textContent=p.lap?`Tour ${p.lap}`:'';
+  });
+  if(v.svg)v.svg.classList.toggle('following',!!circuitReplayFollow);
+  if(v.time)v.time.textContent=`${fmtReplayClock(t)} / ${fmtReplayClock(v.data.durationMs)}`;
+  if(v.slider&&document.activeElement!==v.slider)v.slider.value=String(Math.round(t));
+}
+function circuitReplayUpdatePlayButton(){const b=document.getElementById('cir-replay-play');if(b)b.textContent=circuitReplayPlaying?'⏸ Pause':'▶ Lecture';}
+function circuitReplayTick(ts){
+  if(!circuitReplayPlaying){circuitReplayRaf=0;return;}
+  if(!circuitReplayLastTs)circuitReplayLastTs=ts;
+  const dt=Math.min(250,ts-circuitReplayLastTs);circuitReplayLastTs=ts;
+  const v=circuitReplayView;
+  if(v){
+    circuitReplayTimeMs+=dt*circuitReplayRate;
+    if(circuitReplayTimeMs>=v.data.durationMs){circuitReplayTimeMs=v.data.durationMs;circuitReplayPlaying=false;circuitReplayUpdatePlayButton();}
+    circuitReplayDraw();
+  }
+  circuitReplayRaf=circuitReplayPlaying&&typeof requestAnimationFrame==='function'?requestAnimationFrame(circuitReplayTick):0;
+}
+function circuitReplayTogglePlay(){
+  const v=circuitReplayView;if(!v)return;
+  if(!circuitReplayPlaying&&circuitReplayTimeMs>=v.data.durationMs)circuitReplayTimeMs=0;
+  circuitReplayPlaying=!circuitReplayPlaying;circuitReplayLastTs=0;circuitReplayUpdatePlayButton();
+  if(circuitReplayPlaying&&!circuitReplayRaf&&typeof requestAnimationFrame==='function')circuitReplayRaf=requestAnimationFrame(circuitReplayTick);
+}
+function circuitReplaySeek(ms){
+  const max=circuitReplayView?circuitReplayView.data.durationMs:ms;
+  circuitReplayTimeMs=Math.max(0,Math.min(ms,max));circuitReplayLastTs=0;circuitReplayDraw();
+}
+function circuitReplayToggleFollow(i){
+  circuitReplayFollow=circuitReplayFollow===String(i)?'':String(i);
+  document.querySelectorAll('.cir-replay-chip').forEach((c,k)=>c.classList.toggle('active',circuitReplayFollow===String(k)));
+  circuitReplayDraw();
+}
+function circuitReplayLeave(){
+  circuitReplayPlaying=false;circuitReplayView=null;
+  if(circuitReplayRaf&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(circuitReplayRaf);
+  circuitReplayRaf=0;
+}
+function circuitReplayMount(){
+  const svg=document.getElementById('cir-replay-svg');
+  if(!svg||typeof svg.closest!=='function'){circuitReplayLeave();return;}
+  const name=svg.closest('.cir-replay').dataset.replay,st=circuitReplayData.get(name);
+  if(!st||st.state!=='ready'){circuitReplayLeave();return;}
+  const data=st.data;
+  // Changement de replay (autre manche ou autre course) : on repart du début, sans suivi.
+  if(circuitReplayMounted!==name){circuitReplayMounted=name;circuitReplayTimeMs=0;circuitReplayPlaying=false;circuitReplayFollow='';}
+  if(circuitReplayTimeMs>data.durationMs)circuitReplayTimeMs=0;
+  circuitReplayView={data,proj:circuitReplayProjector(data),dirs:data.cars.map(circuitReplayHeadings),cars:[...svg.querySelectorAll('.cir-replay-car')],svg,time:document.getElementById('cir-replay-time'),lap:document.getElementById('cir-replay-lap'),slider:document.getElementById('cir-replay-slider')};
+  circuitReplayDraw();circuitReplayUpdatePlayButton();
+  if(circuitReplayPlaying&&!circuitReplayRaf&&typeof requestAnimationFrame==='function')circuitReplayRaf=requestAnimationFrame(circuitReplayTick);
+}
+
 function circuit(){
   if (backendMulti && !eventContext) return hub();
   if (!hasCircuitData()) return eventHome();
@@ -2998,6 +3184,7 @@ function circuit(){
     + `<div class="cir-section-head"><div><div class="eyebrow">Reconnaissance &amp; direction de course</div><h2>Carte télémétrique &amp; profil altimétrique</h2></div>`
       + `<div class="cir-map-legend big">${sectorCount ? `Chronométrie · ${sectorCount} secteurs (${round.estimatedSectors?'estimation':esc(round.overlaysFile || 'overlays.ini')})` : 'Pas de découpage officiel par secteur'}</div></div>`
     + `<div class="cir-map-grid">${mapBlock}${inspector}</div>`
+    + circuitReplayBlock(round)
     + `<div class="cir-cols">${briefing}${sectorsTable}</div>`
     + `<div class="cir-cols" style="grid-template-columns:1fr">${tech}</div>`
     + (metadataPanel?`<div class="cir-cols" style="grid-template-columns:1fr">${metadataPanel}</div>`:'');
@@ -8159,7 +8346,9 @@ function renderView(){
         return;
       }
     }
-    app.innerHTML=renderEventShell();updateTableScrollHints();return;
+    app.innerHTML=renderEventShell();updateTableScrollHints();
+    if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
+    return;
   }
   const renderers={accueil:home,global:globalRankingSync,admin};
   app.innerHTML=(renderers[page]||home)();

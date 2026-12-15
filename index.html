@@ -481,6 +481,30 @@ nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a
 .cir-map-legend .lg{display:inline-flex;align-items:center;gap:5px}
 .cir-map-legend .lg::before{content:'';width:10px;height:10px;display:inline-block}
 .cir-map-legend .lg-1::before{background:#9c3021}
+.cir-replay{margin-bottom:26px}
+.cir-replay-stage{position:relative;background:#f1e8d2;border:1px solid #dfd3bc;padding:6px}
+.cir-replay-stage svg{display:block;width:100%;height:auto}
+.cir-replay-track{fill:none;stroke:#102a32;stroke-width:16;stroke-linejoin:round;stroke-linecap:round;opacity:.9}
+.cir-replay-start{fill:#9c3021;stroke:#f8f2e4;stroke-width:2.5}
+.cir-replay-center{fill:none;stroke:#f1e8d2;stroke-width:2.2;stroke-dasharray:12 11}
+.cir-replay-car circle{opacity:.95}
+.cir-replay-car text{font:700 13px/1 'Arial Narrow',Arial,sans-serif;letter-spacing:.4px;fill:#102a32;paint-order:stroke;stroke:#f8f2e4;stroke-width:3px;stroke-linejoin:round}
+.cir-replay-car.followed circle{stroke:#d7a347;stroke-width:3.5}
+.cir-replay-stage.following .cir-replay-car:not(.followed){opacity:.3}
+.cir-replay-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.cir-replay-time{font-variant-numeric:tabular-nums;font-weight:700;font-size:13px}
+.cir-replay-lap{font-size:12px;color:#586260}
+.cir-replay-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cir-replay-chip{display:inline-flex;align-items:center;gap:6px;background:#f8f2e4;border:1px solid #c3b79f;color:var(--ink);font:inherit;font-size:12px;padding:3px 9px;cursor:pointer}
+.cir-replay-chip i{width:10px;height:10px;display:inline-block;background:var(--c)}
+.cir-replay-chip.active{border-color:#102a32;box-shadow:inset 0 0 0 1px #102a32}
+.cir-replay-courses{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.cir-replay-wait{padding:14px 6px;color:#586260;font-size:13px}
+.cir-replay-noline{position:absolute;top:8px;left:10px;font-size:11px;color:#9c3021}
+.cir-replay-controls input[type=range]{flex:1;min-width:140px;accent-color:#9c3021}
+.cir-replay-controls .btn.small{padding:5px 12px;font-size:12px}
+
+
 .cir-map-legend .lg-2::before{background:#d7a347}
 .cir-map-legend .lg-3::before{background:#3b6341}
 .cir-map-grid{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(0,1fr);gap:16px;margin-bottom:26px;align-items:start}
@@ -644,7 +668,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=183"></script>
+<script src="/site.js?v=184"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>
