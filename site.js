@@ -3055,6 +3055,18 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
       });
       const posByDriver=new Map(),gapByDriver=new Map();
       active.forEach(({d})=>{posByDriver.set(d.id,[]);gapByDriver.set(d.id,[]);});
+      // Abandons : décision de commission (DNF / DNS) ou moins de 75 % de la distance du leader.
+      // Après son dernier tour complété, l'abandonné descend en bas du classement (en pointillé) :
+      // les pilotes encore en piste le précèdent tous, et le premier abandonné est le dernier.
+      const classifiedRows=new Map((sortSession(session)||[]).map(x=>[x.id,x]));
+      const retireeInfo=new Map();
+      const leaderLaps=Math.max(...active.map(({d})=>Number(d.laps||0)));
+      active.forEach(({d})=>{
+        const laps=Number(d.laps||0),row=classifiedRows.get(d.id);
+        const forced=!!(row&&(row.comDNF||row.comDNS));
+        const short=laps<Math.ceil(leaderLaps*0.75);
+        if((forced||short)&&laps<leaderLaps)retireeInfo.set(d.id,{lastLap:laps-1});
+      });
       for(let lapIdx=0;lapIdx<maxLaps;lapIdx++){
         const atLap=active.filter(({d})=>cumByDriver.get(d.id).length>lapIdx).map(({d})=>({id:d.id,...cumByDriver.get(d.id)[lapIdx]}));
         atLap.sort((x,y)=>(x.cum-y.cum)||(x.ts-y.ts)||String(x.id).localeCompare(String(y.id)));
@@ -3063,6 +3075,13 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
           posByDriver.get(row.id)[lapIdx]=rank+1;
           gapByDriver.get(row.id)[lapIdx]=(row.cum-leaderCum)/1000;
         });
+        const gone=active.filter(({d})=>{const r=retireeInfo.get(d.id);return r&&r.lastLap<lapIdx;});
+        gone.sort((a,b)=>{
+          const ra=retireeInfo.get(a.d.id),rb=retireeInfo.get(b.d.id);
+          const ca=(cumByDriver.get(a.d.id)[ra.lastLap]||{}).cum||0,cb=(cumByDriver.get(b.d.id)[rb.lastLap]||{}).cum||0;
+          return rb.lastLap-ra.lastLap||cb-ca||String(a.d.id).localeCompare(String(b.d.id));
+        });
+        gone.forEach(({d},i)=>{posByDriver.get(d.id)[lapIdx]=atLap.length+i+1;});
       }
       const nDrivers=active.length;
       const W=880,H=Math.max(260,Math.min(480,70+nDrivers*18)),padL=46,padR=165,padT=24,padB=34;
@@ -3082,7 +3101,8 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
       if((maxLaps-1)%step!==0){
         grid+=`<text x="${xAt(maxLaps-1).toFixed(1)}" y="${H-10}" text-anchor="middle" font-size="11" fill="#5c6863">T${maxLaps}</text>`;
       }
-      let lines='',labels='';
+      let lines='';
+      const labelList=[];
       // Tracer le pilote sélectionné en dernier pour qu'il ressorte au premier plan.
       const orderedDrivers=[...active.filter(x=>x.d.id!==selected.id),...active.filter(x=>x.d.id===selected.id)];
       orderedDrivers.forEach(({d})=>{
@@ -3090,29 +3110,45 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
         const isSel=d.id===selected.id;
         const color=isSel?'#9c3021':RACE_CHART_PALETTE[(idx+1)%RACE_CHART_PALETTE.length];
         const positions=posByDriver.get(d.id)||[];
-        const pts=[];let lastX=padL,lastY=padT;
+        const retiree=retireeInfo.get(d.id);
+        const pts=[],dashPts=[];let lastX=padL,lastY=padT;
         positions.forEach((pos,lapIdx)=>{
           if(!pos)return;
           lastX=xAt(lapIdx);lastY=yAt(pos);
-          pts.push(`${lastX.toFixed(1)},${lastY.toFixed(1)}`);
+          (retiree&&lapIdx>retiree.lastLap?dashPts:pts).push(`${lastX.toFixed(1)},${lastY.toFixed(1)}`);
         });
         if(!pts.length)return;
         const opacity=isSel?'1':'0.42';
         const sw=isSel?'3.2':'1.7';
         lines+=`<polyline fill="none" stroke="${color}" stroke-width="${sw}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round" points="${pts.join(' ')}"/>`;
+        if(dashPts.length){
+          lines+=`<polyline fill="none" stroke="${color}" stroke-width="${sw}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 4" points="${pts[pts.length-1]} ${dashPts.join(' ')}"/>`;
+          const [rx,ry]=pts[pts.length-1].split(',').map(Number);
+          lines+=`<circle cx="${rx}" cy="${ry}" r="5" fill="#fffdf7" stroke="${color}" stroke-width="1.6"/><text x="${rx}" y="${(ry+3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${color}">✕</text>`;
+        }
         if(isSel){
           positions.forEach((pos,lapIdx)=>{
             if(!pos)return;
             lines+=`<circle cx="${xAt(lapIdx).toFixed(1)}" cy="${yAt(pos).toFixed(1)}" r="3.6" fill="${color}" stroke="#fffdf7" stroke-width="1.2"/>`;
           });
         }
-        const labelName=String(d.name||'Pilote').slice(0,20);
-        labels+=`<text x="${(W-padR+8).toFixed(1)}" y="${(lastY+4).toFixed(1)}" font-size="${isSel?'12':'10.5'}" font-weight="${isSel?'700':'400'}" fill="${isSel?'#9c3021':'#3d4a47'}">${esc(labelName)}</text>`;
+        labelList.push({y:lastY,name:String(d.name||'Pilote').slice(0,20),isSel});
       });
+      // Les libellés de droite ne se chevauchent jamais : espacement minimal de 13 px, dans les limites du tracé.
+      let labels='';
+      if(labelList.length){
+        labelList.sort((a,b)=>a.y-b.y);
+        for(let i=1;i<labelList.length;i++)if(labelList[i].y-labelList[i-1].y<13)labelList[i].y=labelList[i-1].y+13;
+        const overflow=labelList[labelList.length-1].y-(H-padB+4);
+        if(overflow>0)labelList.forEach(l=>{l.y-=overflow;});
+        labelList.forEach(l=>{
+          labels+=`<text x="${(W-padR+8).toFixed(1)}" y="${(l.y+4).toFixed(1)}" font-size="${l.isSel?'12':'10.5'}" font-weight="${l.isSel?'700':'400'}" fill="${l.isSel?'#9c3021':'#3d4a47'}">${esc(l.name)}</text>`;
+        });
+      }
       const selGaps=gapByDriver.get(selected.id)||[];
       const finalGap=selGaps.length?selGaps[selGaps.length-1]:null;
       const gapNote=finalGap!=null?`Écart cumulé au leader en fin de relais pour <b>${esc(selected.name||'Pilote')}</b> : <b>${finalGap===0?'Leader':'+'+finalGap.toFixed(3)+' s'}</b> (hors pénalités d’après-course).`:'';
-      posHtml=`<h3>Évolution des positions tour par tour</h3><p class="note">Positions en piste reconstituées à chaque passage sur la ligne (pilote sélectionné mis en évidence). ${gapNote}</p>`
+      posHtml=`<h3>Évolution des positions tour par tour</h3><p class="note">Positions en piste reconstituées à chaque passage sur la ligne (pilote sélectionné mis en évidence). Un pilote abandonné (marqué ✕) est replacé en fin de classement dès son abandon, le premier abandonné en dernière position (trajet en pointillé). ${gapNote}</p>`
         +`<div style="overflow-x:auto;background:#fbf7ec;border:1px solid var(--line);padding:10px;margin-bottom:14px"><svg role="img" aria-label="Graphique d’évolution des positions tour par tour" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:560px;height:auto;display:block">${grid}${lines}${labels}</svg></div>`;
     }
   }
