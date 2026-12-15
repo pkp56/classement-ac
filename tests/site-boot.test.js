@@ -1694,7 +1694,7 @@ test('Circuit : la manche planifiée sans fiche locale conserve sa variante et l
   assert.ok(circuitRounds.every(round=>round.layoutId==='gp'&&round.technicalUnavailable));
 });
 
-test('Circuit local partiel : affiche les métadonnées et les avertissements sans carte vide ni HTML',async()=>{
+test('Circuit local partiel : affiche les métadonnées et la fiche technique partielle, sans carte vide ni bandeau de sources',async()=>{
   const {sandbox,getElementById}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));
   vm.runInContext(`eventContext={slug:'local-track-open',name:'Open circuit local',kind:'open',pointsConfig:{},data:{}};currentSlug='local-track-open';page='circuit';circuitsCache={totalCount:1,completedCount:0,seasonBest:null,rounds:[{
@@ -1707,8 +1707,10 @@ test('Circuit local partiel : affiche les métadonnées et les avertissements sa
   assert.match(html,/Description &lt;img/);
   assert.doesNotMatch(html,/<img src=x/);
   assert.match(html,/href="https:\/\/example\.com\/track"/);
-  assert.match(html,/fast_lane\.ai absent/);
-  assert.match(html,/ui\/gp\/ui_track\.json/);
+  // Le bandeau « Sources de la fiche » (fichiers importés, avertissements) n'est plus affiché dans l'onglet public.
+  assert.doesNotMatch(html,/Sources de la fiche/);
+  assert.doesNotMatch(html,/ui\/gp\/ui_track\.json/);
+  assert.match(html,/fast_lane\.ai/);
   assert.match(html,/Asphalte/);
   assert.match(html,/4\.260 km/);
   vm.runInContext("setCircMode('sectors')",sandbox);
@@ -1743,6 +1745,10 @@ test('Circuit : résultats QUALIFY/RACE importés font passer la manche à Dispu
   const html=vm.runInContext('circuit()',sandbox);
   assert.match(html,/Disputée/);
   assert.match(html,/Résultats disponibles/);
+  // Onglet Circuit : ni bandeau « Sources de la fiche » au-dessus des pastilles, ni bandeau « MANCHE » en dessous.
+  assert.doesNotMatch(html,/Sources de la fiche/);
+  assert.doesNotMatch(html,/cir-select/);
+  assert.match(html,/<div class="cir-roundbar">/);
   assert.match(html,/disponibles dans l’onglet Résultats/);
   assert.doesNotMatch(html,/Manche<\/small>à venir/i);
   assert.doesNotMatch(html,/n'a pas encore été disputée/);
@@ -3647,7 +3653,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=182/);
+  assert.match(indexSource, /site\.js\?v=183/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3690,7 +3696,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=182/);
+  assert.match(indexSource, /site\.js\?v=183/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
