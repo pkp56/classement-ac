@@ -3653,7 +3653,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=184/);
+  assert.match(indexSource, /site\.js\?v=185/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3696,7 +3696,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=184/);
+  assert.match(indexSource, /site\.js\?v=185/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3777,10 +3777,16 @@ test('Onglet Circuit : replay de la course sur la carte (positions, lecture, sui
   assert.match(html,/cir-replay-chip/);
   assert.doesNotMatch(html,/Analyse du replay en cours/);
 
-  // Projection : mêmes bornes que la fiche circuit (marge 34 dans un viewBox 1000×560).
-  const proj=JSON.parse(vm.runInContext('JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('+JSON.stringify(replayName)+').data);return {a:[p.x(0),p.y(0)],b:[p.x(100),p.y(50)]};})())',sandbox));
-  assert.ok(proj.a[0]>34&&proj.a[0]<400,'la ligne doit rester dans la marge');
-  assert.ok(proj.b[0]>proj.a[0]&&proj.b[1]>proj.a[1],'x → droite, z → bas');
+  // La carte épouse le tracé : repère monde (x → droite, z → bas) et viewBox ajusté aux bornes
+  // du circuit avec une marge de 8 %, quelle que soit la forme du circuit.
+  const proj=JSON.parse(vm.runInContext('JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('+JSON.stringify(replayName)+').data);return {a:[p.x(0),p.y(0)],b:[p.x(100),p.y(50)],viewBox:p.viewBox,road:p.road,maxDim:p.maxDim};})())',sandbox));
+  assert.deepEqual(proj.a,[0,0]);
+  assert.deepEqual(proj.b,[100,50],'x → droite, z → bas, sans changement d\'échelle');
+  const vb=proj.viewBox.split(' ').map(Number);
+  assert.ok(vb[0]<-5&&vb[1]<-5,'la marge dépasse les bornes du circuit');
+  assert.ok(vb[2]>110&&vb[3]>60,'le viewBox couvre le circuit et sa marge');
+  assert.ok(proj.road>=proj.maxDim*0.025,'tracé large, proportionnel au circuit');
+  assert.match(html,new RegExp('cir-replay-track" d="[^"]*" stroke-width="'+proj.road.toFixed(1)+'"'),'la largeur du tracé est appliquée');
 
   // Interpolation entre deux échantillons (pas de saut à 2 Hz) et masquage hors piste.
   const mid=JSON.parse(vm.runInContext('JSON.stringify(circuitReplaySampleAt(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[0],250,495))',sandbox));
@@ -3798,13 +3804,15 @@ test('Onglet Circuit : replay de la course sur la carte (positions, lecture, sui
 
   // Montage du lecteur : les voitures sont placées, celle suivie est marquée.
   const fakeCars=[0,1].map(()=>({attrs:{},cls:new Set(),setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(k,on){if(on)fakeCars[0].cls.add(k);}}}));
-  const svg={closest:()=>({dataset:{replay:replayName}}),querySelectorAll:()=>fakeCars,cls:new Set(),classList:{toggle(k,on){if(on)svg.cls.add(k);else svg.cls.delete(k);}}};
+  const fakeBodies=[0,1].map(()=>({attrs:{},setAttribute(k,v){this.attrs[k]=v;}}));
+  const svg={closest:()=>({dataset:{replay:replayName}}),querySelectorAll:sel=>sel==='.cir-replay-body'?fakeBodies:fakeCars,cls:new Set(),classList:{toggle(k,on){if(on)svg.cls.add(k);else svg.cls.delete(k);}}};
   const original=sandbox.document.getElementById;
   sandbox.document.getElementById=id=>id==='cir-replay-svg'?svg:original(id);
   vm.runInContext('circuitReplayMount();circuitReplaySeek(990);circuitReplayToggleFollow(0)',sandbox);
   assert.equal(vm.runInContext('circuitReplayFollow',sandbox),'0');
   assert.equal(vm.runInContext('circuitReplayTimeMs',sandbox),990);
-  assert.match(fakeCars[0].attrs.transform,/^translate\(/);
+  assert.match(fakeCars[0].attrs.transform,/^translate\(-?\d/,'la miniature est posée à la position de la voiture');
+  assert.match(fakeBodies[0].attrs.transform,/^rotate\([\d.-]+\) scale\(/,'la miniature tourne dans le sens du déplacement');
   assert.equal(fakeCars[0].attrs.visibility,'visible');
   assert.equal(fakeCars[1].attrs.visibility,'visible','Bob est revenu en piste à la fin');
   // Au milieu (t = 495 ms), Bob est hors piste : sa voiture est masquée.

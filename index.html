@@ -482,15 +482,19 @@ nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a
 .cir-map-legend .lg::before{content:'';width:10px;height:10px;display:inline-block}
 .cir-map-legend .lg-1::before{background:#9c3021}
 .cir-replay{margin-bottom:26px}
-.cir-replay-stage{position:relative;background:#f1e8d2;border:1px solid #dfd3bc;padding:6px}
-.cir-replay-stage svg{display:block;width:100%;height:auto}
-.cir-replay-track{fill:none;stroke:#102a32;stroke-width:16;stroke-linejoin:round;stroke-linecap:round;opacity:.9}
-.cir-replay-start{fill:#9c3021;stroke:#f8f2e4;stroke-width:2.5}
-.cir-replay-center{fill:none;stroke:#f1e8d2;stroke-width:2.2;stroke-dasharray:12 11}
-.cir-replay-car circle{opacity:.95}
-.cir-replay-car text{font:700 13px/1 'Arial Narrow',Arial,sans-serif;letter-spacing:.4px;fill:#102a32;paint-order:stroke;stroke:#f8f2e4;stroke-width:3px;stroke-linejoin:round}
-.cir-replay-car.followed circle{stroke:#d7a347;stroke-width:3.5}
-.cir-replay-stage.following .cir-replay-car:not(.followed){opacity:.3}
+.cir-replay-stage{position:relative;background:#f1e8d2;border:1px solid #dfd3bc;padding:6px;height:clamp(320px,56vh,660px)}
+.cir-replay-stage svg{display:block;width:100%;height:100%}
+.cir-replay-glow{fill:none;stroke:#d7a347;stroke-linejoin:round;stroke-linecap:round;opacity:.10}
+.cir-replay-track{fill:none;stroke:#102a32;stroke-linejoin:round;stroke-linecap:round;opacity:.92}
+.cir-replay-center{fill:none;stroke:#f1e8d2;stroke-linecap:round;opacity:.85}
+.cir-replay-start line{stroke:#9c3021;stroke-linecap:round}
+.cir-replay-wheel{fill:#102a32;opacity:.85}
+.cir-replay-shell{stroke:#f8f2e4;stroke-width:.07;stroke-linejoin:round}
+.cir-replay-cockpit{fill:#102a32;opacity:.5}
+.cir-replay-label{font-family:'Arial Narrow',Arial,sans-serif;font-weight:700;letter-spacing:.02em;fill:#102a32;paint-order:stroke;stroke:#f8f2e4;stroke-width:.18;stroke-linejoin:round;opacity:0;transition:opacity .12s}
+.cir-replay-car:hover .cir-replay-label,.cir-replay-car.followed .cir-replay-label{opacity:1}
+.cir-replay-car.followed .cir-replay-shell{stroke:#d7a347;stroke-width:.13}
+.cir-replay-stage svg.following .cir-replay-car:not(.followed){opacity:.28}
 .cir-replay-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .cir-replay-time{font-variant-numeric:tabular-nums;font-weight:700;font-size:13px}
 .cir-replay-lap{font-size:12px;color:#586260}
@@ -668,7 +672,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=184"></script>
+<script src="/site.js?v=185"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>
