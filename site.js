@@ -2112,7 +2112,7 @@ function carSheet(){
     return `<section class="car-sheet-card"><div class="cir-hero car-sheet-hero"><div class="cir-hero-txt"><div><div class="cir-kicker"><span class="cir-flag">${cars.length>1?'Voiture '+(index+1):'Plateau engagé'}</span>${logoBadge}<span class="cir-status">${esc(car.brand||'Mod Assetto Corsa')}</span></div><h2>${esc(car.name)}</h2><div class="cir-hero-sub">${esc([car.brand,car.category,car.year].filter(Boolean).join(' · ')||'Fiche du véhicule engagé')}</div><dl class="cir-hero-meta">${heroMeta.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></div><div class="cir-hero-actions"><span class="cir-date-chip"><i>MOD</i> Assetto Corsa local</span><span class="cir-winner"><small>Modèle</small>${esc(car.id||car.name)}</span></div></div>${car.liveries?.length?liveryGallery(car):`<div class="car-sheet-mark">${car.logo?`<img class="car-sheet-logo-lg" src="${esc(localMediaSrc(car.logo))}" alt="Logo ${esc(car.brand||car.name)}">`:`<b>${esc(initials)}</b>`}<span>FICHE VOITURE</span></div>`}</div>`
       +`<div class="cir-kpis">${specKpi('Constructeur',car.brand||car.name)}${specKpi('Puissance',car.specs?.bhp,'gold')}${specKpi('Poids',car.specs?.weight,'green')}${specKpi('Catégorie',car.category,'red')}</div>`
       +`${metadataNotice}${tags}${description}${curveBlock}`
-      +`<div class="cir-cols"><div class="cir-panel"><div class="eyebrow">Fiche technique</div><h3>Caractéristiques du mod</h3>${specs.length?`<div class="table-wrap"><table class="cir-surfaces"><tbody>${specs.map(([key,value])=>`<tr><td class="muted"><b>${esc(labels[key])}</b></td><td>${esc(value)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="cir-empty">Aucune caractéristique technique n’est renseignée dans le mod.</div>`}</div><div class="cir-panel"><div class="eyebrow">Événement</div><h3>Voiture engagée</h3><div class="cir-optimal"><span>Événement</span><b>${esc(ev.name||'GDSP')}</b></div><p class="cir-src">L’identifiant affiché est le nom du dossier du mod, pas son chemin sur le PC serveur.</p>${modLink}</div></div></section>`;
+      +`<div class="cir-cols"><div class="cir-panel"><div class="eyebrow">Fiche technique</div><h3>Caractéristiques du mod</h3>${specs.length?`<div class="table-wrap"><table class="cir-surfaces"><tbody>${specs.map(([key,value])=>`<tr><td class="muted"><b>${esc(labels[key])}</b></td><td>${esc(value)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="cir-empty">Aucune caractéristique technique n’est renseignée dans le mod.</div>`}</div><div class="cir-panel"><div class="eyebrow">Événement</div><h3>Voiture engagée</h3><div class="cir-optimal"><span>Événement</span><b>${esc(ev.name||'GDSP')}</b></div>${modLink}</div></div></section>`;
   }).join('')}</div>`;
 }
 
@@ -2954,6 +2954,10 @@ function circuit(){
     : round;
   const mode = circMode();
   const isDone = round.status === 'done';
+  // Meilleur tour de cette manche, donc de ce circuit : le meilleur tour de l'événement
+  // peut venir d'un autre tracé et n'a rien à faire sur la fiche du circuit.
+  const timing=circuitRoundTiming(round,rounds);
+  const roundBest=timing&&timing.rows.length?timing.rows.reduce((best,row)=>row.ms<best.ms?row:best):null;
   const technicalNotice=round.technicalUnavailable
     ?`<div class="cir-empty" style="margin-bottom:14px"><b>Fiche technique partielle.</b> Les métadonnées disponibles sont conservées. Sans <code>fast_lane.ai</code>, le tracé et le profil altimétrique ne peuvent pas être dessinés. ${adminAuth?`<button type="button" class="btn secondary small" style="margin-left:8px" onclick="adminTab='circuits';go('admin')">Compléter avec le secours Drive →</button>`:''}</div>`
     :'';
@@ -3000,16 +3004,13 @@ function circuit(){
       : `<span class="cir-winner"><small>Manche</small>${round.status === 'unconfirmed'?'à vérifier':'à venir'}</span>`;
 
   // --- KPI ---
-  const seasonBest = data.seasonBest;
   const capacity = round.pitboxes ? `${round.pitboxes} stands` : '—';
   const elev = activeProfile.elevation;
   const kpis = `<div class="cir-kpis">`
     + `<div class="cir-kpi"><span>Longueur du tracé</span><strong>${esc(activeProfile.lengthStr || round.lengthStr)}</strong><small>${esc(round.layout)} · ${esc(round.width || '')}</small></div>`
     + `<div class="cir-kpi gold"><span>Dénivelé sur un tour</span><strong>${elev ? frNum(elev.delta, 1) + ' m' : '—'}</strong><small>Alt. ${elev ? frNum(elev.min, 1) + ' m → ' + frNum(elev.max, 1) + ' m' : '—'}</small></div>`
     + `<div class="cir-kpi green"><span>Capacité des stands</span><strong>${esc(capacity)}</strong><small>${isLolaEvent() ? 'Grille Lola T290 du championnat' : 'Places en grille'}</small></div>`
-    // Sur une manche à venir, le meilleur tour de l'événement (souvent réalisé ailleurs)
-    // ferait croire que cette manche a déjà été courue : on ne l'affiche qu'une fois disputée.
-    + `<div class="cir-kpi red"><span>${isLolaEvent() ? 'Meilleur tour de la saison' : 'Meilleur tour'}</span><strong>${isDone && seasonBest ? esc(seasonBest.time) : '—'}</strong><small>${isDone && seasonBest ? `${esc(seasonBest.driver)} · ${esc(seasonBest.track)}` : (isDone ? 'Aucun tour enregistré' : 'À venir')}</small></div>`
+    + `<div class="cir-kpi red"><span>Meilleur tour</span><strong>${isDone && roundBest ? fmt(roundBest.ms) : '—'}</strong><small>${isDone && roundBest ? esc(roundBest.driver) : (isDone ? 'Aucun tour enregistré' : 'À venir')}</small></div>`
     + `</div>`;
 
   // --- Inspecteur (3 modes) ---
@@ -3141,7 +3142,6 @@ function circuit(){
     + `</div>`;
 
   // --- Chronométrie / meilleurs temps de la manche ---
-  const timing=circuitRoundTiming(round,rounds);
   const lapRows = (() => {
     if(timing&&(timing.rows.length||timing.sectors.length)){
       const sessionRows=timing.rows.map(r=>`<tr><td><b>${esc(r.label)}</b></td><td><span class="cir-partial">${fmt(r.ms)}</span></td><td>${esc(r.driver||'—')}</td></tr>`).join('');
@@ -3160,7 +3160,7 @@ function circuit(){
     // Le meilleur tour n'a de sens que pour une manche disputée : sur une manche à venir,
     // le « tour le plus rapide » de l'événement (souvent réalisé sur un autre circuit)
     // donnerait l'impression que la manche a déjà été courue.
-    + (isDone ? `<div class="cir-optimal"><span>${isLolaEvent() ? 'Tour le plus rapide de la saison' : 'Tour le plus rapide'}</span><b>${seasonBest ? esc(seasonBest.time) : '—'}</b></div>` : '')
+    + (isDone && roundBest ? `<div class="cir-optimal"><span>Tour le plus rapide · ${esc(roundBest.driver)}</span><b>${fmt(roundBest.ms)}</b></div>` : '')
     + (round.status==='unconfirmed' ? '' : `<div class="cir-link"><button type="button" class="btn secondary small" onclick="openCircuitRoundResult(${idx})">Voir les résultats →</button></div>`) + `</div>`;
 
   // --- Détail technique de la manche ---
@@ -3224,7 +3224,17 @@ function circuit(){
 // secteurs de la manche, qualification et courses confondues, avec le pilote qui les a
 // réalisés. Lecture seule : aucune session n'est modifiée.
 function circuitRoundTiming(round, circuitList){
-  const group=circuitRoundResultsGroup(round, circuitList||[round]);
+  let group=circuitRoundResultsGroup(round, circuitList||[round]);
+  // Un export peut porter une configuration (TrackConfig) inconnue de la fiche : la manche
+  // n'est alors pas rattachée à la fiche, mais ses temps restent ceux de ce tracé, ce jour-là.
+  // On les reprend pour la chronométrie, sans toucher au rattachement de la manche.
+  if(!group){
+    const day=String(round&&round.date||'').slice(0,10);
+    const aliases=circuitTrackAliases(round);
+    const sessions=(rounds()||[]).filter(g=>!day||String(g.date||'').slice(0,10)===day)
+      .reduce((list,g)=>list.concat((g.sessions||[]).filter(session=>aliases.includes(normalizeCircuitTrackName(session.track)))),[]);
+    if(sessions.length)group={sessions};
+  }
   if(!group)return null;
   const cleanLap=l=>l&&!(Number(l.cuts)>0)&&Number(l.time)>0&&Number(l.time)<99999999;
   const rows=[];
