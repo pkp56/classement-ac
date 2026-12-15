@@ -196,6 +196,23 @@ function pageKey(){
 }
 function labels(){return backendMulti?labelsHub:labelsLegacy}
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// --- Icônes SVG inline --------------------------------------------------------------
+// Dessinées au trait, à la couleur du texte : elles remplacent les emoji des liens et des
+// libellés, pour un rendu net à toutes les tailles et cohérent avec la charte GDSP.
+const GDSP_ICONS={
+  book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5V21"/><path d="M8.5 7.5h7M8.5 11h5"/>',
+  download:'<path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 19.5h16"/>',
+  chat:'<path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-2.5 2.5v-10A7.5 7.5 0 0 1 11 4h2a7.5 7.5 0 0 1 7.5 7.5z"/><path d="M8.5 10.5h7M8.5 13.5h4"/>',
+  scale:'<path d="M12 3.5v17"/><path d="M6 6.5h12"/><path d="m6 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="m18 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="M8.5 20.5h7"/>',
+  calendar:'<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/>',
+  trophy:'<path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.5 3"/><path d="M16 6.5h2.5a2.5 2.5 0 0 1-2.5 3"/><path d="M12 13v3.5"/><path d="M9 20h6"/><path d="M10 16.5h4"/>',
+  play:'<path d="M8.5 5.5v13l10-6.5z"/>'
+};
+function gdspIcon(name,cls=''){
+  const body=GDSP_ICONS[name]||'';
+  return `<svg class="gdsp-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+}
 const date=x=>new Date(x).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
 function signed(x){return x===null||x===undefined||!isFinite(x)?'—':`${x>0?'+':''}${Number(x).toFixed(1)}`}
 function track(x){return ({'mt-tremblant_69':'Mont-Tremblant','riverside':'Riverside','sebring_90s':'Sebring','mid_ohio':'Mid-Ohio'})[x]||x}
@@ -1894,19 +1911,19 @@ function eventHome(){
     +`</div>`;
 
   const linksArr=[];
-  if(infoObj.rulesUrl)linksArr.push({icon:'📘',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl,ext:true});
-  if(infoObj.skinsUrl)linksArr.push({icon:'🎨',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
-  if(infoObj.discordUrl)linksArr.push({icon:'💬',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl,ext:true});
+  if(infoObj.rulesUrl)linksArr.push({icon:'book',tint:'',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl,ext:true});
+  if(infoObj.skinsUrl)linksArr.push({icon:'download',tint:'gold',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
+  if(infoObj.discordUrl)linksArr.push({icon:'chat',tint:'',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl,ext:true});
   if(eventCommissionMode(ev)==='active'){
-    linksArr.push({icon:'⚖️',label:'Commission de course',hint:'Suivi & réclamations',url:'/commission?event='+encodeURIComponent(ev.slug||currentSlug||''),ext:false});
+    linksArr.push({icon:'scale',tint:'red',label:'Commission de course',hint:'Suivi & réclamations',url:'/commission?event='+encodeURIComponent(ev.slug||currentSlug||''),ext:false});
   }
 
   const sportingRows=eventSportingRules(ev,infoObj,cfg);
   const infoGridHtml=`<div class="ev-two-col">`
     +`<div class="panel"><div class="eyebrow">Présentation de l'événement</div><h2 style="margin-top:4px">Briefing &amp; Infos pratiques</h2>`
     +`<p class="note" style="font-size:14px;color:#3d4745">${renderEventRichText(infoObj.briefing)}</p>`
-    +`<p class="note" style="margin-top:10px"><b>📅 Rendez-vous :</b> ${renderEventRichText(infoObj.schedule)}</p>`
-    +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span>${l.icon} &nbsp; ${esc(l.label)}</span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div>`:'')
+    +`<p class="note" style="margin-top:10px"><b>${gdspIcon('calendar')} Rendez-vous :</b> ${renderEventRichText(infoObj.schedule)}</p>`
+    +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span class="ev-link-main"><i class="ev-link-ico ${l.tint||''}">${gdspIcon(l.icon)}</i><span>${esc(l.label)}</span></span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div>`:'')
     +`</div>`
     +`<div class="panel"><div class="eyebrow">Règlement sportif</div><h2 style="margin-top:4px">Format &amp; Barème</h2>`
     +`<p class="note">${renderEventRichText(infoObj.formatText)}</p>`
@@ -1929,7 +1946,7 @@ function eventHome(){
     if(races[0]){
       const sorted=sortSession(races[0]);
       const win=sorted.find(x=>!x._dq&&!x.comDNF&&!x.comDNS);
-      if(win&&win.name)winTxt=`🏆 ${win.name}`;
+      if(win&&win.name)winTxt=`${gdspIcon('trophy')} ${esc(win.name)}`;
     }
     const replayLinks=races.map((_,raceIdx)=>{
       const replayName=`${ev.slug||currentSlug}-m${r.number}-course-${raceIdx+1}.acreplay`;
@@ -2135,7 +2152,7 @@ function eventVideos(){
 }
 function eventVideoFor(round,course){return eventVideos().find(v=>v&&Number(v.round)===Number(round)&&Number(v.course)===Number(course))||null}
 function eventVideoCount(){return eventVideos().length}
-function eventReplayBadge(){const n=eventVideoCount();return n?`${n} 🎬`:'🎬'}
+function eventReplayBadge(){const n=eventVideoCount();return n?`${gdspIcon('play')} ${n}`:gdspIcon('play')}
 async function loadEventVideos(){
   const slug=eventVideoSlug();
   if(!slug||typeof fetch!=='function')return;
@@ -2172,7 +2189,7 @@ function eventReplayTab(){
       return `<div class="ev-replay-card"><div class="ev-replay-head"><b>Course ${i+1}</b>${video?`<span class="muted">${formatVideoBytes(video.size)}</span>`:'<span class="muted">—</span>'}</div>`
         +(video
           ?`<video controls preload="metadata" playsinline src="${esc(video.url)}" title="${esc((ev.name||slug)+` · Manche ${r.number} · Course ${i+1}`)}"></video>`
-          :`<div class="ev-replay-empty"><span>🎬</span>Vidéo à venir</div>`)
+          :`<div class="ev-replay-empty"><span>${gdspIcon('play')}</span>Vidéo à venir</div>`)
         +`<div class="ev-replay-actions">${video?`<a class="btn secondary small" href="${esc(video.url)}" download="${esc(video.name)}">Télécharger la vidéo ↓</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger le replay Assetto Corsa de la course ${i+1}">Replay .acreplay ↓</a></div></div>`;
     }).join('');
     return `<section class="ev-replay-round"><div class="ev-replay-round-head"><span class="ev-cal-num">M${r.number}</span><div><b>${esc(r.track)}</b> <span class="muted">· ${date(r.date)} · ${races.length} course${races.length>1?'s':''}</span></div></div><div class="ev-replay-grid">${cards}</div></section>`;
@@ -2195,9 +2212,9 @@ function renderEventShell(){
   let commTabHtml='';
   if(commMode==='archive'){
     const decCount=countEventDecisions(penMap);
-    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}&amp;view=decisions">⚖️ Commission <span class="ev-subtab-badge">${decCount?`${decCount} décision${decCount>1?'s':''}`:'Décisions'}</span></a>`;
+    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}&amp;view=decisions">${gdspIcon('scale')} Commission <span class="ev-subtab-badge">${decCount?`${decCount} décision${decCount>1?'s':''}`:'Décisions'}</span></a>`;
   }else if(commMode==='active'){
-    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}">⚖️ Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`;
+    commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}">${gdspIcon('scale')} Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`;
   }
 
   const activeSub=page==='classement'?'classement':page==='manches'?'manches':page==='pilotes'?'pilotes':page==='circuit'?'circuit':page==='voiture'?'voiture':page==='replay'?'replay':'event';

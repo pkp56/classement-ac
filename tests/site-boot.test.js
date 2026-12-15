@@ -840,6 +840,10 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.match(updatedEvHome, /Mercredi 21h15/);
   assert.match(updatedEvHome, /Règlement de l&#39;événement/);
   assert.match(updatedEvHome, /Pack Skins \/ Téléchargement/);
+  // Les liens de l'accueil utilisent des icônes SVG dessinées au trait, plus d'emoji.
+  assert.match(updatedEvHome, /<i class="ev-link-ico "><svg class="gdsp-icon /);
+  assert.match(updatedEvHome, /<i class="ev-link-ico gold"><svg class="gdsp-icon /);
+  assert.doesNotMatch(updatedEvHome, /📘|🎨|💬|⚖️/);
   assert.match(updatedEvHome, /Galerie de l'événement/);
   assert.match(updatedEvHome, /Départ à Riverside/);
   assert.match(updatedEvHome, /road_atlanta/);
@@ -3582,7 +3586,8 @@ test('Onglet Replay des événements : une vidéo MP4 par course, lecture intég
   // Sous-onglet Replay avec le nombre de vidéos, et lien direct /evenements/<slug>/replay
   const shell=vm.runInContext("renderEventShell()",sandbox);
   assert.match(shell,/setEventSubTab\('replay'\)/);
-  assert.match(shell,/Replay <span class="ev-subtab-badge">2 🎬<\/span>/);
+  assert.match(shell,/Replay <span class="ev-subtab-badge"><svg class="gdsp-icon /);
+  assert.match(shell,/<\/svg> 2<\/span>/);
   assert.equal(vm.runInContext("eventSubTabUrl('replay')",sandbox),'/evenements/champ-1/replay');
   assert.equal(vm.runInContext("isEventPage('replay')",sandbox),true);
 
@@ -3662,7 +3667,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=191/);
+  assert.match(indexSource, /site\.js\?v=192/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3705,7 +3710,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=191/);
+  assert.match(indexSource, /site\.js\?v=192/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
