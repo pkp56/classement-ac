@@ -8058,8 +8058,8 @@ function renderView(){
   // Détection du live timing avant le premier rendu : sinon l'onglet LIVE
   // n'apparaît qu'après une navigation (l'utilisateur croit qu'il manque).
   await detectLiveTiming().catch(()=>{});
-  // État courant du live timing (démo / direct / hors ligne) pour le bandeau
-  // d'accueil. Jamais bloquant : si l'appel échoue, le bandeau reste générique.
+  // État courant du live timing (démo / direct / hors ligne), utilisé par la page
+  // LIVE. Jamais bloquant : si l'appel échoue, le bouton LIVE de l'en-tête suffit.
   authFetch('/api/live/status',{cache:'no-store'}).then(r=>r.ok?r.json():null)
     .then(j=>{if(j&&j.status){window.__gdspLive=j;if(page==='hub'||page==='accueil')render()}})
     .catch(()=>{});
