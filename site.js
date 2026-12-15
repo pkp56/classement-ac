@@ -2737,12 +2737,6 @@ function circuit(){
   const technicalNotice=round.technicalUnavailable
     ?`<div class="cir-empty" style="margin-bottom:14px"><b>Fiche technique partielle.</b> Les métadonnées disponibles sont conservées. Sans <code>fast_lane.ai</code>, le tracé et le profil altimétrique ne peuvent pas être dessinés. ${adminAuth?`<button type="button" class="btn secondary small" style="margin-left:8px" onclick="adminTab='circuits';go('admin')">Compléter avec le secours Drive →</button>`:''}</div>`
     :'';
-  const importWarnings=Array.isArray(round.importWarnings)?round.importWarnings.slice(0,20):[];
-  const importedFiles=Array.isArray(round.importedFiles)?round.importedFiles.filter(Boolean):[];
-  const importDetails=(importWarnings.length||importedFiles.length)
-    ?`<details class="cir-panel" style="margin-bottom:14px"><summary>Sources de la fiche · ${importedFiles.length} fichier(s), ${importWarnings.length} avertissement(s)</summary>${importedFiles.length?`<ul class="cir-src">${importedFiles.map(file=>`<li><code>${esc(file)}</code></li>`).join('')}</ul>`:''}${importWarnings.length?`<ul class="cir-src">${importWarnings.map(warning=>`<li>${esc(warning)}</li>`).join('')}</ul>`:''}</details>`
-    :'';
-
   // --- Bandeau des manches : une pastille cliquable par circuit (plusieurs possibles par manche) ---
   const calendar = rounds.map((r, i) => {
     const cls = ['cir-round-pill',
@@ -2985,8 +2979,8 @@ function circuit(){
     ?`<div class="cir-panel"><div class="eyebrow">Métadonnées du mod</div><h3>À propos du circuit</h3>${circuitText?`<p class="cir-src">${renderEventRichText(circuitText)}</p>`:''}${trackTags.length?`<div class="car-sheet-tags">${trackTags.map(tag=>`<span class="tag">${esc(tag)}</span>`).join('')}</div>`:''}${trackUrl?`<a class="btn secondary small" href="${esc(trackUrl)}" target="_blank" rel="noopener noreferrer">Page du mod ↗</a>`:''}</div>`
     :'';
 
-  return technicalNotice+importDetails+`<div class="cir-roundbar">${calendar}</div>`
-    + `<div class="cir-toolbar"><div class="cir-select"><span>Manche</span><b>${esc(round.label)} · ${esc(round.name)} (${esc(round.country)})</b></div>${variantButtons}</div>`
+  return technicalNotice+`<div class="cir-roundbar">${calendar}</div>`
+    + (variantButtons?`<div class="cir-toolbar">${variantButtons}</div>`:'')
     + `<div class="cir-hero cir-hero-photo" style="${heroStyle}">`
       + `<div class="cir-hero-txt"><div>`
         + `<div class="cir-kicker"><span class="cir-flag">${esc(round.label)}</span>${statusChip}<span class="cir-eyebrow">${esc(round.city || round.country || '')} · ${esc(round.country || '')}${round.year ? ' · ' + esc(round.year) : ''}</span></div>`
