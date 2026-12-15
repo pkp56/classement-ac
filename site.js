@@ -3006,7 +3006,9 @@ function circuit(){
     + `<div class="cir-kpi"><span>Longueur du tracé</span><strong>${esc(activeProfile.lengthStr || round.lengthStr)}</strong><small>${esc(round.layout)} · ${esc(round.width || '')}</small></div>`
     + `<div class="cir-kpi gold"><span>Dénivelé sur un tour</span><strong>${elev ? frNum(elev.delta, 1) + ' m' : '—'}</strong><small>Alt. ${elev ? frNum(elev.min, 1) + ' m → ' + frNum(elev.max, 1) + ' m' : '—'}</small></div>`
     + `<div class="cir-kpi green"><span>Capacité des stands</span><strong>${esc(capacity)}</strong><small>${isLolaEvent() ? 'Grille Lola T290 du championnat' : 'Places en grille'}</small></div>`
-    + `<div class="cir-kpi red"><span>${isLolaEvent() ? 'Meilleur tour de la saison' : 'Meilleur tour'}</span><strong>${seasonBest ? esc(seasonBest.time) : '—'}</strong><small>${seasonBest ? `${esc(seasonBest.driver)} · ${esc(seasonBest.track)}` : 'Aucun tour enregistré'}</small></div>`
+    // Sur une manche à venir, le meilleur tour de l'événement (souvent réalisé ailleurs)
+    // ferait croire que cette manche a déjà été courue : on ne l'affiche qu'une fois disputée.
+    + `<div class="cir-kpi red"><span>${isLolaEvent() ? 'Meilleur tour de la saison' : 'Meilleur tour'}</span><strong>${isDone && seasonBest ? esc(seasonBest.time) : '—'}</strong><small>${isDone && seasonBest ? `${esc(seasonBest.driver)} · ${esc(seasonBest.track)}` : (isDone ? 'Aucun tour enregistré' : 'À venir')}</small></div>`
     + `</div>`;
 
   // --- Inspecteur (3 modes) ---
@@ -3154,7 +3156,10 @@ function circuit(){
 
   const sectorsTable = `<div class="cir-panel"><div class="eyebrow">Chronométrie &amp; repères de la manche</div><h3>${esc(round.label)} · ${esc(circuitDateLabel(round))}</h3>`
     + lapRows
-    + `<div class="cir-optimal"><span>${isLolaEvent() ? 'Tour le plus rapide de la saison' : 'Tour le plus rapide'}</span><b>${seasonBest ? esc(seasonBest.time) : '—'}</b></div>`
+    // Le meilleur tour n'a de sens que pour une manche disputée : sur une manche à venir,
+    // le « tour le plus rapide » de l'événement (souvent réalisé sur un autre circuit)
+    // donnerait l'impression que la manche a déjà été courue.
+    + (isDone ? `<div class="cir-optimal"><span>${isLolaEvent() ? 'Tour le plus rapide de la saison' : 'Tour le plus rapide'}</span><b>${seasonBest ? esc(seasonBest.time) : '—'}</b></div>` : '')
     + (round.status==='unconfirmed' ? '' : `<div class="cir-link"><button type="button" class="btn secondary small" onclick="openCircuitRoundResult(${idx})">Voir les résultats →</button></div>`) + `</div>`;
 
   // --- Détail technique de la manche ---
