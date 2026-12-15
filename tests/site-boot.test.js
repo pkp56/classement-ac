@@ -3647,7 +3647,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=181/);
+  assert.match(indexSource, /site\.js\?v=182/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3690,14 +3690,15 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=181/);
+  assert.match(indexSource, /site\.js\?v=182/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
   const { sandbox } = makeBrowser();
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setImmediate(resolve));
-  // 4 pilotes, 5 tours : « Rentrant » abandonne après 2 tours (moins de 75 % de la distance).
+  // 5 pilotes, 5 tours : « Rentrant » abandonne après 2 tours (moins de 75 % de la distance) ;
+  // « Lappé » termine avec 4 tours (à un tour du leader, donc classé avant l'abandonné).
   const mkLaps = (id, count, base) => Array.from({ length: count }, (_, i) => ({ id, time: 90000 + base * 1000 + i * 10, timestamp: 1000000 + i * 95000 + base * 500, sectors: [30000, 30000, 30000 + base * 1000] }));
   const session = {
     type: 'RACE', track: 'spa', raceStart: 0,
@@ -3705,9 +3706,10 @@ test('Analyse après-course : un pilote abandonné descend en dernière position
       { id: 'a', name: 'Alice', team: 'T1', laps: 5, time: 450000, best: 90000 },
       { id: 'b', name: 'Bob', team: 'T2', laps: 5, time: 455000, best: 90500 },
       { id: 'c', name: 'Chloé', team: 'T3', laps: 5, time: 460000, best: 91000 },
-      { id: 'r', name: 'Rentrant', team: 'T4', laps: 2, time: 0, best: 89000 }
+      { id: 'l', name: 'Lappé', team: 'T4', laps: 4, time: 0, best: 89500 },
+      { id: 'r', name: 'Rentrant', team: 'T5', laps: 2, time: 0, best: 89000 }
     ],
-    laps: [...mkLaps('a', 5, 0), ...mkLaps('b', 5, 5), ...mkLaps('c', 5, 9), ...mkLaps('r', 2, 1)]
+    laps: [...mkLaps('a', 5, 0), ...mkLaps('b', 5, 5), ...mkLaps('c', 5, 9), ...mkLaps('l', 4, 2), ...mkLaps('r', 2, 1)]
   };
   sandbox.__sess = JSON.parse(JSON.stringify(session));
   const html = vm.runInContext('renderRaceAnalysis(__sess)', sandbox);
@@ -3716,18 +3718,20 @@ test('Analyse après-course : un pilote abandonné descend en dernière position
   // Trajet après abandon en pointillé, avec la marque ✕ au dernier tour complété.
   assert.match(html, /<polyline[^>]*stroke-dasharray="5 4"[^>]*points="[^"]*"/);
   assert.match(html, /font-weight="700" fill="#[0-9a-f]+">✕<\/text>/);
-  // Le dernier point du trajet en pointillé est sur la ligne P4 (dernière position).
+  // Le dernier point du trajet en pointillé est sur la ligne P5 (dernière position), sous le pilote à un tour.
   const dashed = (html.match(/<polyline[^>]*stroke-dasharray="5 4"[^>]*points="([^"]*)"/) || [])[1];
   assert.ok(dashed, 'trajet en pointillé introuvable');
   const lastDashY = Number(dashed.trim().split(' ').pop().split(',')[1]);
-  const p4 = html.match(/y1="([\d.]+)"[^>]*\/><text[^>]*>P4<\/text>/);
-  assert.ok(p4, 'ligne P4 introuvable');
-  assert.ok(Math.abs(lastDashY - Number(p4[1])) < 0.6, `fin du trajet ${lastDashY} ≠ P4 ${p4[1]}`);
-  // Le libellé « Rentrant » est en bas (P4), sans chevauchement avec un autre libellé.
+  const gridLine = pos => html.match(new RegExp('y1="([\\d.]+)"[^>]*\\/><text[^>]*>P' + pos + '<\\/text>'));
+  const p5 = gridLine(5), p4 = gridLine(4);
+  assert.ok(p5 && p4, 'lignes P4 / P5 introuvables');
+  assert.ok(Math.abs(lastDashY - Number(p5[1])) < 0.6, `fin du trajet ${lastDashY} ≠ P5 ${p5[1]}`);
   const labels = [...html.matchAll(/<text x="723\.0" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)].map(m => ({ y: Number(m[1]), name: m[2] }));
-  assert.equal(labels.length, 4);
-  const rentree = labels.find(l => l.name === 'Rentrant');
-  assert.ok(Math.abs(rentree.y - (Number(p4[1]) + 4)) < 0.6, 'libellé de l’abandonné pas en dernière position');
+  assert.equal(labels.length, 5);
+  // « Lappé » (à un tour) termine P4 ; « Rentrant » (abandon) reste en P5, sous lui.
+  const lappe = labels.find(l => l.name === 'Lappé'), rentree = labels.find(l => l.name === 'Rentrant');
+  assert.ok(Math.abs(lappe.y - (Number(p4[1]) + 4)) < 0.6, 'libellé du pilote à un tour pas en P4');
+  assert.ok(Math.abs(rentree.y - (Number(p5[1]) + 4)) < 0.6, 'libellé de l’abandonné pas en dernière position');
   const ys = labels.map(l => l.y).sort((x, y) => x - y);
   for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 12.5, `libellés trop proches : ${ys.join(', ')}`);
 });

@@ -3054,6 +3054,7 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
         cumByDriver.set(d.id,cum);
       });
       const posByDriver=new Map(),gapByDriver=new Map();
+      const nDriversAll=active.length;
       active.forEach(({d})=>{posByDriver.set(d.id,[]);gapByDriver.set(d.id,[]);});
       // Abandons : décision de commission (DNF / DNS) ou moins de 75 % de la distance du leader.
       // Après son dernier tour complété, l'abandonné descend en bas du classement (en pointillé) :
@@ -3075,15 +3076,21 @@ function buildRaceLapCharts(session,selected,selectedAnalysis,comparison){
           posByDriver.get(row.id)[lapIdx]=rank+1;
           gapByDriver.get(row.id)[lapIdx]=(row.cum-leaderCum)/1000;
         });
+        // Pilotes terminant à un tour ou plus (non abandonnés) : juste derrière ceux encore en piste,
+        // classés par nombre de tours puis par temps cumulé — ils gardent ainsi leur place au classement final.
+        const lapped=active.filter(({d})=>!retireeInfo.has(d.id)&&cumByDriver.get(d.id).length<=lapIdx);
+        lapped.sort((a,b)=>Number(b.d.laps||0)-Number(a.d.laps||0)||(()=>{const la=cumByDriver.get(a.d.id),lb=cumByDriver.get(b.d.id);return (la[la.length-1]?.cum||0)-(lb[lb.length-1]?.cum||0);})()||String(a.d.id).localeCompare(String(b.d.id)));
+        lapped.forEach(({d},i)=>{posByDriver.get(d.id)[lapIdx]=atLap.length+i+1;});
+        // Abandonnés : tout en bas, quel que soit le nombre de pilotes encore en piste (le premier abandonné en dernier).
         const gone=active.filter(({d})=>{const r=retireeInfo.get(d.id);return r&&r.lastLap<lapIdx;});
         gone.sort((a,b)=>{
           const ra=retireeInfo.get(a.d.id),rb=retireeInfo.get(b.d.id);
           const ca=(cumByDriver.get(a.d.id)[ra.lastLap]||{}).cum||0,cb=(cumByDriver.get(b.d.id)[rb.lastLap]||{}).cum||0;
           return rb.lastLap-ra.lastLap||cb-ca||String(a.d.id).localeCompare(String(b.d.id));
         });
-        gone.forEach(({d},i)=>{posByDriver.get(d.id)[lapIdx]=atLap.length+i+1;});
+        gone.forEach(({d},i)=>{posByDriver.get(d.id)[lapIdx]=nDriversAll-gone.length+i+1;});
       }
-      const nDrivers=active.length;
+      const nDrivers=nDriversAll;
       const W=880,H=Math.max(260,Math.min(480,70+nDrivers*18)),padL=46,padR=165,padT=24,padB=34;
       const plotW=W-padL-padR,plotH=H-padT-padB;
       const xAt=lapIdx=>padL+(maxLaps<=1?0:(lapIdx/(maxLaps-1))*plotW);
