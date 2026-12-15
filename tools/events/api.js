@@ -237,7 +237,31 @@ class EventStore {
                      CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
                    ) AS k
                   WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-              ) AS event_date
+              ) AS event_date,
+              COALESCE(
+                (SELECT MIN(SUBSTRING(s->>'date' FROM 1 FOR 10))
+                   FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                   ) AS s
+                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+                (SELECT MIN(k)
+                   FROM jsonb_object_keys(
+                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
+                   ) AS k
+                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+              ) AS start_date,
+              COALESCE(
+                (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
+                   FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                   ) AS s
+                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+                (SELECT MAX(k)
+                   FROM jsonb_object_keys(
+                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
+                   ) AS k
+                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+              ) AS end_date,
          FROM gdsp_events
         ORDER BY CASE kind
           WHEN 'championship' THEN 1

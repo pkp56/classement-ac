@@ -184,6 +184,20 @@ Détails, variables d'environnement, simulateur de test et limites :
 - Fiches PNG : les miniatures de skin (aperçus AssettoHosting en JPEG sur fond blanc, photos dédiées) sont **fondues dans le fond de la fiche** (mode de fusion « multiply », comme `mix-blend-mode:multiply` des vignettes du site) — ni rectangle blanc ni cadre autour de la voiture ; encadré à initiales conservé uniquement lorsqu'aucune image n'est disponible.
 - Défauts : podium 150×80, tableau 100 px, grille 5 colonnes, format 2.4, marge 14 px, fiche pilote 500×175, classements 140×38, pilotes engagés 128×72 — soit la mise en page actuelle.
 
+## Page d'accueil (site PC)
+
+L'accueil présente, sans bandeau « live timing » au-dessus du héros (le bouton **LIVE** de l'en-tête
+y suffit), un bloc « En un coup d'œil » à quatre cartes : **En cours** et **À venir** (nombre d'événements
+et détail par catégorie : championnats, endurances, cups, opens, fiestas, trackdays), **Archives** et
+**Pilotes** (annuaire global, affiché dès l'ouverture). Sous le héros, les événements sont regroupés en
+**En cours**, **À venir** et, repliées, les **saisons terminées** ; chaque carte indique sa catégorie et sa
+prochaine manche (ou sa première manche pour un événement à venir).
+
+La répartition s'appuie sur `start_date` / `end_date` renvoyés par `/api/events` (première et dernière
+date de session ou de calendrier) : « à venir » = rien disputé avant aujourd'hui, « en cours » = commencé et
+avec une manche à venir ou une dernière manche de moins de 30 jours (ou événement mis à jour depuis moins de
+30 jours), sinon « terminé » — l'événement reste visible jusqu'à son archivage par un administrateur.
+
 ## Référencement — première étape (accueil et événements)
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans

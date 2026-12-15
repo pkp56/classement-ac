@@ -55,7 +55,10 @@ function fakePool(seed = []) {
             const cal = (r.data && typeof r.data.customCalendar === 'object' && r.data.customCalendar) || {};
             const cDays = Object.keys(cal).map(k => String(k).slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
             const event_date = sDays.length ? sDays[sDays.length - 1] : (cDays.length ? cDays[cDays.length - 1] : null);
-            return { slug: r.slug, name: r.name, kind: r.kind, points_config: r.points_config, updated_at: r.updated_at, event_date };
+            const days = sDays.length ? sDays : cDays;
+            const start_date = days.length ? days[0] : null;
+            const end_date = days.length ? days[days.length - 1] : null;
+            return { slug: r.slug, name: r.name, kind: r.kind, points_config: r.points_config, updated_at: r.updated_at, event_date, start_date, end_date };
           })
         };
       }
@@ -280,7 +283,7 @@ test('GET /api/events renvoie {events:[…]} avec les champs attendus par site.j
   assert.equal(res.statusCode, 200);
   assert.ok(Array.isArray(res.body.events));
   const ev = res.body.events[0];
-  assert.deepEqual(Object.keys(ev).sort(), ['event_date', 'kind', 'name', 'points_config', 'slug', 'updated_at']);
+  assert.deepEqual(Object.keys(ev).sort(), ['end_date', 'event_date', 'kind', 'name', 'points_config', 'slug', 'start_date', 'updated_at']);
 });
 
 test('GET /api/events/:slug renvoie data, points_config et updated_at', async () => {
