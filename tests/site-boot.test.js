@@ -1749,7 +1749,11 @@ test('Circuit : résultats QUALIFY/RACE importés font passer la manche à Dispu
   assert.doesNotMatch(html,/Sources de la fiche/);
   assert.doesNotMatch(html,/cir-select/);
   assert.match(html,/<div class="cir-roundbar">/);
-  assert.match(html,/disponibles dans l’onglet Résultats/);
+  // La fiche affiche désormais les temps réellement importés (meilleur tour par session),
+  // au lieu d'un simple renvoi vers l'onglet Résultats.
+  assert.doesNotMatch(html,/disponibles dans l’onglet Résultats/);
+  assert.match(html,/Qualification/);
+  assert.match(html,/Pilote test/);
   assert.doesNotMatch(html,/Manche<\/small>à venir/i);
   assert.doesNotMatch(html,/n'a pas encore été disputée/);
   vm.runInContext("sessions.splice(0,sessions.length,{date:'2027-04-14T21:00:00Z',track:'spa',type:'PRACTICE',results:[{id:'p1',name:'Pilote test'}]});circuitsCache=null",sandbox);
@@ -3653,7 +3657,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=187/);
+  assert.match(indexSource, /site\.js\?v=188/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3696,7 +3700,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=187/);
+  assert.match(indexSource, /site\.js\?v=188/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3850,4 +3854,55 @@ test('Onglet Circuit : replay de la course sur la carte (positions, lecture, sui
   assert.ok(tx>=vbP[0]&&tx<=vbP[0]+vbP[2]&&ty>=vbP[1]&&ty<=vbP[1]+vbP[3],'la voiture est dans le cadrage');
   assert.ok(Math.abs(tx-20)<0.6&&Math.abs(ty-50)<0.6,'la voiture est sur la ligne du tracé (x=50, z=20 → 20, 50)');
   sandbox.document.getElementById=original;
+});
+
+test('Onglet Circuit : meilleurs temps par session et meilleurs secteurs de la manche, sans les encadrés inutiles', async () => {
+  const slug='timing-cup';
+  const remote={slug,name:'Timing Cup',kind:'cup',points_config:{},data:{
+    circuitRounds:[{id:'local:timing',round:1,label:'M1',name:'Monza',shortName:'Monza',trackId:'monza',layoutId:'gp',
+      country:'Italie',city:'Monza',lengthM:5793,lengthStr:'5,793 km',date:'2026-12-10',status:'done',
+      outline:{path:'M34 280 C34 100 300 34 500 34 C700 34 966 100 966 280 C966 460 700 526 500 526 C300 526 34 460 34 280 Z',viewBox:'0 0 1000 560',samples:[],sectors:[],corners:[]},
+      profile:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20},
+      profiles:{default:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20}},
+      sectorSplits:[],surfaces:[],approximateOutline:false,outlineSource:'fast_lane.ai',technicalUnavailable:false}],
+    sessions:[
+      {date:'2026-12-10T20:00:00Z',track:'monza',trackConfig:'gp',type:'QUALIFY',
+        results:[{id:'a',name:'Alice',best:67965},{id:'b',name:'Bob',best:68120}],
+        laps:[{id:'a',time:67965,cuts:0,sectors:[22000,23000,22965]},{id:'b',time:68120,cuts:0,sectors:[22100,23100,22920]}]},
+      {date:'2026-12-10T21:00:00Z',track:'monza',trackConfig:'gp',type:'RACE',
+        results:[{id:'b',name:'Bob',best:68500},{id:'a',name:'Alice',best:68700}],
+        laps:[{id:'b',time:68500,cuts:0,sectors:[22150,23050,23300]},{id:'a',time:68700,cuts:0,sectors:[22400,22900,23400]}]}
+    ]}};
+  const {sandbox,getElementById}=makeBrowser([remote],url=>{
+    if(url==='/api/events/'+slug)return response(remote);
+    return null;
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext('loadEvent('+JSON.stringify(slug)+')',sandbox);
+  await vm.runInContext('circuitsData()',sandbox);
+  vm.runInContext("page='circuit';render()",sandbox);
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("page='circuit';render()",sandbox);
+  const html=getElementById('app').innerHTML;
+
+  // Les encadrés jugés inutiles ont disparu.
+  assert.doesNotMatch(html,/Extrait de/);
+  assert.doesNotMatch(html,/Rappel Direction de course/);
+  assert.doesNotMatch(html,/À confirmer/);
+  assert.doesNotMatch(html,/Sessions importées/);
+  assert.doesNotMatch(html,/ne recalcule pas les statistiques/);
+  assert.doesNotMatch(html,/Calendrier/);
+
+  // Meilleur tour de chaque session, avec le pilote.
+  assert.match(html,/Qualification/);
+  assert.match(html,/Course 1/);
+  assert.match(html,/1:07\.965/,'meilleur tour de la qualification');
+  assert.match(html,/1:08\.500/,'meilleur tour de la course');
+  // Meilleurs secteurs de la manche (qualification + courses), avec le pilote.
+  assert.match(html,/Meilleurs secteurs/);
+  assert.match(html,/Secteur 1[\s\S]{0,80}?0:22\.000[\s\S]{0,80}?Alice/,'S1 par Alice');
+  assert.match(html,/Secteur 2[\s\S]{0,80}?0:22\.900[\s\S]{0,80}?Alice/,'S2 par Alice');
+  assert.match(html,/Secteur 3[\s\S]{0,80}?0:22\.920[\s\S]{0,80}?Bob/,'S3 par Bob');
+  // Le bouton vers les résultats reste.
+  assert.match(html,/Voir les résultats/);
 });
