@@ -67,6 +67,13 @@ servis comme 4 scripts distincts que l'on choisit dans AssettoHosting :
 - Routes : `GET /api/replays`, `GET /api/replays/:name`, `GET/PUT /api/admin/replays/settings`, `POST /api/admin/replays/upload` (multipart `replay` + `eventSlug`, `round`, `course`).
 - À ne pas confondre avec les **vidéos MP4** de l'onglet Replay : celles-ci s'envoient depuis **Administration → Événements → Création & modification d'événement → Vidéos des courses (MP4)** et se lisent dans le navigateur.
 
+## Replay de la course sur la carte (onglet Circuit)
+
+- Quand un replay `.acreplay` est disponible pour une manche, l'onglet **Circuit** affiche **Replay de la course** : les voitures se déplacent sur le tracé (même projection que la fiche : repère `fast_lane.ai`, viewBox 1000×560), avec lecture/pause, curseur de position, vitesse (0,5× à 8×) et suivi d'un pilote (la voiture suivie est encadrée, les autres atténuées, son numéro de tour s'affiche).
+- Le replay brut (souvent plusieurs centaines de Mo) n'est jamais envoyé au navigateur : le serveur en dérive `<nom>.positions.json` (un échantillon toutes les 500 ms par voiture, ~20 Ko pour 8 voitures) lors de l'envoi du replay, puis à la demande si le fichier manque ou si le `.acreplay` a été remplacé. Les replays déjà hébergés fonctionnent donc sans rien refaire.
+- Routes : `GET /api/replays/:name/positions.json` (publique, `ETag`/304, fichier dérivé reconstruit si le replay est plus récent). Analyse impossible (fichier tronqué, corrompu) → `422` avec un message, jamais de fausses positions.
+- Le tracé vient du `fast_lane.ai` du circuit installé sur le serveur (`AC_CONTENT_ROOTS`) ; s'il est absent, seuls les déplacements sont affichés, avec un message.
+
 ## Développement et vérification
 
 - L’accueil GDSP est la page d’entrée ; les résultats s’ouvrent depuis l’onglet **Résultats**.

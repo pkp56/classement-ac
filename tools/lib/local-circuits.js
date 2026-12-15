@@ -89,6 +89,25 @@ async function findDirectory(candidates, rootReal) {
   return null;
 }
 
+/**
+ * Chemin du `fast_lane.ai` d'un circuit installé localement (pour projeter un replay
+ * sur le même tracé que la fiche circuit), ou null si le mod n'est pas installé.
+ */
+async function findLocalFastLane({ roots = configuredRoots(), trackId, layoutId = '' } = {}) {
+  if (!safeSegment(trackId) || !safeSegment(layoutId, { optional: true })) return null;
+  for (const root of roots) {
+    let rootReal;
+    try {
+      rootReal = await fs.realpath(root);
+    } catch (_) { continue; }
+    const trackDir = await findDirectory([path.join(rootReal, 'tracks', trackId)], rootReal);
+    if (!trackDir) continue;
+    const found = await findFile(lineCandidates(trackDir, layoutId, [trackDir, path.join(trackDir, 'data')]), rootReal, MAX_LINE_BYTES);
+    if (found && !found.tooLarge) return found.path;
+  }
+  return null;
+}
+
 async function findFile(candidates, rootReal, maxBytes) {
   for (const candidate of candidates) {
     const found = await resolveInside(candidate, rootReal);
@@ -812,6 +831,7 @@ function mountLocalCircuitImport(app, { roots = configuredRoots(), authorize } =
 module.exports = {
   importLocalCircuit,
   mountLocalCircuitImport,
+  findLocalFastLane,
   safeSegment,
   validDate,
   parseModelsIni,
