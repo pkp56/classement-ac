@@ -2086,6 +2086,11 @@ test('Fiche Voiture Kunos : logo importé, métadonnées skins/skin.ini et impor
   assert.match(html,/Années 1970/);
   assert.match(html,/car-sheet-logo/);
   assert.match(html,/skin\.ini/);
+  // Les mentions techniques sous les valeurs et la note de source ui_car.json ont disparu.
+  assert.doesNotMatch(html,/Marque du mod/);
+  assert.doesNotMatch(html,/Classe du mod/);
+  assert.doesNotMatch(html,/Données importées du fichier/);
+  assert.doesNotMatch(html,/>ui_car\.json</);
 
   vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
   assert.doesNotMatch(getElementById('app').innerHTML,/car-files-import|track-files-import/);
@@ -3657,7 +3662,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=189/);
+  assert.match(indexSource, /site\.js\?v=190/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3700,7 +3705,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=189/);
+  assert.match(indexSource, /site\.js\?v=190/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
