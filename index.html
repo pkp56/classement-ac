@@ -102,6 +102,27 @@ tbody tr:hover{background:#eee4cf}
 select,input{padding:11px;background:#fbf7ec;border:1px solid #b3a78e;color:var(--ink);font:inherit}
 select{min-width:180px}
 .controls{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+/* Page Résultats : menus déroulants aux couleurs GDSP et podium mis en avant */
+.ev-result-controls{align-items:center;gap:10px;margin:18px 0 16px}
+.ev-result-controls select{appearance:none;-webkit-appearance:none;min-width:250px;padding:10px 36px 10px 13px;background:#132d35 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' fill='none' stroke='%23d7a347' stroke-width='1.7'/%3E%3C/svg%3E") no-repeat right 12px center;color:#f4ecd8;border:1px solid #3b5a64;border-radius:3px;font-size:14px;font-weight:700;letter-spacing:.3px;cursor:pointer;box-shadow:0 1px 0 rgba(0,0,0,.25);transition:border-color .12s,background-color .12s}
+.ev-result-controls select:hover{background-color:#1c3a43;border-color:#d7a347}
+.ev-result-controls select:focus{outline:2px solid #d7a347;outline-offset:1px}
+.ev-result-controls select option{background:#132d35;color:#f4ecd8;font-weight:400}
+.ev-result-controls>.tag{background:#d7a347;color:#102a32;border:1px solid #b8860b;font-size:12px;letter-spacing:.8px;padding:11px 14px}
+.ev-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.ev-podium-card{position:relative;background:#f8f2e4;border:1px solid var(--line);border-top:5px solid #b9b3a6;padding:14px 16px 12px;min-width:0}
+.ev-podium-card.p1{border-top-color:#d7a347;background:linear-gradient(180deg,#fbf1d6,#f8f2e4)}
+.ev-podium-card.p3{border-top-color:#b0773f}
+.ev-podium-pos{font-family:'Bebas Neue',Impact,sans-serif;font-size:38px;line-height:1;color:#102a32;letter-spacing:1px}
+.ev-podium-card.p1 .ev-podium-pos{color:#b8860b}
+.ev-podium-pos small{font-size:15px;letter-spacing:1px;margin-left:2px}
+.ev-podium-name{margin-top:6px;font-size:18px;font-weight:700;line-height:1.25;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ev-podium-team{font-size:12px;color:#6d726c;margin-top:2px}
+.ev-podium-team .tag{font-size:9px;padding:2px 6px;letter-spacing:.6px;vertical-align:middle;margin-left:4px}
+.ev-podium-time{margin-top:8px;font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:#6d726c}
+.ev-podium-time b{display:block;margin-top:2px;font-size:16px;letter-spacing:.2px;text-transform:none;color:var(--ink);font-variant-numeric:tabular-nums}
+.ev-podium-pts{position:absolute;top:12px;right:14px;font-size:12px;font-weight:700;color:#2d6a4f}
+@media(max-width:720px){.ev-podium{grid-template-columns:1fr}.ev-result-controls select{min-width:0;flex:1 1 100%}}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
 .tabs button{padding:10px 14px;border:1px solid #b7a688;background:transparent;color:var(--ink);font-weight:bold;cursor:pointer}
 .tabs button.active{background:var(--ink);color:white}
@@ -625,7 +646,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=179"></script>
+<script src="/site.js?v=180"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>
