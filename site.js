@@ -3131,40 +3131,31 @@ function circuit(){
   const surfaceRows = round.surfaces || [];
   const surfaces = surfaceRows.map(s => `<tr><td><b>${esc(s.label)}</b></td><td>${s.grip != null ? frNum(s.grip, 0) + ' %' : '—'}</td>`
     + `<td><span class="cir-pill ${s.valid ? 'ok' : 'no'}">${s.valid ? 'Valide' : 'Cut'}</span></td><td class="muted">${esc(s.note)}</td></tr>`).join('');
-  const briefing = `<div class="cir-panel"><div class="eyebrow">Extrait de <code>${esc(round.surfaceFile || 'surfaces.ini')}</code></div><h3>Briefing pilotes &amp; track limits</h3>`
+  const briefing = `<div class="cir-panel"><h3>Briefing pilotes &amp; track limits</h3>`
     + (surfaceRows.length
       ? `<div class="table-wrap"><table class="cir-surfaces"><thead><tr><th>Surface</th><th>Adhérence</th><th>Statut</th><th>Comportement</th></tr></thead><tbody>${surfaces}</tbody></table></div>`
       : `<div class="cir-empty">Les surfaces de ce circuit ne sont pas disponibles.</div>`)
-    + `<div class="cir-tip"><b>Rappel Direction de course :</b> le règlement du championnat s'applique quelle que soit la manche — 1 point pour la pole, 75 % de la distance minimum pour marquer, et une seule manche « Joker » décomptée sur la saison.</div></div>`;
+    + `</div>`;
 
-  // --- Chronométrie / meilleurs tours de la manche ---
+  // --- Chronométrie / meilleurs temps de la manche ---
+  const timing=circuitRoundTiming(round,rounds);
   const lapRows = (() => {
-    const stats = round.stats;
-    if (!stats) {
-      if(round.resultsImported)return `<div class="cir-empty">Résultats QUALIFY / RACE disponibles dans l’onglet Résultats. La fiche circuit ne recalcule pas les statistiques de classement.</div>`;
-      if(isDone)return `<div class="cir-empty">Cette manche est disputée, mais aucune synthèse chronométrique n'est disponible dans la fiche.</div>`;
-      if(round.status==='unconfirmed')return `<div class="cir-empty">Des résultats existent pour cette journée, mais la configuration de ce circuit n'est pas identifiée avec certitude. Vérifie les fichiers de résultats importés.</div>`;
-      return `<div class="cir-empty">Cette manche n'a pas encore été disputée : les chronos seront publiés après la course.</div>`;
+    if(timing&&(timing.rows.length||timing.sectors.length)){
+      const sessionRows=timing.rows.map(r=>`<tr><td><b>${esc(r.label)}</b></td><td><span class="cir-partial">${fmt(r.ms)}</span></td><td>${esc(r.driver||'—')}</td></tr>`).join('');
+      const sectorRows=timing.sectors.map(r=>`<tr><td><b class="s${Math.min(3,r.index+1)}">Secteur ${r.index+1}</b></td><td><span class="cir-partial">${fmt(r.ms)}</span></td><td>${esc(r.driver||'—')}</td></tr>`).join('');
+      return (sessionRows?`<div class="table-wrap"><table class="cir-surfaces"><thead><tr><th>Session</th><th>Meilleur tour</th><th>Pilote</th></tr></thead><tbody>${sessionRows}</tbody></table></div>`:'')
+        +(sectorRows?`<div class="eyebrow" style="margin:14px 0 6px">Meilleurs secteurs · qualification et courses confondues</div><div class="table-wrap"><table class="cir-surfaces"><thead><tr><th>Secteur</th><th>Temps</th><th>Pilote</th></tr></thead><tbody>${sectorRows}</tbody></table></div>`:'');
     }
-    const rows = [];
-    if (stats.fastestLap) rows.push(['Meilleur tour (toutes sessions)', stats.fastestLap.time, stats.fastestLap.driver]);
-    if (stats.fastestRaceLap) rows.push(['Meilleur tour en course', stats.fastestRaceLap.time, stats.fastestRaceLap.driver]);
-    (stats.podium || []).forEach(p => rows.push([`P${p.pos} — ${p.team || 'Course'}`, p.time || '—', p.name]));
-    if (!rows.length) return `<div class="cir-empty">Aucun chrono enregistré pour cette manche.</div>`;
-    return `<div class="table-wrap"><table class="cir-surfaces"><thead><tr><th>Repère</th><th>Chrono</th><th>Pilote</th></tr></thead><tbody>`
-      + rows.map(([k, t, d]) => `<tr><td><b>${esc(k)}</b></td><td><span class="cir-partial">${esc(t || '—')}</span></td><td>${esc(d || '')}</td></tr>`).join('')
-      + `</tbody></table></div>`;
+    if(round.resultsImported)return `<div class="cir-empty">Les temps de cette manche seront affichés ici dès qu'un tour valide est importé.</div>`;
+    if(isDone)return `<div class="cir-empty">Cette manche est disputée, mais aucune synthèse chronométrique n'est disponible dans la fiche.</div>`;
+    if(round.status==='unconfirmed')return `<div class="cir-empty">Des résultats existent pour cette journée, mais la configuration de ce circuit n'est pas identifiée avec certitude. Vérifie les fichiers de résultats importés.</div>`;
+    return `<div class="cir-empty">Cette manche n'a pas encore été disputée : les chronos seront publiés après la course.</div>`;
   })();
 
-  const entries = round.stats
-    ? `${round.stats.races || 0} course${(round.stats.races || 0) > 1 ? 's' : ''}`
-    : (round.resultsImported ? 'Sessions importées' : (round.status === 'done' ? (round.format || '—') : 'Aucune session importée'));
   const sectorsTable = `<div class="cir-panel"><div class="eyebrow">Chronométrie &amp; repères de la manche</div><h3>${esc(round.label)} · ${esc(circuitDateLabel(round))}</h3>`
-    + `<p class="cir-src" style="margin:0 0 10px">${esc(round.format)}${isDone ? ' · ' + esc(entries) : ''}${round.stats && round.stats.drivers ? ` · ${round.stats.drivers} pilotes classés` : ''}${round.winner ? ` · vainqueur ${esc(round.winner)}` : ''}.</p>`
     + lapRows
     + `<div class="cir-optimal"><span>${isLolaEvent() ? 'Tour le plus rapide de la saison' : 'Tour le plus rapide'}</span><b>${seasonBest ? esc(seasonBest.time) : '—'}</b></div>`
-    + `<div class="cir-link"><div><div class="eyebrow" style="margin:0">Calendrier</div><div class="muted" style="margin-top:2px">${nb(data.completedCount || 0, 0)} manches disputées sur ${nb(data.totalCount || rounds.length, 0)}.</div></div>`
-    + (round.status==='unconfirmed' ? '' : `<button type="button" class="btn secondary small" onclick="openCircuitRoundResult(${idx})">Voir les résultats →</button>`) + `</div></div>`;
+    + (round.status==='unconfirmed' ? '' : `<div class="cir-link"><button type="button" class="btn secondary small" onclick="openCircuitRoundResult(${idx})">Voir les résultats →</button></div>`) + `</div>`;
 
   // --- Détail technique de la manche ---
   const officialLengthLabel=round.officialLengthM
@@ -3220,6 +3211,41 @@ function circuit(){
     + `<div class="cir-cols">${briefing}${sectorsTable}</div>`
     + `<div class="cir-cols" style="grid-template-columns:1fr">${tech}</div>`
     + (metadataPanel?`<div class="cir-cols" style="grid-template-columns:1fr">${metadataPanel}</div>`:'');
+}
+
+// --- Chronométrie d'une manche depuis les sessions importées -------------------------
+// Meilleur tour de chaque session (qualification, course 1, course 2…) et meilleurs
+// secteurs de la manche, qualification et courses confondues, avec le pilote qui les a
+// réalisés. Lecture seule : aucune session n'est modifiée.
+function circuitRoundTiming(round, circuitList){
+  const group=circuitRoundResultsGroup(round, circuitList||[round]);
+  if(!group)return null;
+  const cleanLap=l=>l&&!(Number(l.cuts)>0)&&Number(l.time)>0&&Number(l.time)<99999999;
+  const rows=[];
+  const sectors=[];
+  let raceIndex=0;
+  for(const session of group.sessions||[]){
+    const type=String(session.type||'').toUpperCase();
+    if(!['QUALIFY','RACE'].includes(type))continue;
+    const drivers=new Map((session.results||[]).map(r=>[r.id,r.name]));
+    let best=null;
+    for(const lap of session.laps||[]){
+      if(!cleanLap(lap))continue;
+      if(!best||lap.time<best.ms)best={ms:Number(lap.time),driver:drivers.get(lap.id)||''};
+      (Array.isArray(lap.sectors)?lap.sectors:[]).forEach((value,index)=>{
+        const ms=Number(value);
+        if(!Number.isFinite(ms)||ms<=0||ms>=Number(lap.time))return;
+        if(!sectors[index]||ms<sectors[index].ms)sectors[index]={ms,driver:drivers.get(lap.id)||''};
+      });
+    }
+    // Repli sur les résultats de la session quand le détail des tours manque.
+    if(!best)for(const r of session.results||[]){
+      const ms=Number(r.best);
+      if(Number.isFinite(ms)&&ms>0&&ms<99999999&&(!best||ms<best.ms))best={ms,driver:r.name||''};
+    }
+    if(best)rows.push({label:type==='QUALIFY'?'Qualification':`Course ${++raceIndex}`,...best});
+  }
+  return {rows,sectors:sectors.map((item,index)=>item?{index,...item}:null).filter(Boolean)};
 }
 
 // Analyse descriptive uniquement : aucune mutation des sessions ni des points.
