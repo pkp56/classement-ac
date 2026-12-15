@@ -207,7 +207,13 @@ const GDSP_ICONS={
   scale:'<path d="M12 3.5v17"/><path d="M6 6.5h12"/><path d="m6 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="m18 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="M8.5 20.5h7"/>',
   calendar:'<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/>',
   trophy:'<path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.5 3"/><path d="M16 6.5h2.5a2.5 2.5 0 0 1-2.5 3"/><path d="M12 13v3.5"/><path d="M9 20h6"/><path d="M10 16.5h4"/>',
-  play:'<path d="M8.5 5.5v13l10-6.5z"/>'
+  play:'<path d="M8.5 5.5v13l10-6.5z"/>',
+  server:'<rect x="3.5" y="4" width="17" height="6.5" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5"/><path d="M7 7.2h.01M7 16.7h.01"/>',
+  stopwatch:'<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2 1.5"/><path d="M9.5 2.5h5"/><path d="M12 2.5v3"/>',
+  ticket:'<path d="M4 8.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 0 4v1.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5a2 2 0 0 0 0-4z"/><path d="M14 6.5v11" stroke-dasharray="2 2"/>',
+  flag:'<path d="M6 21V4"/><path d="M6 4.5h11l-2 3.5 2 3.5H6"/>',
+  car:'<path d="M4 16.5v-2.8l2.2-4.2h9.6l3.2 4.2v2.8"/><path d="M4 13.5h16"/><circle cx="7.5" cy="17.5" r="1.7"/><circle cx="16.5" cy="17.5" r="1.7"/>',
+  link:'<path d="M10 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11 6.8"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/>'
 };
 function gdspIcon(name,cls=''){
   const body=GDSP_ICONS[name]||'';
@@ -1823,22 +1829,71 @@ function renderEventFlags(escaped){
     return `<img class="event-country-flag" src="/assets/flags/${code.toLowerCase()}.svg" alt="${esc('Drapeau : '+country)}">`;
   });
 }
+// Icône d'un lien selon son adresse ou son libellé : serveur, live timing, inscription,
+// circuit, voiture, ou lien générique.
+function eventLinkIcon(href,label){
+  const h=String(href||'').toLowerCase(),l=String(label||'').toLowerCase();
+  if(/live.?timing/.test(h)||/live.?timing|chronos?/.test(l))return 'stopwatch';
+  if(/acstuff\.club|assettohosting\.com\/s\/|\/join\?ip=/.test(h)||/serveur|server/.test(l))return 'server';
+  if(/\/championship\/|inscription|register/.test(h+l))return 'ticket';
+  if(/overtake\.gg|mega\.nz|drive\.google|download|\.zip\b/.test(h)||/circuit|voiture|skin|mod\b/.test(l))return 'download';
+  if(/discord\.gg|discord\.com/.test(h))return 'chat';
+  return 'link';
+}
+// Libellé court d'un lien sans texte : « Serveur », « Live timing », « Inscription »… plutôt
+// que l'adresse brute.
+// Boutons d'insertion de liens dans le briefing de l'événement (administration).
+const BRIEFING_LINKS=[
+  {key:'serveur',icon:'server',label:'Serveur',hint:'Adresse du serveur de course'},
+  {key:'timing',icon:'stopwatch',label:'Live Timing',hint:'Adresse du live timing'},
+  {key:'inscription',icon:'ticket',label:'Inscription',hint:'Adresse du championnat AssettoHosting'},
+  {key:'circuit',icon:'flag',label:'Circuit',hint:'Adresse de téléchargement du circuit'},
+  {key:'voiture',icon:'car',label:'Voiture',hint:'Adresse de téléchargement du mod'}
+];
+function insertBriefingLink(key){
+  const def=BRIEFING_LINKS.find(item=>item.key===key);
+  const area=document.getElementById('evinfo-briefing');
+  if(!def||!area)return;
+  const url=window.prompt(def.hint+' (https://…)');
+  if(!url)return;
+  const token=`[${def.label}] <${url.trim()}>`;
+  const start=area.selectionStart??area.value.length,end=area.selectionEnd??start;
+  const before=area.value.slice(0,start),after=area.value.slice(end);
+  const separator=before&&!/\s$/.test(before)?' ':'';
+  area.value=before+separator+token+after;
+  area.focus();
+  const caret=(before+separator+token).length;
+  try{area.setSelectionRange(caret,caret);}catch(_){/* champ non focusable */}
+}
+function eventLinkLabel(href){
+  const h=String(href||'').toLowerCase();
+  const icon=eventLinkIcon(h,'');
+  if(icon==='stopwatch')return 'Live timing';
+  if(icon==='server')return 'Serveur';
+  if(icon==='ticket')return 'Inscription';
+  if(icon==='download')return 'Téléchargement';
+  if(icon==='chat')return 'Discord';
+  try{return new URL(href).hostname.replace(/^www\./,'');}catch(_){return 'Lien';}
+}
+function eventLinkPill(href,label){
+  const icon=eventLinkIcon(href,label);
+  return `<a class="ev-link-pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(label||href)}">${gdspIcon(icon)}<span>${renderEventFlags(esc(label||href))}</span></a>`;
+}
 function renderEventRichText(value){
   const input=String(value??'').replace(/\r\n?/g,'\n');
-  const pattern=/\[([^\]\n]{1,120})\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"']+)/gi;
+  // Formes reconnues : [libellé](url), [libellé] <url> (style Discord) et URL seule.
+  const pattern=/\[([^\]\n]{1,120})\]\s*\(?\s*<?(https?:\/\/[^)\s>]+)>?\s*\)?|<?(https?:\/\/[^\s<>"']+)>?/gi;
   const addText=text=>renderEventFlags(esc(text)).replace(/\n/g,'<br>');
+  // Un emoji placé juste avant le lien ferait doublon avec l'icône de la pastille.
+  const trimEmoji=text=>text.replace(/[\u{1F000}-\u{1FAFF}\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u{FE0F}\u200D]+\s*$/u,'');
   let html='',offset=0,match;
   while((match=pattern.exec(input))){
-    html+=addText(input.slice(offset,match.index));
-    if(match[1]!==undefined){
-      const href=String(match[2]||'').replace(/[.,!?;:]+$/,'');
-      if(isSafeHttpUrl(href))html+=`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${addText(match[1])}</a>`;
-      else html+=addText(match[0]);
-    }else{
-      const raw=match[3],href=raw.replace(/[.,!?;:]+$/,''),tail=raw.slice(href.length);
-      if(isSafeHttpUrl(href))html+=`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(href)}</a>${addText(tail)}`;
-      else html+=addText(raw);
-    }
+    html+=addText(trimEmoji(input.slice(offset,match.index)));
+    const label=match[1],raw=match[2]||match[3]||'';
+    const href=raw.replace(/[.,!?;:]+$/,'');
+    if(!isSafeHttpUrl(href))html+=addText(match[0]);
+    else if(label!==undefined)html+=eventLinkPill(href,label);
+    else html+=eventLinkPill(href,eventLinkLabel(href))+addText(raw.slice(href.length));
     offset=pattern.lastIndex;
   }
   return html+addText(input.slice(offset));
@@ -7057,7 +7112,8 @@ function renderEventsAdmin(){
       <label>Voiture / Catégorie<input id="evinfo-car" type="text" value="${esc(rawInfo.car||'')}" placeholder="Ex : Lola T290 · Prototypes historiques"></label>
       <label>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
       <label style="grid-column:1 / -1">Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="3" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
-      <p class="note" style="grid-column:1 / -1;margin:0">Les textes des encadrés acceptent des liens : collez une URL <code>https://…</code> ou utilisez la forme <code>[texte du lien](https://…)</code>.</p>
+      <p class="note" style="grid-column:1 / -1;margin:0">Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
+      <div class="ev-link-insert" style="grid-column:1 / -1"><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
       <label style="grid-column:1 / -1">Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
       <div style="grid-column:1 / -1"><div class="eyebrow">Lignes du règlement sportif</div><p class="note" style="margin:4px 0 8px">Modifie les intitulés et valeurs affichés dans l’encadré public. Une URL dans la valeur devient cliquable. Jusqu’à 12 lignes.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></div>
       <label>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
