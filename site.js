@@ -2756,18 +2756,25 @@ function circuitReplayProjector(data){
     for(const car of data.cars)for(const s of car.samples){if(!s)continue;b.minX=Math.min(b.minX,s[0]);b.maxX=Math.max(b.maxX,s[0]);b.minZ=Math.min(b.minZ,s[1]);b.maxZ=Math.max(b.maxZ,s[1]);}
     if(!Number.isFinite(b.minX))b={minX:0,maxX:1,minZ:0,maxZ:1};
   }
-  // Le tracé est dessiné dans le repère monde d'Assetto Corsa (x → droite, z → bas) et le
-  // `viewBox` encadre le circuit avec une marge de 8 % : la carte remplit l'écran quel que soit
-  // le dessin du circuit (circuit long et étroit, ou compact et large), sans bandes vides.
+  // Le tracé est dessiné dans le repère monde d'Assetto Corsa (x → droite, z → bas), ramené à
+  // l'origine. Un circuit plus haut que large (Monza, par exemple) est tourné d'un quart de tour
+  // pour occuper la largeur de la page en paysage : c'est le seul cas où l'orientation change.
   const w=Math.max(1,(b.maxX-b.minX)||1),h=Math.max(1,(b.maxZ-b.minZ)||1);
-  const margin=Math.max(w,h)*0.08;
-  const maxDim=Math.max(w,h);
+  const quarter=h>w;
+  const x=quarter?(px,pz)=>pz-b.minZ:(px)=>px-b.minX;
+  const y=quarter?(px,pz)=>b.maxX-px:(px,pz)=>pz-b.minZ;
+  const W=quarter?h:w,H=quarter?w:h;
+  const margin=Math.max(W,H)*0.08;
+  const maxDim=Math.max(W,H);
   const road=Math.max(6,maxDim*0.030);          // largeur de la route, proportionnelle au circuit
-  const carLen=Math.max(8,maxDim*0.028);        // longueur d'une voiture à l'écran
+  const carLen=Math.max(7,maxDim*0.024);        // longueur d'une voiture à l'écran
   return {
-    bounds:b,w,h,margin,maxDim,road,carLen,
-    x:x=>x,y:z=>z,scale:1,
-    viewBox:`${(b.minX-margin).toFixed(1)} ${(b.minZ-margin).toFixed(1)} ${(w+2*margin).toFixed(1)} ${(h+2*margin).toFixed(1)}`
+    bounds:b,w:W,h:H,margin,maxDim,road,carLen,
+    x,y,rotate:quarter?-90:0,scale:1,
+    viewBox:`${(-margin).toFixed(1)} ${(-margin).toFixed(1)} ${(W+2*margin).toFixed(1)} ${(H+2*margin).toFixed(1)}`,
+    // Rapport appliqué au panneau : celui du viewBox (marges comprises), pour que le tracé
+    // remplisse exactement le panneau quand il est en paysage.
+    ratio:((W+2*margin)/(H+2*margin)).toFixed(4)
   };
 }
 // Cap d'une voiture à chaque échantillon : direction du déplacement vers l'échantillon suivant
@@ -2813,8 +2820,9 @@ function circuitReplaySampleAt(car,t,stepMs){
 }
 function circuitReplayMapHtml(data){
   const proj=circuitReplayProjector(data);
-  const trackPath=data.line?data.line.points.map((p,i)=>`${i?'L':'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' '):'';
-  const start=data.line?`<g class="cir-replay-start" transform="translate(${data.line.points[0][0].toFixed(1)} ${data.line.points[0][1].toFixed(1)})"><line x1="${(-proj.road*0.55).toFixed(1)}" y1="0" x2="${(proj.road*0.55).toFixed(1)}" y2="0" stroke-width="${Math.max(1,proj.road*0.14).toFixed(1)}"/></g>`:'';
+  const trackPath=data.line?data.line.points.map((p,i)=>`${i?'L':'M'}${proj.x(p[0],p[1]).toFixed(1)} ${proj.y(p[0],p[1]).toFixed(1)}`).join(' '):'';
+  const startAngle=data.line&&data.line.points.length>1?Math.atan2(proj.y(data.line.points[1][0],data.line.points[1][1])-proj.y(data.line.points[0][0],data.line.points[0][1]),proj.x(data.line.points[1][0],data.line.points[1][1])-proj.x(data.line.points[0][0],data.line.points[0][1]))*180/Math.PI:0;
+  const start=data.line?`<g class="cir-replay-start" transform="translate(${proj.x(data.line.points[0][0],data.line.points[0][1]).toFixed(1)} ${proj.y(data.line.points[0][0],data.line.points[0][1]).toFixed(1)}) rotate(${(startAngle+90).toFixed(1)})"><line x1="${(-proj.road*0.55).toFixed(1)}" y1="0" x2="${(proj.road*0.55).toFixed(1)}" y2="0" stroke-width="${Math.max(1,proj.road*0.14).toFixed(1)}"/></g>`:'';
   const carColor=i=>RACE_CHART_PALETTE[i%RACE_CHART_PALETTE.length];
   const carSvg=(c,i)=>`<g class="cir-replay-car" data-i="${i}" visibility="hidden"><title>${esc(c.name||'Pilote')}</title>`
       +`<g class="cir-replay-body" transform="scale(${proj.carLen.toFixed(1)})">`
@@ -2835,7 +2843,7 @@ function circuitReplayMapHtml(data){
       +`<path class="cir-replay-track" d="${trackPath}" stroke-width="${proj.road.toFixed(1)}"/>`
       +`<path class="cir-replay-center" d="${trackPath}" stroke-width="${Math.max(1,proj.road*0.09).toFixed(1)}" stroke-dasharray="${(proj.road*0.55).toFixed(1)} ${(proj.road*0.45).toFixed(1)}"/>`
     :'';
-  return `<div class="cir-replay-stage">${noLine}<svg id="cir-replay-svg" viewBox="${proj.viewBox}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Replay de la course sur le circuit">${trackPaths}${start}${cars}</svg><span class="cir-map-tag">REPLAY · ${esc(data.track.id||'')}${data.track.layout?' · '+esc(data.track.layout):''}</span></div>`
+  return `<div class="cir-replay-stage" style="--cir-ar:${proj.ratio}">${noLine}<svg id="cir-replay-svg" viewBox="${proj.viewBox}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Replay de la course sur le circuit">${trackPaths}${start}${cars}</svg><span class="cir-map-tag">REPLAY · ${esc(data.track.id||'')}${data.track.layout?' · '+esc(data.track.layout):''}</span></div>`
     +`<div class="cir-replay-controls"><button type="button" class="btn small" id="cir-replay-play" onclick="circuitReplayTogglePlay()">▶ Lecture</button>`
     +`<span id="cir-replay-time" class="cir-replay-time">0:00 / ${fmtReplayClock(data.durationMs)}</span>`
     +`<input id="cir-replay-slider" type="range" min="0" max="${Math.max(1,data.durationMs)}" step="${data.stepMs}" value="${Math.min(circuitReplayTimeMs,data.durationMs)}" oninput="circuitReplaySeek(+this.value)" aria-label="Position dans la course">`
@@ -2867,7 +2875,7 @@ function circuitReplayDraw(){
     const p=circuitReplaySampleAt(car,t,v.data.stepMs);
     if(!p){el.setAttribute('visibility','hidden');return;}
     el.setAttribute('visibility','visible');
-    const deg=circuitReplayHeadingAt(v.dirs[i],t,v.data.stepMs)*180/Math.PI;
+    const deg=circuitReplayHeadingAt(v.dirs[i],t,v.data.stepMs)*180/Math.PI+v.proj.rotate;
     el.setAttribute('transform',`translate(${v.proj.x(p.x).toFixed(1)} ${v.proj.y(p.z).toFixed(1)})`);
     if(v.bodies[i])v.bodies[i].setAttribute('transform',`rotate(${deg.toFixed(1)}) scale(${v.proj.carLen.toFixed(1)})`);
     el.classList.toggle('followed',circuitReplayFollow===String(i));

@@ -3653,7 +3653,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=185/);
+  assert.match(indexSource, /site\.js\?v=186/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3696,7 +3696,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=185/);
+  assert.match(indexSource, /site\.js\?v=186/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3777,16 +3777,27 @@ test('Onglet Circuit : replay de la course sur la carte (positions, lecture, sui
   assert.match(html,/cir-replay-chip/);
   assert.doesNotMatch(html,/Analyse du replay en cours/);
 
-  // La carte épouse le tracé : repère monde (x → droite, z → bas) et viewBox ajusté aux bornes
-  // du circuit avec une marge de 8 %, quelle que soit la forme du circuit.
-  const proj=JSON.parse(vm.runInContext('JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('+JSON.stringify(replayName)+').data);return {a:[p.x(0),p.y(0)],b:[p.x(100),p.y(50)],viewBox:p.viewBox,road:p.road,maxDim:p.maxDim};})())',sandbox));
-  assert.deepEqual(proj.a,[0,0]);
-  assert.deepEqual(proj.b,[100,50],'x → droite, z → bas, sans changement d\'échelle');
+  // La carte épouse le tracé : repère monde (x → droite, z → bas) ramené à l'origine, viewBox
+  // ajusté aux bornes du circuit avec une marge de 8 %, et rapport largeur/hauteur appliqué
+  // au panneau pour qu'un circuit paysage occupe toute la largeur de la page.
+  const proj=JSON.parse(vm.runInContext('JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('+JSON.stringify(replayName)+').data);return {a:[p.x(0,0),p.y(0,0)],b:[p.x(100,50),p.y(100,50)],viewBox:p.viewBox,road:p.road,maxDim:p.maxDim,rotate:p.rotate,ratio:p.ratio};})())',sandbox));
+  assert.deepEqual(proj.a,[5,5]);
+  assert.deepEqual(proj.b,[105,55],'x → droite, z → bas, sans changement d\'échelle');
+  assert.equal(proj.rotate,0,'un circuit paysage n\'est pas tourné');
+  assert.equal(proj.ratio,'1.6443','rapport du panneau = celui du viewBox, marges comprises');
   const vb=proj.viewBox.split(' ').map(Number);
-  assert.ok(vb[0]<-5&&vb[1]<-5,'la marge dépasse les bornes du circuit');
-  assert.ok(vb[2]>110&&vb[3]>60,'le viewBox couvre le circuit et sa marge');
+  assert.ok(vb[0]<0&&vb[1]<0&&vb[2]>110&&vb[3]>60,'le viewBox couvre le circuit et sa marge');
   assert.ok(proj.road>=proj.maxDim*0.025,'tracé large, proportionnel au circuit');
   assert.match(html,new RegExp('cir-replay-track" d="[^"]*" stroke-width="'+proj.road.toFixed(1)+'"'),'la largeur du tracé est appliquée');
+  assert.match(html,new RegExp('--cir-ar:'+proj.ratio),'le rapport largeur/hauteur est appliqué au panneau');
+
+  // Circuit plus haut que large (Monza) : quart de tour pour occuper la largeur en paysage.
+  const portrait=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const p=circuitReplayProjector({line:{bounds:{minX:0,maxX:100,minZ:0,maxZ:300}},cars:[]});return {rotate:p.rotate,ratio:p.ratio,viewBox:p.viewBox,a:[p.x(0,0),p.y(0,0)],b:[p.x(100,300),p.y(100,300)]};})())`,sandbox));
+  assert.equal(portrait.rotate,-90,'quart de tour');
+  assert.deepEqual(portrait.a,[0,100]);
+  assert.deepEqual(portrait.b,[300,0]);
+  assert.equal(portrait.ratio,'2.3514','le circuit devenu paysage remplit la largeur');
+  assert.ok(portrait.viewBox.split(' ').map(Number)[2]>300,'le viewBox est payé en largeur');
 
   // Interpolation entre deux échantillons (pas de saut à 2 Hz) et masquage hors piste.
   const mid=JSON.parse(vm.runInContext('JSON.stringify(circuitReplaySampleAt(circuitReplayData.get('+JSON.stringify(replayName)+').data.cars[0],250,495))',sandbox));
