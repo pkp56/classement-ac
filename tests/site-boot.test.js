@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/m2-c2.json'), 'utf8'));
 const siteSource = fs.readFileSync(path.join(root, 'site.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const patchSource = fs.readFileSync(path.join(root, 'patches-v71.js'), 'utf8');
 
 function response(body, status = 200) {
@@ -32,12 +33,20 @@ function makeBrowser(extraEvents = [], extraFetch = null, browserOptions = {}) {
     updated_at: '2026-11-01T12:00:00Z',
     data: { sessions: [priorRound, ...fixture.sessions], penMap: { ...fixture.penMap }, manualDrivers: null, customCalendar: null }
   };
+  // Comme le vrai /api/events : start_date / end_date = première / dernière date de session ou de calendrier.
+  const listDates = ev => {
+    const data = ev.data || {};
+    const sess = (Array.isArray(data.sessions) ? data.sessions : []).map(x => String((x && x.date) || '').slice(0, 10)).filter(d => /^\d{4}-\d\d-\d\d$/.test(d));
+    const cal = Object.keys(data.customCalendar && typeof data.customCalendar === 'object' ? data.customCalendar : {}).map(k => String(k).slice(0, 10)).filter(d => /^\d{4}-\d\d-\d\d$/.test(d));
+    const days = [...sess, ...cal].sort();
+    return { start_date: days.length ? days[0] : null, end_date: days.length ? days[days.length - 1] : null, event_date: days.length ? days[days.length - 1] : null };
+  };
   const events = [
     {
       slug: event.slug, name: event.name, kind: event.kind,
-      points_config: event.points_config, updated_at: event.updated_at
+      points_config: event.points_config, updated_at: event.updated_at, ...listDates(event)
     },
-    ...extraEvents
+    ...extraEvents.map(ev => ({ ...listDates(ev), ...ev }))
   ];
   const calls = [];
   const sandbox = {
@@ -232,7 +241,9 @@ test('site opens at the GDSP home, then Results renders the loaded championship 
 
   assert.equal(vm.runInContext('page', sandbox), 'hub');
   assert.match(getElementById('app').innerHTML, /La piste,<br>entre gentlemen/i);
-  assert.match(getElementById('app').innerHTML, /Championnats en cours/i);
+  assert.match(getElementById('app').innerHTML, /En cours/);
+  assert.doesNotMatch(getElementById('app').innerHTML, /live-banner/);
+  assert.doesNotMatch(getElementById('app').innerHTML, /Cups & trophées/);
 
   await vm.runInContext("round=1;sessionIndex=2;go('manches')", sandbox);
   const resultHtml = getElementById('app').innerHTML;
@@ -1934,9 +1945,15 @@ test('Event kinds endurance, cup, fiesta, trackday : hub, switcher, poids Global
   await new Promise(resolve => setImmediate(resolve));
 
   const hubHtml = getElementById('app').innerHTML;
-  assert.match(hubHtml, /Championnats<\/div><strong>02<\/strong>/);
-  assert.match(hubHtml, /Événements<\/div><strong>07<\/strong>/);
-  assert.match(hubHtml, /Endurances[\s\S]+Cups & trophées[\s\S]+Opens & week-ends[\s\S]+Fiestas[\s\S]+Trackdays/);
+  // Accueil : cartes « En cours » / « À venir » (par catégorie), plus de sections par type ni de bandeau live.
+  // Fixture : toutes les manches sont passées depuis plus de 30 jours (date système 2026-12-15), sauf
+  // « Open Estival » sans manche → à venir ; les 5 autres sont terminées (visibles jusqu'à archivage).
+  assert.match(hubHtml, /En cours<\/div><strong>00<\/strong>/);
+  assert.match(hubHtml, /À venir<\/div><strong>01<\/strong>/);
+  assert.match(hubHtml, /1 open/);
+  assert.doesNotMatch(hubHtml, /eyebrow">En cours</);   // section masquée quand vide
+  assert.match(hubHtml, /eyebrow">À venir<[\s\S]*Open Estival[\s\S]*eyebrow">Terminés<[\s\S]*Porsche Cup/);
+  assert.doesNotMatch(hubHtml, /Cups & trophées|Championnats en cours|Endurances<\/|live-banner/);
   assert.match(hubHtml, /coeff 0\.75/);
   assert.match(hubHtml, /coeff 0\.0/);
   const switcherHtml = getElementById('event-switcher').innerHTML;
@@ -3507,4 +3524,58 @@ test('Onglet Replay des événements : une vidéo MP4 par course, lecture intég
   assert.match(adminHtml,/triggerFreeEventVideoUpload\(\)/);
   assert.match(adminHtml,/<input type="file" id="event-video-input" accept="video\/mp4,\.mp4"/);
   assert.match(adminHtml,/go\('replay'\)/);
+});
+
+test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À venir par catégorie, section En cours et pied de page complet', async () => {
+  // Trois situations : manche passée + manche à venir → en cours ; première manche à venir → à venir ;
+  // dernière manche passée depuis plus de 30 jours → terminé (section « Terminés »).
+  const past = d => ({ date: d + 'T20:00:00Z', track: 'spa', type: 'RACE', results: [], laps: [] });
+  const extraEvents = [
+    { slug: 'live-1', name: 'Champ En Cours', kind: 'championship', points_config: {}, updated_at: '2026-11-20T10:00:00Z',
+      data: { sessions: [past('2026-11-04'), past('2026-12-02')], customCalendar: { '2027-01-14': {}, '2027-01-21': {} } } },
+    { slug: 'next-1', name: 'Cup À Venir', kind: 'cup', points_config: {}, updated_at: '2026-11-01T10:00:00Z',
+      data: { sessions: [], customCalendar: { '2027-02-04': {} } } },
+    { slug: 'done-1', name: 'Endurance Terminée', kind: 'endurance', points_config: {}, updated_at: '2026-09-01T10:00:00Z',
+      data: { sessions: [past('2026-08-05'), past('2026-08-12')] } },
+    { slug: 'live-2', name: 'Fiesta En Cours', kind: 'fiesta', points_config: {}, updated_at: '2026-12-10T10:00:00Z',
+      data: { sessions: [past('2026-12-09')] } }
+  ];
+  // Annuaire global chargé au démarrage : le compteur Pilotes est affiché dès l'ouverture (b).
+  const registry = { a: { nationality: 'FR' }, b: { nationality: 'BE' }, c: { nationality: 'CH' } };
+  const { sandbox, getElementById } = makeBrowser(extraEvents, (url, opts = {}) => {
+    if (url === '/api/global-drivers' && (!opts.method || opts.method === 'GET')) return { ok: true, status: 200, json: async () => ({ drivers: registry }), headers: { get: () => null } };
+    return null;
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setImmediate(resolve));
+  const hubHtml = getElementById('app').innerHTML;
+
+  // (b) Compteur Pilotes : annuaire global (3 pilotes) affiché sans attendre le chargement des événements.
+  assert.match(hubHtml, /Pilotes<\/div><strong>03<\/strong><small class="hub-stat-sub">annuaire GDSP<\/small>/);
+
+  // (a) Le bandeau « Live » au-dessus du héros a disparu ; le bouton LIVE de l'en-tête reste.
+  assert.doesNotMatch(hubHtml, /live-banner/);
+  assert.doesNotMatch(siteSource, /function liveInfoBanner\(/);
+  // Le bouton LIVE de l'en-tête est rendu par site.js (nav-live), le bandeau de l'accueil n'existe plus.
+  assert.match(siteSource, /class="nav-link nav-live"[^>]*>\<span class="nav-live-dot">\<\/span>LIVE/);
+
+  // (c) Cartes : 2 en cours (championnat + fiesta), 1 à venir (cup) ; plus de cartes Championnats / Événements.
+  assert.match(hubHtml, /En cours<\/div><strong>02<\/strong><small class="hub-stat-sub">1 championnat · 1 fiesta<\/small>/);
+  assert.match(hubHtml, /À venir<\/div><strong>01<\/strong><small class="hub-stat-sub">1 cup<\/small>/);
+  assert.doesNotMatch(hubHtml, /hub-stat-lbl">(Championnats|Événements)</);
+
+  // (d) Sous le héros : sections En cours (avec leur catégorie) / À venir / Terminés, plus de « Cups & trophées ».
+  assert.match(hubHtml, /eyebrow">En cours<[\s\S]*Champ En Cours[\s\S]*Fiesta En Cours[\s\S]*eyebrow">À venir<[\s\S]*Cup À Venir[\s\S]*<details class="hub-finished"><summary>Saisons terminées · 2<\/summary>[\s\S]*eyebrow">Terminés<[\s\S]*Endurance Terminée/);
+  assert.doesNotMatch(hubHtml, /Cups & trophées|Championnats en cours/);
+  // Chaque carte montre sa catégorie et, pour un événement à venir, sa 1re manche.
+  assert.match(hubHtml, /tag live">CHAMPIONNAT[\s\S]{0,200}?Champ En Cours/);
+  assert.match(hubHtml, /tag cup">CUP[\s\S]{0,200}?Cup À Venir[\s\S]{0,200}?hub-card-when soon">4 févr\. 2027 · 1re manche/);
+  assert.match(hubHtml, /Champ En Cours[\s\S]{0,300}?Prochaine manche le 21 janv\. 2027/);
+
+  // (e) Pied de page : logo + lien Discord + colonnes de navigation + mentions.
+  assert.match(indexSource, /<footer class="footer">[\s\S]*Rejoindre le Discord/);
+  assert.match(indexSource, /footer-col[\s\S]*Événements[\s\S]*Classement global[\s\S]*footer-col[\s\S]*Suivre[\s\S]*Version mobile/);
+  assert.match(indexSource, /footer-col[\s\S]*Communauté[\s\S]*Code source/);
+  assert.match(indexSource, /id="footer-year"/);
+  assert.match(indexSource, /site\.js\?v=178/);
 });

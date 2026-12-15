@@ -739,30 +739,47 @@ function showrank(x){ranktab=x;render()}function showevent(x){eventtab=x;render(
 
 // ---------- Pages ----------
 // Hub page (only shown in multi mode)
-function liveInfoBanner(){
-  // Petit rappel honnête en haut de l'accueil : la page LIVE existe, son état
-  // dépend de la config (démo, serveur branché, ou rien).
-  if(hasLiveTiming===false)return '';
-  const st=(window.__gdspLive&&window.__gdspLive.status)||null;
-  const mode=st&&st.mode;
-  let text;
-  const srvName=(window.__gdspLive&&window.__gdspLive.server&&window.__gdspLive.server.name)||'';
-  const short=srvName?`${srvName.replace(/\s+$/,'')} — `:'';
-  if(mode==='demo')text='Démonstration : les données affichées sont fictives, pas une course en direct.';
-  else if(mode==='live')text=short+'un serveur est en direct en ce moment.';
-  else if(mode==='mirror')text=short+'capture enregistrée du serveur (pas de direct). Ouvre la page pour le détail.';
-  else if(mode==='stale'||mode==='http-remote')text='Serveur configuré, mais aucune donnée fraîche pour l\'instant.';
-  else text='Pas de session en direct pour le moment. Consultez le calendrier et les derniers résultats.';
-  return `<a class="live-banner" href="/live-timing"><span class="live-banner-dot"></span><span class="live-banner-kicker">Live timing</span><span class="live-banner-text">${esc(text)}</span><span class="live-banner-go">Ouvrir →</span></a>`;
-}
 function hub(){
   const __hubInner=(()=>{
   const byKind=(k)=>events.filter(e=>e.kind===k);
   const champs=byKind('championship'), endurances=byKind('endurance'), cups=byKind('cup'), opens=byKind('open'), fiestas=byKind('fiesta'), trackdays=byKind('trackday'), archives=sortArchivesByEventDate(byKind('archive'));
+  const active=[...champs,...endurances,...cups,...opens,...fiestas,...trackdays];
+  // En cours / À venir / Terminé : « à venir » = rien disputé (calendrier à venir, ou rien d'importé ni
+  // planifié) ; « en cours » = a disputé une manche ET (manche à venir OU dernière manche il y a moins de
+  // 30 jours) ; sinon « terminé » (saison finie, encore visible jusqu'à son archivage par l'admin).
+  const today=new Date().toISOString().slice(0,10);
+  const DAY=864e5;
+  const eventDays=e=>{
+    const sess=(Array.isArray(e.data?.sessions)?e.data.sessions:[]).map(x=>String(x?.date||'').slice(0,10)).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d));
+    const cal=Object.keys(e.data?.customCalendar&&typeof e.data.customCalendar==='object'?e.data.customCalendar:{}).map(k=>String(k).slice(0,10)).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d));
+    return [...sess,...cal].sort();
+  };
+  const fmtDay=d=>new Date(d+'T12:00:00Z').toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});
+  const DAY_RE=/^\d{4}-\d\d-\d\d$/;
+  const eventWindow=e=>{
+    // start_date / end_date viennent de /api/events (disponibles dès l'ouverture, sans charger les données)
+    const start=String(e.start_date||'').slice(0,10), end=String(e.end_date||'').slice(0,10);
+    if(DAY_RE.test(start)&&DAY_RE.test(end))return{start,end};
+    if(DAY_RE.test(start))return{start,end:start};
+    const last=String(e.event_date||'').slice(0,10);
+    if(DAY_RE.test(last))return{start:last,end:last};   // ancienne API : seulement la dernière date
+    const days=eventDays(e);                            // données déjà en mémoire
+    return days.length?{start:days[0],end:days[days.length-1]}:{start:'',end:''};
+  };
+  const isRunning=e=>{
+    const w=eventWindow(e);
+    if(!w.start||w.start>today)return false;         // rien de disputé ni planifié, ou 1re manche à venir
+    if(w.end>=today)return true;                     // déjà commencé, encore une manche à venir
+    if(w.end>=new Date(Date.now()-30*DAY).toISOString().slice(0,10))return true; // terminé depuis peu
+    return !!e.updated_at&&new Date(e.updated_at).getTime()>Date.now()-30*DAY; // saison récente encore active
+  };
+  const pending=e=>{const w=eventWindow(e);return !w.start||w.start>today;};
   function card(e){
     const tag = eventKindTagHtml(e.kind);
     const coef = (e.points_config&&e.points_config.globalCoef!=null)?`<span class="coef">coeff ${formatGlobalCoef(e.points_config.globalCoef)}</span>`:'';
-    return `<a class="event-card" style="display:block;text-decoration:none;color:inherit" href="/evenements/${encodeURIComponent(e.slug)}" onclick="if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();switchEvent('${esc(e.slug)}')">${coef}${tag}<h3>${esc(e.name)}</h3><p class="note">Mis à jour le ${new Date(e.updated_at).toLocaleDateString('fr-FR')}</p><span class="label">Ouvrir →</span></a>`;
+    const w=eventWindow(e);
+    const nextRound=w.end&&w.end>=today?(w.start>today?`${fmtDay(w.start)} · 1re manche`:`Prochaine manche le ${fmtDay(w.end)}`):'';
+    return `<a class="event-card" style="display:block;text-decoration:none;color:inherit" href="/evenements/${encodeURIComponent(e.slug)}" onclick="if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();switchEvent('${esc(e.slug)}')">${coef}${tag}<h3>${esc(e.name)}</h3>${nextRound?`<p class="hub-card-when${e.start_date>today?' soon':''}">${nextRound}</p>`:''}<p class="note">Mis à jour le ${new Date(e.updated_at).toLocaleDateString('fr-FR')}</p><span class="label">Ouvrir →</span></a>`;
   }
   const section=(title,arr)=>arr.length?`<div class="section-head"><div><div class="eyebrow">${title}</div><h2>${arr.length} événement${arr.length>1?'s':''}</h2></div></div><div class="cardlist">${arr.map(card).join('')}</div>`:'';
 
@@ -793,9 +810,15 @@ function hub(){
       <li>Le redémarrage d'une course ou d'un serveur doit rester exceptionnel. Il ne sera accordé qu'à la demande de la majorité des pilotes et selon certaines conditions : bug serveur, problème de connexion, mauvaise mise en place d'un évènement, etc.</li>
     </ol>`;
 
-  // Nombre de pilotes CLASSÉS au GLOBAL (≥5 courses + non exclus par l'admin)
-  // (Appelée une seule fois ici : globalRankingSync la rappelle mais elle est pure et rapide.)
-  const pilotsCount = globalPerformanceRatings().length;
+  const started=active.filter(isRunning);
+  const upcoming=active.filter(pending);
+  const finished=active.filter(e=>!started.includes(e)&&!upcoming.includes(e));
+  const KIND_NAMES={championship:['championnat','championnats'],endurance:['endurance','endurances'],cup:['cup','cups'],open:['open','opens'],fiesta:['fiesta','fiestas'],trackday:['trackday','trackdays']};
+  const kindSummary=arr=>{const n={};for(const e of arr)n[e.kind]=(n[e.kind]||0)+1;return Object.entries(n).map(([k,c])=>c>1?`${c} ${(KIND_NAMES[k]||[k,k+'s'])[1]}`:`1 ${(KIND_NAMES[k]||[k,k])[0]}`).join(' · ');};
+  // Pilotes : annuaire global (chargé au démarrage) → nombre affiché dès l'ouverture ; pilotes classés
+  // au Global (≥ 5 courses) en précision lorsque les données des événements sont déjà en mémoire.
+  const pilotsCount=Object.keys(globalDriverRegistry||{}).length;
+  const ratedCount=events.some(e=>e.__loaded)?globalPerformanceRatings().length:0;
 
   return `
   <div class="hero hub-hero">
@@ -837,10 +860,10 @@ function hub(){
       <div>
         <h3 class="hub-side-h">📊 &nbsp; En un coup d'œil</h3>
         <div class="hub-stats">
-          <div class="hub-stat-card"><div class="hub-stat-lbl">Championnats</div><strong>${String(champs.length).padStart(2,'0')}</strong></div>
-          <div class="hub-stat-card"><div class="hub-stat-lbl">Événements</div><strong>${String(champs.length+endurances.length+cups.length+opens.length+fiestas.length+trackdays.length).padStart(2,'0')}</strong></div>
-          <div class="hub-stat-card"><div class="hub-stat-lbl">Archives</div><strong>${String(archives.length).padStart(2,'0')}</strong></div>
-          <div class="hub-stat-card"><div class="hub-stat-lbl">Pilotes</div><strong>${pilotsCount||'—'}</strong></div>
+          <div class="hub-stat-card"><div class="hub-stat-lbl">En cours</div><strong>${String(started.length).padStart(2,'0')}</strong><small class="hub-stat-sub">${esc(kindSummary(started)||'Aucun événement démarré')}</small></div>
+          <div class="hub-stat-card"><div class="hub-stat-lbl">À venir</div><strong>${String(upcoming.length).padStart(2,'0')}</strong><small class="hub-stat-sub">${esc(kindSummary(upcoming)||'Rien d\'annoncé')}</small></div>
+          <div class="hub-stat-card"><div class="hub-stat-lbl">Archives</div><strong>${String(archives.length).padStart(2,'0')}</strong><small class="hub-stat-sub">saisons passées</small></div>
+          <div class="hub-stat-card"><div class="hub-stat-lbl">Pilotes</div><strong>${pilotsCount?String(pilotsCount).padStart(2,'0'):'—'}</strong><small class="hub-stat-sub">annuaire GDSP${ratedCount?` · ${ratedCount} classés Global`:''}</small></div>
         </div>
       </div>
 
@@ -934,6 +957,15 @@ function hub(){
     .hub-stat-card{background:rgba(247,236,213,.06);border:1px solid #d8a34740;padding:12px 14px;border-left:3px solid #d8a347}
     .hub-stat-lbl{font-size:10px;letter-spacing:2px;color:#c9bfab;font-weight:700;text-transform:uppercase}
     .hub-stat-card strong{font-family:'Bebas Neue',sans-serif;font-size:28px;color:#f7ecd5;letter-spacing:1px;display:block;line-height:1;margin-top:4px}
+    .hub-stat-sub{display:block;margin-top:6px;font-size:10.5px;line-height:1.4;color:#bdb29c;letter-spacing:.2px}
+    .hub-card-when{margin:4px 0 0;font-size:12px;font-weight:700;letter-spacing:.5px;color:#a93828}
+    .hub-card-when.soon{color:#2d6a4f}
+    .hub-finished{margin-top:26px}
+    .hub-finished>summary{cursor:pointer;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#6d726c;padding:10px 0;border-top:1px solid var(--line);list-style:none}
+    .hub-finished>summary::-webkit-details-marker{display:none}
+    .hub-finished>summary::before{content:'+ ';}
+    .hub-finished[open]>summary::before{content:'− ';}
+    .hub-finished[open]>summary{color:var(--red)}
 
     /* Where */
     .hub-where p{font-size:13px;color:#d1cbbd;line-height:1.6;margin:6px 0 10px}
@@ -954,16 +986,13 @@ function hub(){
     }
   </style>
   <div id="hub-sections" style="margin-top:32px">
-    ${section('Championnats en cours',champs)}
-    ${section('Endurances',endurances)}
-    ${section('Cups & trophées',cups)}
-    ${section('Opens & week-ends',opens)}
-    ${section('Fiestas',fiestas)}
-    ${section('Trackdays',trackdays)}
-    ${archives.length?`<details style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px">${groupArchivesByYear(archives).map((yg,_,allY)=>`${yg.year?`<div class="archive-year-divider" role="separator" aria-label="Année ${esc(yg.year)}"><span>${esc(yg.year)}</span></div>`:(allY.length>1?`<div class="archive-year-divider" role="separator"><span>Sans date</span></div>`:'')}<div class="cardlist">${yg.items.map(card).join('')}</div>`).join('')}</div></details>`:''}
+    ${section('En cours',started)}
+    ${section('À venir',upcoming)}
+    ${finished.length?`<details class="hub-finished"><summary>Saisons terminées · ${finished.length}</summary>${section('Terminés',finished)}</details>`:''}
+    ${archives.length?`<details id="hub-archives" style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px">${groupArchivesByYear(archives).map((yg,_,allY)=>`${yg.year?`<div class="archive-year-divider" role="separator" aria-label="Année ${esc(yg.year)}"><span>${esc(yg.year)}</span></div>`:(allY.length>1?`<div class="archive-year-divider" role="separator"><span>Sans date</span></div>`:'')}<div class="cardlist">${yg.items.map(card).join('')}</div>`).join('')}</div></details>`:''}
     ${(!events.length)?'<p class="note">Aucun événement configuré pour l\'instant.</p>':''}
   </div>`;  })();
-  return `${liveInfoBanner()}`+__hubInner;
+  return __hubInner;
 }
 
 // Global ranking across all events — shown only in multi mode, built on demand
@@ -8099,6 +8128,7 @@ function renderView(){
       const back=document.getElementById('mobile-admin-back');if(back)back.hidden=false;
     }
   }
+  try{const y=document.getElementById('footer-year');if(y)y.textContent=String(new Date().getFullYear());}catch(_){}
   render();
 })();
 

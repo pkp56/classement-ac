@@ -36,14 +36,6 @@ nav a.nav-live:hover{background:rgba(156,48,33,.32);border-color:#d7a347}
 nav a.nav-live .nav-live-dot{width:7px;height:7px;border-radius:50%;background:#c0392b;box-shadow:0 0 0 0 rgba(192,57,43,.7);animation:pulseLive 1.8s infinite}
 @keyframes pulseLive{0%{box-shadow:0 0 0 0 rgba(192,57,43,.6)}70%{box-shadow:0 0 0 7px rgba(192,57,43,0)}100%{box-shadow:0 0 0 0 rgba(192,57,43,0)}}
 .right{margin-left:auto;color:#d2a55f;font-size:11px;letter-spacing:2px;font-weight:bold;white-space:nowrap}
-/* Bandeau d'accueil vers le live timing */
-.live-banner{display:flex;align-items:center;gap:12px;margin:18px 0 0;padding:11px 15px;background:#132d35;color:#e9dec6;text-decoration:none;border-left:4px solid #d7a347;font-size:12.5px}
-.live-banner:hover{background:#1a3b45}
-.live-banner .live-banner-dot{width:8px;height:8px;border-radius:50%;background:#c0392b;flex:none;box-shadow:0 0 0 0 rgba(192,57,43,.7);animation:pulseLive 1.8s infinite}
-.live-banner .live-banner-kicker{font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:#d7a347;font-weight:bold;white-space:nowrap}
-.live-banner .live-banner-text{color:#ddd3bd}
-.live-banner .live-banner-go{margin-left:auto;color:#f8f2e4;font-weight:bold;white-space:nowrap}
-@media(max-width:620px){.live-banner{flex-wrap:wrap}.live-banner .live-banner-go{margin-left:0}}
 .event-switcher{display:flex;align-items:center;gap:6px}
 .event-switcher select{background:#1c3a43;color:#f4ecd8;border:1px solid #3b5a64;padding:6px 8px;font:inherit;font-size:11px;letter-spacing:.5px;max-width:360px}
 .event-switcher select option.archive-year-sep{color:#d7a347;font-weight:800;letter-spacing:1.2px}
@@ -121,7 +113,23 @@ select{min-width:180px}
 .event-card:hover{border-color:var(--red);transform:translateY(-2px)}
 .event-card h3{margin:8px 0 6px;font-size:24px}
 .event-card .coef{float:right;font-size:11px;color:#6d726c;letter-spacing:1px;text-transform:uppercase}
-.footer{background:#102a32;color:#ddceb1;padding:28px 35px;font-size:11px;letter-spacing:1.5px;text-align:center}
+.footer{background:#102a32;color:#ddceb1;border-top:3px solid #d7a347;margin-top:40px;font-size:12px;letter-spacing:.3px}
+.footer a{color:#e9dec6}
+.footer-inner{max-width:1280px;margin:0 auto;padding:34px 35px 22px;display:grid;grid-template-columns:minmax(260px,1.1fr) 2fr;gap:30px;align-items:start}
+.footer-brand{display:grid;grid-template-columns:46px 1fr;gap:4px 12px;align-items:center}
+.footer-brand img{grid-row:1/3;width:46px;height:46px;object-fit:contain;background:#f4ecd8;padding:3px}
+.footer-id b{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:2px;color:#f7ecd5}
+.footer-id span{display:block;font-size:10px;letter-spacing:2.4px;text-transform:uppercase;color:#d7a347}
+.footer-brand p{grid-column:1/-1;margin:10px 0 0;font-size:12.5px;line-height:1.6;color:#bdb29c}
+.footer-discord{grid-column:1/-1;justify-self:start;margin-top:10px;padding:8px 12px;background:#173a45;border:1px solid #d8a34760;color:#f7ecd5!important;font-size:11px;font-weight:700;letter-spacing:1.6px;text-decoration:none}
+.footer-discord:hover{background:#1d4755}
+.footer-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.footer-col h4{margin:0 0 8px;font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:14px;letter-spacing:2px;color:#d7a347;text-transform:uppercase}
+.footer-col a{display:block;padding:3px 0;color:#ddceb1;font-size:12px;text-decoration:none}
+.footer-col a:hover{color:#fff;text-decoration:underline}
+.footer-bottom{max-width:1280px;margin:0 auto;padding:14px 35px 20px;border-top:1px solid rgba(255,255,255,.12);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:10.5px;letter-spacing:1.2px;color:#a99f8c}
+.footer-bottom a{color:#c9bfab}
+@media(max-width:860px){.footer-inner{grid-template-columns:1fr;gap:20px;padding:26px 20px 14px}.footer-cols{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.footer-bottom{padding:12px 20px 16px}}
 .bar{height:8px;background:#d9cdb6}
 .bar i{display:block;background:#a93828;height:100%}
 .admin-input{padding:11px;background:#fbf7ec;border:1px solid #b3a78e;color:var(--ink);font:inherit;min-width:240px}
@@ -623,7 +631,38 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 </header>
 <div class="page" id="app"></div>
 <div id="poster-lightbox" class="poster-lightbox" onclick="closePosterLightbox()"><button type="button" class="poster-lightbox-close" onclick="closePosterLightbox()">✕ FERMER</button><img id="poster-lightbox-img" src="" alt="Affiche de l'événement" onclick="event.stopPropagation()"></div>
-<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires. <a href="/mobile/">Version mobile installable</a> · <span>Drapeaux : <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener noreferrer">Twemoji</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span></footer>
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src="/assets/logo.png" alt="Logo GDSP" width="46" height="46" loading="lazy">
+      <div class="footer-id"><b>GDSP</b><span>Gentleman Drivers Project</span></div>
+      <p>Compétition le mercredi, arsouille entre copains toujours. Championnats, cups et opens sur Assetto Corsa, avec une passion pour le simracing historique et vintage.</p>
+      <a class="footer-discord" href="https://discord.gg/kDZXwRgRS" target="_blank" rel="noopener">Rejoindre le Discord ↗</a>
+    </div>
+    <nav class="footer-cols" aria-label="Pied de page">
+      <div class="footer-col">
+        <h4>Événements</h4>
+        <a href="/">Tous les événements</a>
+        <a href="/" onclick="event.preventDefault();go('accueil');setTimeout(()=>{const d=document.getElementById('hub-archives');if(d){d.open=true;d.scrollIntoView({behavior:'smooth'})}},80)">Saisons archivées</a>
+        <a href="/" onclick="event.preventDefault();go('global')">Classement global</a>
+        <a href="/" onclick="event.preventDefault();go('gpilote')">Annuaire pilotes</a>
+      </div>
+      <div class="footer-col">
+        <h4>Suivre</h4>
+        <a href="/commission">Commission de course</a>
+        <a href="/mobile/">Version mobile installable</a>
+        <a href="/docs/reglement-piste-gdsp-v2024-12.pdf" target="_blank" rel="noopener">Règlement de piste (PDF)</a>
+      </div>
+      <div class="footer-col">
+        <h4>Communauté</h4>
+        <a href="https://discord.gg/kDZXwRgRS" target="_blank" rel="noopener">Discord GDSP</a>
+        <a href="https://github.com/pkp56/classement-ac" target="_blank" rel="noopener">Code source du site</a>
+        <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener">Drapeaux : Twemoji (CC BY 4.0)</a>
+      </div>
+    </nav>
+  </div>
+  <div class="footer-bottom"><span>© <span id="footer-year">2026</span> GDSP — Classements et résultats communautaires</span><span>Assetto Corsa est une marque de Kunos Simulazioni · Site indépendant</span></div>
+</footer>
 <!-- Scripts principaux : infobulles de profil, application, calculs et pénalités. -->
 <script src="/patches-v43.js?v=97"></script>
 <script src="/assets/global-rating.js?v=1"></script>
@@ -633,7 +672,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=177"></script>
+<script src="/site.js?v=178"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>
