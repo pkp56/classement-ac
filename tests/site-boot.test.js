@@ -3575,7 +3575,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=179/);
+  assert.match(indexSource, /site\.js\?v=180/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3593,4 +3593,30 @@ test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l�
   const html = getElementById('app').innerHTML;
   assert.equal(eyebrow(html), 'GDSP / Global · tous les événements');
   assert.match(html, /Classement GLOBAL Discord/);
+});
+
+test('Page Résultats d’un événement : pas de phrase d’introduction, menus déroulants GDSP et podium mis en avant', async () => {
+  const { sandbox } = makeBrowser();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setImmediate(resolve));
+  const html = vm.runInContext("round=1;sessionIndex=2;eventtab='resultats';manche()", sandbox);
+  // La phrase « Toutes les sessions importées, regroupées par date. » a disparu de l'en-tête.
+  assert.doesNotMatch(html, /Toutes les sessions importées/);
+  assert.match(html, /<h1>Les manches<\/h1><div class="controls ev-result-controls">/);
+  // Les deux sélecteurs (manche, session) sont identifiés et stylés par .ev-result-controls.
+  assert.match(html, /<select aria-label="Manche" onchange="round=\+this\.value;sessionIndex=0;eventtab='resultats';render\(\)">/);
+  assert.match(html, /<select aria-label="Session" onchange="sessionIndex=\+this\.value;eventtab='resultats';render\(\)">/);
+  assert.match(indexSource, /\.ev-result-controls select\{[^}]*background:#132d35/);
+  assert.match(indexSource, /\.ev-result-controls select:hover\{[^}]*border-color:#d7a347/);
+  // Podium : 3 cartes (1er, 2e, 3e) au-dessus du tableau, avec temps / écarts et points.
+  const podium = html.slice(html.indexOf('class="ev-podium"'), html.indexOf('<p class="note">Classement officiel'));
+  assert.match(podium, /ev-podium-card p1[\s\S]*?ev-podium-pos">1<small>er<\/small>/);
+  assert.match(podium, /ev-podium-card p2[\s\S]*?ev-podium-pos">2<small>e<\/small>/);
+  assert.match(podium, /ev-podium-card p3[\s\S]*?ev-podium-pos">3<small>e<\/small>/);
+  assert.match(podium, /Temps de course <b>\d+:\d\d\.\d\d\d<\/b>/);
+  assert.match(podium, /Écart au vainqueur <b>\+\d+\.\d{3} s<\/b>/);
+  assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
+  assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
+  assert.match(indexSource, /site\.js\?v=180/);
 });

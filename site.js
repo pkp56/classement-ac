@@ -3237,8 +3237,23 @@ function manche(){
   const headers=s.type==='QUALIFY'
     ?['Pos.','Pilote','Équipe','Tours','Meilleur tour','Pénal.','Pts']
     :['Pos.','Pilote','Équipe','Grille','Tours','Meilleur tour','Pénal.','Écart / tête','Écart / préc.','Pts'];
+  // Podium mis en avant : les 3 premiers classés (hors DQ / DNF / DNS) de la session.
+  const classified=x=>!x._dq&&!x.comDNF&&!x.comDNS&&Number.isFinite(x._t)&&x._t<1e17;
+  const podiumDrivers=s.type==='QUALIFY'
+    ?rows.filter(x=>Number.isFinite(x._adjustedBest??x.best)&&(x._adjustedBest??x.best)<1e17).slice(0,3)
+    :rows.filter(classified).slice(0,3);
+  const raceTotal=ms=>ms>=3600000?raceClock(ms,0):fmt(ms);
+  const podiumHtml=podiumDrivers.length?`<div class="ev-podium" aria-label="Podium">${podiumDrivers.map((x,i)=>{
+    const p=i+1,lead=podiumDrivers[0];
+    const pts=ptsMap.get(x.id)||0;
+    const fl=flHolder&&flHolder.id===x.id&&flHolder.pts>0;
+    const time=s.type==='QUALIFY'
+      ?`Meilleur tour <b>${fmt(x._adjustedBest??x.best)}</b>`
+      :(p===1?`Temps de course <b>${raceTotal(x._t)}</b>`:`Écart au vainqueur <b>${gapTo(x,lead)}</b>`);
+    return `<div class="ev-podium-card p${p}">${pts>0?`<span class="ev-podium-pts">+${pts} pt${pts>1?'s':''}</span>`:''}<div class="ev-podium-pos">${p}<small>${p===1?'er':'e'}</small></div><div class="ev-podium-name">${driverFlag(x.id)}<span>${esc(x.name)}</span></div><div class="ev-podium-team">${esc(x.team||'—')}${fl?` <span class="tag" title="Meilleur tour en course">meilleur tour</span>`:''}</div><div class="ev-podium-time">${time}</div></div>`;
+  }).join('')}</div>`:'';
   const shareBtn=rows.length?`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2><button type="button" class="btn secondary small" onclick="downloadSessionPodiumCard()">📸 Fiche Résultat complet (Discord PNG)</button></div>`:`<h2>${esc(track(s.track)||r.track)} · ${s.type==='QUALIFY'?'Qualification':'Course'}</h2>`;
-  return `${head('résultats','Les manches','Toutes les sessions importées, regroupées par date.')}<div class="controls"><select onchange="round=+this.value;sessionIndex=0;eventtab='resultats';render()">${rs.map((x,i)=>`<option value="${i}" ${i===round?'selected':''}>Manche ${i+1} · ${esc(x.track)}</option>`).join('')}</select><select onchange="sessionIndex=+this.value;eventtab='resultats';render()">${r.sessions.map((x,i)=>`<option value="${i}" ${i===sessionIndex?'selected':''}>${x.type==='QUALIFY'?'Qualification':'Course '+r.sessions.slice(0,i+1).filter(y=>y.type==='RACE').length}${r.tracks&&r.tracks.length>1?' · '+esc(track(x.track)):''}</option>`).join('')}</select><span class="tag">${date(r.date)}</span></div>${tabs([['resultats','Résultats'],...(s.type==='RACE'?[['analyse','Analyse après-course'],['collisions','Collisions entre pilotes']]:[])],eventtab,'showevent')}<div class="panel">${s.type==='RACE'&&eventtab==='analyse'?renderRaceAnalysis(s):eventtab==='collisions'?`<h2>Incidents enregistrés</h2><p class="note">Événements bruts entre voitures en course, sans attribution de responsabilité.</p>${table(['#','Pilote','Autre pilote','Vitesse','Temps de course'],eventrows)}`:`${shareBtn}<p class="note">Classement officiel : meilleur tour pour les qualifications, ordre d'arrivée (avec pénalités Commission) pour les courses.</p>${table(headers,resultrows)}`}</div>`;
+  return `${head('résultats','Les manches')}<div class="controls ev-result-controls"><select aria-label="Manche" onchange="round=+this.value;sessionIndex=0;eventtab='resultats';render()">${rs.map((x,i)=>`<option value="${i}" ${i===round?'selected':''}>Manche ${i+1} · ${esc(x.track)}</option>`).join('')}</select><select aria-label="Session" onchange="sessionIndex=+this.value;eventtab='resultats';render()">${r.sessions.map((x,i)=>`<option value="${i}" ${i===sessionIndex?'selected':''}>${x.type==='QUALIFY'?'Qualification':'Course '+r.sessions.slice(0,i+1).filter(y=>y.type==='RACE').length}${r.tracks&&r.tracks.length>1?' · '+esc(track(x.track)):''}</option>`).join('')}</select><span class="tag">${date(r.date)}</span></div>${tabs([['resultats','Résultats'],...(s.type==='RACE'?[['analyse','Analyse après-course'],['collisions','Collisions entre pilotes']]:[])],eventtab,'showevent')}<div class="panel">${s.type==='RACE'&&eventtab==='analyse'?renderRaceAnalysis(s):eventtab==='collisions'?`<h2>Incidents enregistrés</h2><p class="note">Événements bruts entre voitures en course, sans attribution de responsabilité.</p>${table(['#','Pilote','Autre pilote','Vitesse','Temps de course'],eventrows)}`:`${shareBtn}${podiumHtml}<p class="note">Classement officiel : meilleur tour pour les qualifications, ordre d'arrivée (avec pénalités Commission) pour les courses.</p>${table(headers,resultrows)}`}</div>`;
 }
 
 let __gdspLogoImgPromise=null;
