@@ -2756,11 +2756,19 @@ function circuitReplayProjector(data){
     for(const car of data.cars)for(const s of car.samples){if(!s)continue;b.minX=Math.min(b.minX,s[0]);b.maxX=Math.max(b.maxX,s[0]);b.minZ=Math.min(b.minZ,s[1]);b.maxZ=Math.max(b.maxZ,s[1]);}
     if(!Number.isFinite(b.minX))b={minX:0,maxX:1,minZ:0,maxZ:1};
   }
-  // Même projection que la fiche circuit (tools/lib/circuit-round.js `project`).
-  const w=CIRCUIT_VIEW.w-CIRCUIT_VIEW.pad*2,h=CIRCUIT_VIEW.h-CIRCUIT_VIEW.pad*2;
-  const scale=Math.min(w/((b.maxX-b.minX)||1),h/((b.maxZ-b.minZ)||1));
-  const offX=CIRCUIT_VIEW.pad+(w-(b.maxX-b.minX)*scale)/2,offY=CIRCUIT_VIEW.pad+(h-(b.maxZ-b.minZ)*scale)/2;
-  return {x:x=>offX+(x-b.minX)*scale,y:z=>offY+(z-b.minZ)*scale,scale};
+  // Le tracé est dessiné dans le repère monde d'Assetto Corsa (x → droite, z → bas) et le
+  // `viewBox` encadre le circuit avec une marge de 8 % : la carte remplit l'écran quel que soit
+  // le dessin du circuit (circuit long et étroit, ou compact et large), sans bandes vides.
+  const w=Math.max(1,(b.maxX-b.minX)||1),h=Math.max(1,(b.maxZ-b.minZ)||1);
+  const margin=Math.max(w,h)*0.08;
+  const maxDim=Math.max(w,h);
+  const road=Math.max(6,maxDim*0.030);          // largeur de la route, proportionnelle au circuit
+  const carLen=Math.max(8,maxDim*0.028);        // longueur d'une voiture à l'écran
+  return {
+    bounds:b,w,h,margin,maxDim,road,carLen,
+    x:x=>x,y:z=>z,scale:1,
+    viewBox:`${(b.minX-margin).toFixed(1)} ${(b.minZ-margin).toFixed(1)} ${(w+2*margin).toFixed(1)} ${(h+2*margin).toFixed(1)}`
+  };
 }
 // Cap d'une voiture à chaque échantillon : direction du déplacement vers l'échantillon suivant
 // (en radians, atan2(dz, dx), comme la projection x → droite, z → bas). Quand la voiture est
@@ -2805,14 +2813,29 @@ function circuitReplaySampleAt(car,t,stepMs){
 }
 function circuitReplayMapHtml(data){
   const proj=circuitReplayProjector(data);
-  const trackPath=data.line?data.line.points.map((p,i)=>`${i?'L':'M'}${proj.x(p[0]).toFixed(1)} ${proj.y(p[1]).toFixed(1)}`).join(' '):'';
-  const trackPaths=trackPath?`<path class="cir-replay-track" d="${trackPath}"/><path class="cir-replay-center" d="${trackPath}"/>`:'';
-  const start=data.line?`<circle class="cir-replay-start" cx="${proj.x(data.line.points[0][0]).toFixed(1)}" cy="${proj.y(data.line.points[0][1]).toFixed(1)}" r="6"/>`:'';
+  const trackPath=data.line?data.line.points.map((p,i)=>`${i?'L':'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' '):'';
+  const start=data.line?`<g class="cir-replay-start" transform="translate(${data.line.points[0][0].toFixed(1)} ${data.line.points[0][1].toFixed(1)})"><line x1="${(-proj.road*0.55).toFixed(1)}" y1="0" x2="${(proj.road*0.55).toFixed(1)}" y2="0" stroke-width="${Math.max(1,proj.road*0.14).toFixed(1)}"/></g>`:'';
   const carColor=i=>RACE_CHART_PALETTE[i%RACE_CHART_PALETTE.length];
-  const cars=data.cars.map((c,i)=>`<g class="cir-replay-car" data-i="${i}" visibility="hidden"><circle r="7.5" fill="${carColor(i)}" stroke="#f8f2e4" stroke-width="1.6"/><polygon class="cir-replay-nose" points="12.5,0 6,-3.6 6,3.6"/><text x="12" y="4.2">${esc(String(c.name||'Pilote').slice(0,18))}</text></g>`).join('');
+  const carSvg=(c,i)=>`<g class="cir-replay-car" data-i="${i}" visibility="hidden"><title>${esc(c.name||'Pilote')}</title>`
+      +`<g class="cir-replay-body" transform="scale(${proj.carLen.toFixed(1)})">`
+      +`<rect class="cir-replay-wheel" x="-0.34" y="-0.36" width="0.20" height="0.10" rx="0.04"/>`
+      +`<rect class="cir-replay-wheel" x="-0.34" y="0.26" width="0.20" height="0.10" rx="0.04"/>`
+      +`<rect class="cir-replay-wheel" x="0.14" y="-0.36" width="0.20" height="0.10" rx="0.04"/>`
+      +`<rect class="cir-replay-wheel" x="0.14" y="0.26" width="0.20" height="0.10" rx="0.04"/>`
+      +`<path class="cir-replay-shell" fill="${carColor(i)}" d="M0.5 0 L0.30 -0.24 L-0.40 -0.24 Q-0.5 -0.24 -0.5 -0.13 L-0.5 0.13 Q-0.5 0.24 -0.40 0.24 L0.30 0.24 Z"/>`
+      +`<ellipse class="cir-replay-cockpit" cx="-0.04" cy="0" rx="0.15" ry="0.12"/>`
+      +`</g>`
+      +`<text class="cir-replay-label" x="0" y="${(proj.carLen*0.92).toFixed(1)}" text-anchor="middle" font-size="${(proj.carLen*0.78).toFixed(1)}">${esc(String(c.name||'Pilote').slice(0,16))}</text>`
+      +`</g>`;
+  const cars=data.cars.map(carSvg).join('');
   const chips=data.cars.map((c,i)=>`<button type="button" class="cir-replay-chip ${circuitReplayFollow===String(i)?'active':''}" style="--c:${carColor(i)}" onclick="circuitReplayToggleFollow(${i})" title="Suivre ${esc(c.name)}"><i></i>${esc(c.name)}</button>`).join('');
   const noLine=data.line?'':'<div class="cir-replay-noline">Tracé du circuit indisponible (fast_lane.ai absent du serveur) : seuls les déplacements sont affichés.</div>';
-  return `<div class="cir-replay-stage">${noLine}<svg id="cir-replay-svg" viewBox="0 0 ${CIRCUIT_VIEW.w} ${CIRCUIT_VIEW.h}" role="img" aria-label="Replay de la course sur le circuit">${trackPaths}${start}${cars}</svg><span class="cir-map-tag">REPLAY · ${esc(data.track.id||'')}${data.track.layout?' · '+esc(data.track.layout):''}</span></div>`
+  const trackPaths=trackPath
+    ?`<path class="cir-replay-glow" d="${trackPath}" stroke-width="${(proj.road*1.35).toFixed(1)}"/>`
+      +`<path class="cir-replay-track" d="${trackPath}" stroke-width="${proj.road.toFixed(1)}"/>`
+      +`<path class="cir-replay-center" d="${trackPath}" stroke-width="${Math.max(1,proj.road*0.09).toFixed(1)}" stroke-dasharray="${(proj.road*0.55).toFixed(1)} ${(proj.road*0.45).toFixed(1)}"/>`
+    :'';
+  return `<div class="cir-replay-stage">${noLine}<svg id="cir-replay-svg" viewBox="${proj.viewBox}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Replay de la course sur le circuit">${trackPaths}${start}${cars}</svg><span class="cir-map-tag">REPLAY · ${esc(data.track.id||'')}${data.track.layout?' · '+esc(data.track.layout):''}</span></div>`
     +`<div class="cir-replay-controls"><button type="button" class="btn small" id="cir-replay-play" onclick="circuitReplayTogglePlay()">▶ Lecture</button>`
     +`<span id="cir-replay-time" class="cir-replay-time">0:00 / ${fmtReplayClock(data.durationMs)}</span>`
     +`<input id="cir-replay-slider" type="range" min="0" max="${Math.max(1,data.durationMs)}" step="${data.stepMs}" value="${Math.min(circuitReplayTimeMs,data.durationMs)}" oninput="circuitReplaySeek(+this.value)" aria-label="Position dans la course">`
@@ -2845,7 +2868,8 @@ function circuitReplayDraw(){
     if(!p){el.setAttribute('visibility','hidden');return;}
     el.setAttribute('visibility','visible');
     const deg=circuitReplayHeadingAt(v.dirs[i],t,v.data.stepMs)*180/Math.PI;
-    el.setAttribute('transform',`translate(${v.proj.x(p.x).toFixed(1)} ${v.proj.y(p.z).toFixed(1)}) rotate(${deg.toFixed(1)})`);
+    el.setAttribute('transform',`translate(${v.proj.x(p.x).toFixed(1)} ${v.proj.y(p.z).toFixed(1)})`);
+    if(v.bodies[i])v.bodies[i].setAttribute('transform',`rotate(${deg.toFixed(1)}) scale(${v.proj.carLen.toFixed(1)})`);
     el.classList.toggle('followed',circuitReplayFollow===String(i));
     if(circuitReplayFollow===String(i)&&v.lap)v.lap.textContent=p.lap?`Tour ${p.lap}`:'';
   });
@@ -2895,7 +2919,7 @@ function circuitReplayMount(){
   // Changement de replay (autre manche ou autre course) : on repart du début, sans suivi.
   if(circuitReplayMounted!==name){circuitReplayMounted=name;circuitReplayTimeMs=0;circuitReplayPlaying=false;circuitReplayFollow='';}
   if(circuitReplayTimeMs>data.durationMs)circuitReplayTimeMs=0;
-  circuitReplayView={data,proj:circuitReplayProjector(data),dirs:data.cars.map(circuitReplayHeadings),cars:[...svg.querySelectorAll('.cir-replay-car')],svg,time:document.getElementById('cir-replay-time'),lap:document.getElementById('cir-replay-lap'),slider:document.getElementById('cir-replay-slider')};
+  circuitReplayView={data,proj:circuitReplayProjector(data),dirs:data.cars.map(circuitReplayHeadings),cars:[...svg.querySelectorAll('.cir-replay-car')],bodies:[...svg.querySelectorAll('.cir-replay-body')],svg,time:document.getElementById('cir-replay-time'),lap:document.getElementById('cir-replay-lap'),slider:document.getElementById('cir-replay-slider')};
   circuitReplayDraw();circuitReplayUpdatePlayButton();
   if(circuitReplayPlaying&&!circuitReplayRaf&&typeof requestAnimationFrame==='function')circuitReplayRaf=requestAnimationFrame(circuitReplayTick);
 }
