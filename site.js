@@ -2876,7 +2876,7 @@ function circuitReplayDraw(){
     if(!p){el.setAttribute('visibility','hidden');return;}
     el.setAttribute('visibility','visible');
     const deg=circuitReplayHeadingAt(v.dirs[i],t,v.data.stepMs)*180/Math.PI+v.proj.rotate;
-    el.setAttribute('transform',`translate(${v.proj.x(p.x).toFixed(1)} ${v.proj.y(p.z).toFixed(1)})`);
+    el.setAttribute('transform',`translate(${v.proj.x(p.x,p.z).toFixed(1)} ${v.proj.y(p.x,p.z).toFixed(1)})`);
     if(v.bodies[i])v.bodies[i].setAttribute('transform',`rotate(${deg.toFixed(1)}) scale(${v.proj.carLen.toFixed(1)})`);
     el.classList.toggle('followed',circuitReplayFollow===String(i));
     if(circuitReplayFollow===String(i)&&v.lap)v.lap.textContent=p.lap?`Tour ${p.lap}`:'';

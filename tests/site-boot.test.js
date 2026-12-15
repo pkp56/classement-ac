@@ -3653,7 +3653,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=186/);
+  assert.match(indexSource, /site\.js\?v=187/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3696,7 +3696,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=186/);
+  assert.match(indexSource, /site\.js\?v=187/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3831,5 +3831,23 @@ test('Onglet Circuit : replay de la course sur la carte (positions, lecture, sui
   vm.runInContext('circuitReplaySeek(495)',sandbox);
   assert.equal(fakeCars[1].attrs.visibility,'hidden','Bob hors piste : masqué');
   assert.ok(svg.cls.has('following'),'les autres voitures sont atténuées quand on suit un pilote');
+  sandbox.document.getElementById=original;
+
+  // Circuit vertical (quart de tour) : les voitures doivent rester sur le tracé, c'est-à-dire
+  // être posées avec les deux coordonnées projetées (x et z), pas avec une seule.
+  const portraitData={v:1,intervalMs:33,frames:31,durationMs:990,stepMs:495,stepFrames:15,track:{id:'monza',layout:'gp'},
+    line:{bounds:{minX:0,maxX:100,minZ:0,maxZ:300},points:[[0,0],[100,0],[100,300],[0,300],[0,0]],lengthM:800},
+    cars:[{name:'Alice',samples:[[50,20,0],[50,150,0],[50,280,0]],laps:[0,0,1],lapTimes:[90000]}]};
+  const carsP=[{attrs:{},cls:new Set(),setAttribute(k,v){this.attrs[k]=v;},classList:{toggle(k,on){if(on)carsP[0].cls.add(k);else carsP[0].cls.delete(k);}}}], bodiesP=[{attrs:{},setAttribute(k,v){this.attrs[k]=v;}}];
+  const svgP={closest:()=>({dataset:{replay:'portrait.acreplay'}}),querySelectorAll:sel=>sel==='.cir-replay-body'?bodiesP:carsP,cls:new Set(),classList:{toggle(){}}};
+  vm.runInContext(`circuitReplayData.set('portrait.acreplay',{state:'ready',data:${JSON.stringify(portraitData)}})`,sandbox);
+  sandbox.document.getElementById=id=>id==='cir-replay-svg'?svgP:original(id);
+  vm.runInContext('circuitReplayMount();circuitReplaySeek(0)',sandbox);
+  const m=/^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(carsP[0].attrs.transform||'');
+  assert.ok(m,'position projetée valide : '+(carsP[0].attrs.transform||''));
+  const [tx,ty]=[Number(m[1]),Number(m[2])];
+  const vbP=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const p=circuitReplayProjector(circuitReplayData.get('portrait.acreplay').data);return {vb:p.viewBox};})())`,sandbox)).vb.split(' ').map(Number);
+  assert.ok(tx>=vbP[0]&&tx<=vbP[0]+vbP[2]&&ty>=vbP[1]&&ty<=vbP[1]+vbP[3],'la voiture est dans le cadrage');
+  assert.ok(Math.abs(tx-20)<0.6&&Math.abs(ty-50)<0.6,'la voiture est sur la ligne du tracé (x=50, z=20 → 20, 50)');
   sandbox.document.getElementById=original;
 });
