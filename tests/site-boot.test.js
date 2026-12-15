@@ -833,13 +833,18 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.match(updatedEvHome, /<a class="ev-register" href="https:\/\/example.org\/inscription" target="_blank"/);
   assert.match(updatedEvHome,/Inscriptions<svg aria-hidden="true"/);
   assert.match(updatedEvHome, /Briefing spécial championnat historique\./);
-  assert.match(updatedEvHome, /href="https:\/\/example\.com\/briefing"[^>]*>Consignes<\/a>/);
+  assert.match(updatedEvHome, /href="https:\/\/example\.com\/briefing"[^>]*>[\s\S]{0,600}?Consignes<\/span><\/a>/);
+  assert.match(updatedEvHome, /class="ev-link-pill"/,'les liens du briefing deviennent des pastilles avec icône');
   assert.match(updatedEvHome, /href="https:\/\/example\.com\/format"/);
   assert.match(updatedEvHome, /Distance minimale/);
-  assert.match(updatedEvHome, /href="https:\/\/example\.com\/reglement-sportif"[^>]*>Lire le règlement<\/a>/);
+  assert.match(updatedEvHome, /href="https:\/\/example\.com\/reglement-sportif"[^>]*>[\s\S]{0,600}?Lire le règlement<\/span><\/a>/);
   assert.match(updatedEvHome, /Mercredi 21h15/);
   assert.match(updatedEvHome, /Règlement de l&#39;événement/);
   assert.match(updatedEvHome, /Pack Skins \/ Téléchargement/);
+  // Les liens de l'accueil utilisent des icônes SVG dessinées au trait, plus d'emoji.
+  assert.match(updatedEvHome, /<i class="ev-link-ico "><svg class="gdsp-icon /);
+  assert.match(updatedEvHome, /<i class="ev-link-ico gold"><svg class="gdsp-icon /);
+  assert.doesNotMatch(updatedEvHome, /📘|🎨|💬|⚖️/);
   assert.match(updatedEvHome, /Galerie de l'événement/);
   assert.match(updatedEvHome, /Départ à Riverside/);
   assert.match(updatedEvHome, /road_atlanta/);
@@ -2966,7 +2971,8 @@ test('Briefing : drapeaux Unicode lisibles sur Windows, sans remplacer IT dans l
   const html=vm.runInContext("renderEventRichText('Monza 🇮🇹\\nSpa 🇧🇪 et IT. <img src=x> [France 🇫🇷](https://example.com) 🇿🇿')",sandbox);
   assert.match(html,/<img class="event-country-flag" src="\/assets\/flags\/it\.svg" alt="Drapeau : Italie">/);
   assert.match(html,/\/assets\/flags\/be\.svg/);
-  assert.match(html,/<a href="https:\/\/example\.com"[^>]*>France <img class="event-country-flag" src="\/assets\/flags\/fr\.svg"/);
+  // Le lien devient une pastille avec icône, mais le libellé garde ses drapeaux.
+  assert.match(html,/<a class="ev-link-pill" href="https:\/\/example\.com"[^>]*>[\s\S]{0,600}?France <img class="event-country-flag" src="\/assets\/flags\/fr\.svg"/);
   assert.match(html,/ et IT\./);
   assert.match(html,/🇿🇿/,'un code non pris en charge reste du texte');
   assert.match(html,/&lt;img src=x&gt;/);
@@ -3582,7 +3588,8 @@ test('Onglet Replay des événements : une vidéo MP4 par course, lecture intég
   // Sous-onglet Replay avec le nombre de vidéos, et lien direct /evenements/<slug>/replay
   const shell=vm.runInContext("renderEventShell()",sandbox);
   assert.match(shell,/setEventSubTab\('replay'\)/);
-  assert.match(shell,/Replay <span class="ev-subtab-badge">2 🎬<\/span>/);
+  assert.match(shell,/Replay <span class="ev-subtab-badge"><svg class="gdsp-icon /);
+  assert.match(shell,/<\/svg> 2<\/span>/);
   assert.equal(vm.runInContext("eventSubTabUrl('replay')",sandbox),'/evenements/champ-1/replay');
   assert.equal(vm.runInContext("isEventPage('replay')",sandbox),true);
 
@@ -3662,7 +3669,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=191/);
+  assert.match(indexSource, /site\.js\?v=193/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3705,7 +3712,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=191/);
+  assert.match(indexSource, /site\.js\?v=193/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3943,4 +3950,25 @@ test('Onglet Circuit : meilleurs temps par session et meilleurs secteurs de la m
   assert.match(spa,/Meilleur tour[\s\S]{0,120}?1:05\.000/,'Spa affiche son meilleur tour');
   assert.match(spa,/Chloé/,'avec le pilote qui l\'a réalisé');
   assert.doesNotMatch(spa,/1:07\.965/,'Spa n\'affiche pas le meilleur tour de Monza');
+});
+
+test('Briefing : les liens internet deviennent des pastilles avec icône, et l\'administration permet de les insérer', async () => {
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const html=vm.runInContext(`renderEventRichText(${JSON.stringify('🖥️ [Serveur] <https://acstuff.club/s/q:race/online/join?ip=1.2.3.4&httpPort=28648>\n⏱️ [Live Timing] <https://fr2.assettohosting.com:50648/live-timing>\nCircuit : Monza <https://www.overtake.gg/downloads/monza.1/>')})`,sandbox);
+  assert.match(html,/class="ev-link-pill"/);
+  assert.equal((html.match(/class="ev-link-pill"/g)||[]).length,3,'trois liens, trois pastilles');
+  assert.doesNotMatch(html,/>https:\/\/acstuff/,'l\'adresse brute n\'est plus affichée comme texte');
+  assert.doesNotMatch(html,/🖥|⏱/,'l\'emoji qui précédait le lien est retiré');
+  assert.match(html,/>Serveur<\/span>/);
+  assert.match(html,/>Live Timing<\/span>/,'le libellé Discord « [Live Timing] <url> » est conservé');
+  assert.match(html,/>Téléchargement<\/span>/,'un lien sans libellé reçoit un libellé court');
+
+  // L'administration propose un bouton d'insertion par type de lien.
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);
+  const admin=getElementById('app').innerHTML;
+  assert.match(admin,/class="ev-link-insert"/);
+  for(const key of ['serveur','timing','inscription','circuit','voiture']){
+    assert.ok(admin.includes(`insertBriefingLink('${key}')`),'bouton d\'insertion '+key);
+  }
 });
