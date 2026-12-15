@@ -153,10 +153,6 @@ date de session ou de calendrier) : « à venir » = rien disputé avant aujourd
 avec une manche à venir ou une dernière manche de moins de 30 jours (ou événement mis à jour depuis moins de
 30 jours), sinon « terminé » — l'événement reste visible jusqu'à son archivage par un administrateur.
 
-Le pied de page de toutes les pages PC propose le logo et la présentation de l'association, un bouton
-**Discord**, des liens rapides (événements, classement global, annuaire pilotes, commission, version mobile,
-règlement de piste) et les mentions légales (année automatique, Twemoji, Assetto Corsa).
-
 ## Référencement — première étape (accueil et événements)
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans

@@ -989,7 +989,7 @@ function hub(){
     ${section('En cours',started)}
     ${section('À venir',upcoming)}
     ${finished.length?`<details class="hub-finished"><summary>Saisons terminées · ${finished.length}</summary>${section('Terminés',finished)}</details>`:''}
-    ${archives.length?`<details id="hub-archives" style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px">${groupArchivesByYear(archives).map((yg,_,allY)=>`${yg.year?`<div class="archive-year-divider" role="separator" aria-label="Année ${esc(yg.year)}"><span>${esc(yg.year)}</span></div>`:(allY.length>1?`<div class="archive-year-divider" role="separator"><span>Sans date</span></div>`:'')}<div class="cardlist">${yg.items.map(card).join('')}</div>`).join('')}</div></details>`:''}
+    ${archives.length?`<details style="margin-top:42px"><summary style="cursor:pointer;display:flex;align-items:center;gap:12px;user-select:none;list-style:none"><div class="eyebrow">Saisons archivées</div><h2 style="margin:4px 0 0;font-size:22px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;color:#5d5b56">${archives.length} saison${archives.length>1?'s':''} terminée${archives.length>1?'s':''}</h2><span class="chev" style="font-family:monospace;font-size:22px;color:#d8a347;margin-left:8px"></span></summary><div style="margin-top:14px">${groupArchivesByYear(archives).map((yg,_,allY)=>`${yg.year?`<div class="archive-year-divider" role="separator" aria-label="Année ${esc(yg.year)}"><span>${esc(yg.year)}</span></div>`:(allY.length>1?`<div class="archive-year-divider" role="separator"><span>Sans date</span></div>`:'')}<div class="cardlist">${yg.items.map(card).join('')}</div>`).join('')}</div></details>`:''}
     ${(!events.length)?'<p class="note">Aucun événement configuré pour l\'instant.</p>':''}
   </div>`;  })();
   return __hubInner;
@@ -8128,7 +8128,6 @@ function renderView(){
       const back=document.getElementById('mobile-admin-back');if(back)back.hidden=false;
     }
   }
-  try{const y=document.getElementById('footer-year');if(y)y.textContent=String(new Date().getFullYear());}catch(_){}
   render();
 })();
 

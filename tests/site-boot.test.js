@@ -3526,7 +3526,7 @@ test('Onglet Replay des événements : une vidéo MP4 par course, lecture intég
   assert.match(adminHtml,/go\('replay'\)/);
 });
 
-test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À venir par catégorie, section En cours et pied de page complet', async () => {
+test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À venir par catégorie et section En cours', async () => {
   // Trois situations : manche passée + manche à venir → en cours ; première manche à venir → à venir ;
   // dernière manche passée depuis plus de 30 jours → terminé (section « Terminés »).
   const past = d => ({ date: d + 'T20:00:00Z', track: 'spa', type: 'RACE', results: [], laps: [] });
@@ -3572,10 +3572,8 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   assert.match(hubHtml, /tag cup">CUP[\s\S]{0,200}?Cup À Venir[\s\S]{0,200}?hub-card-when soon">4 févr\. 2027 · 1re manche/);
   assert.match(hubHtml, /Champ En Cours[\s\S]{0,300}?Prochaine manche le 21 janv\. 2027/);
 
-  // (e) Pied de page : logo + lien Discord + colonnes de navigation + mentions.
-  assert.match(indexSource, /<footer class="footer">[\s\S]*Rejoindre le Discord/);
-  assert.match(indexSource, /footer-col[\s\S]*Événements[\s\S]*Classement global[\s\S]*footer-col[\s\S]*Suivre[\s\S]*Version mobile/);
-  assert.match(indexSource, /footer-col[\s\S]*Communauté[\s\S]*Code source/);
-  assert.match(indexSource, /id="footer-year"/);
+  // Le bandeau bleu du bas (pied de page) reste identique à l'original.
+  assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
+  assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
   assert.match(indexSource, /site\.js\?v=178/);
 });
