@@ -3657,7 +3657,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=188/);
+  assert.match(indexSource, /site\.js\?v=189/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3700,7 +3700,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=188/);
+  assert.match(indexSource, /site\.js\?v=189/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3864,7 +3864,13 @@ test('Onglet Circuit : meilleurs temps par session et meilleurs secteurs de la m
       outline:{path:'M34 280 C34 100 300 34 500 34 C700 34 966 100 966 280 C966 460 700 526 500 526 C300 526 34 460 34 280 Z',viewBox:'0 0 1000 560',samples:[],sectors:[],corners:[]},
       profile:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20},
       profiles:{default:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20}},
-      sectorSplits:[],surfaces:[],approximateOutline:false,outlineSource:'fast_lane.ai',technicalUnavailable:false}],
+      sectorSplits:[],surfaces:[],approximateOutline:false,outlineSource:'fast_lane.ai',technicalUnavailable:false},
+      {id:'local:timing-m2',round:2,label:'M2',name:'Monza',shortName:'Monza',trackId:'monza',layoutId:'gp',
+       country:'Italie',city:'Monza',lengthM:5793,lengthStr:'5,793 km',date:'2026-12-17',status:'upcoming',
+       outline:{path:'M34 280 C34 100 300 34 500 34 C700 34 966 100 966 280 C966 460 700 526 500 526 C300 526 34 460 34 280 Z',viewBox:'0 0 1000 560',samples:[],sectors:[],corners:[]},
+       profile:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20},
+       profiles:{default:{path:'M0 10 L10 5',closed:'M0 10 L10 5 L10 120 L0 120 Z',min:0,max:20,delta:20}},
+       sectorSplits:[],surfaces:[],approximateOutline:false,outlineSource:'fast_lane.ai',technicalUnavailable:false}],
     sessions:[
       {date:'2026-12-10T20:00:00Z',track:'monza',trackConfig:'gp',type:'QUALIFY',
         results:[{id:'a',name:'Alice',best:67965},{id:'b',name:'Bob',best:68120}],
@@ -3905,4 +3911,12 @@ test('Onglet Circuit : meilleurs temps par session et meilleurs secteurs de la m
   assert.match(html,/Secteur 3[\s\S]{0,80}?0:22\.920[\s\S]{0,80}?Bob/,'S3 par Bob');
   // Le bouton vers les résultats reste.
   assert.match(html,/Voir les résultats/);
+
+  // Une manche à venir n'affiche pas de « tour le plus rapide » : le meilleur tour de
+  // l'événement vient d'une autre manche et ferait croire que celle-ci a été courue.
+  vm.runInContext("setCircuitRound(2)",sandbox);
+  const future=vm.runInContext('circuit()',sandbox);
+  assert.match(future,/n'a pas encore été disputée/);
+  assert.doesNotMatch(future,/Tour le plus rapide/);
+  assert.doesNotMatch(future,/1:07\.965/);
 });
