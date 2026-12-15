@@ -2073,7 +2073,9 @@ function carSheet(){
     const initials=String(car.brand||car.name||'AC').trim().split(/\s+/).map(part=>part[0]).slice(0,3).join('').toUpperCase();
     const specs=Object.entries(car.specs||{}).filter(([key,value])=>labels[key]&&value);
     const heroMeta=[['Constructeur',car.brand||'Non précisé'],['Catégorie',car.category||'Non précisée'],['Année',car.year||'Non précisée'],['Pays',car.country||'Non précisé'],['Auteur du mod',car.author||'Non communiqué'],['Version',car.version||'Non précisée']];
-    const specKpi=(label,value,sub,cls='')=>`<div class="cir-kpi ${cls}"><span>${label}</span><strong>${esc(value||'—')}</strong><small>${esc(sub||'Fiche du mod local')}</small></div>`;
+    // Pas de mention de source sous les valeurs : « Marque du mod », « ui_car.json » ou
+    // « Classe du mod » n'apportent rien au lecteur.
+    const specKpi=(label,value,cls='')=>`<div class="cir-kpi ${cls}"><span>${label}</span><strong>${esc(value||'—')}</strong></div>`;
     const carText=sheetDescription('car',car);
     const description=carText?`<div class="cir-panel"><div class="eyebrow">Présentation du mod</div><h3>Description</h3><p class="cir-src">${renderEventRichText(carText)}</p></div>`:'';
     const tags=car.tags&&car.tags.length?`<div class="car-sheet-tags">${car.tags.map(tag=>`<span class="tag">${esc(tag)}</span>`).join('')}</div>`:'';
@@ -2099,17 +2101,16 @@ function carSheet(){
     const curveCards=[curveCard('powerCurve','Puissance moteur','bhp','#9c3021'),curveCard('torqueCurve','Couple moteur','Nm','#315b66')].filter(Boolean);
     const curveBlock=curveCards.length?`<div class="cir-panel car-curves-panel"><div class="eyebrow">Données moteur</div><h3>Courbes moteur</h3><div class="car-curves-grid">${curveCards.join('')}</div></div>`:'';
     const modLink=car.url?`<p class="cir-src"><a href="${esc(car.url)}" target="_blank" rel="noopener noreferrer">Page du mod ↗</a></p>`:'';
-    const specSub=car.metadataSource==='data'?'Fichiers data/ AC':car.metadataSource==='skins'||car.metadataSource==='kunos'?'Fichiers AC locaux':'ui_car.json';
     const logoBadge=car.logo?`<img class="car-sheet-logo" src="${esc(localMediaSrc(car.logo))}" alt="Logo ${esc(car.brand||car.name)}">`:'';
     const metadataNotice=car.metadataAvailable
       ?(car.metadataSource==='data'
         ?`<p class="cir-src">Données extraites des fichiers locaux (<code>data/</code>, <code>skin.ini</code>, <code>logo.png</code>) du véhicule.</p>`
         :car.metadataSource==='skins'||car.metadataSource==='kunos'
         ?`<p class="cir-src">Données extraites des fichiers locaux Assetto Corsa (<code>logo.png</code>, <code>skin.ini</code>, <code>ui_skin.json</code>, livrées et identification Kunos).</p>`
-        :`<p class="cir-src">Données importées du fichier <code>ui_car.json</code> du mod local.</p>`)
+        :'')
       :`<div class="cir-empty">Les métadonnées <code>ui_car.json</code> ne sont pas disponibles pour cette voiture. La fiche conserve le modèle et les informations renseignées dans l’événement ; les caractéristiques restent à compléter.</div>`;
     return `<section class="car-sheet-card"><div class="cir-hero car-sheet-hero"><div class="cir-hero-txt"><div><div class="cir-kicker"><span class="cir-flag">${cars.length>1?'Voiture '+(index+1):'Plateau engagé'}</span>${logoBadge}<span class="cir-status">${esc(car.brand||'Mod Assetto Corsa')}</span></div><h2>${esc(car.name)}</h2><div class="cir-hero-sub">${esc([car.brand,car.category,car.year].filter(Boolean).join(' · ')||'Fiche du véhicule engagé')}</div><dl class="cir-hero-meta">${heroMeta.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></div><div class="cir-hero-actions"><span class="cir-date-chip"><i>MOD</i> Assetto Corsa local</span><span class="cir-winner"><small>Modèle</small>${esc(car.id||car.name)}</span></div></div>${car.liveries?.length?liveryGallery(car):`<div class="car-sheet-mark">${car.logo?`<img class="car-sheet-logo-lg" src="${esc(localMediaSrc(car.logo))}" alt="Logo ${esc(car.brand||car.name)}">`:`<b>${esc(initials)}</b>`}<span>FICHE VOITURE</span></div>`}</div>`
-      +`<div class="cir-kpis">${specKpi('Constructeur',car.brand||car.name,'Marque du mod')}${specKpi('Puissance',car.specs?.bhp,specSub,'gold')}${specKpi('Poids',car.specs?.weight,specSub,'green')}${specKpi('Catégorie',car.category,'Classe du mod','red')}</div>`
+      +`<div class="cir-kpis">${specKpi('Constructeur',car.brand||car.name)}${specKpi('Puissance',car.specs?.bhp,'gold')}${specKpi('Poids',car.specs?.weight,'green')}${specKpi('Catégorie',car.category,'red')}</div>`
       +`${metadataNotice}${tags}${description}${curveBlock}`
       +`<div class="cir-cols"><div class="cir-panel"><div class="eyebrow">Fiche technique</div><h3>Caractéristiques du mod</h3>${specs.length?`<div class="table-wrap"><table class="cir-surfaces"><tbody>${specs.map(([key,value])=>`<tr><td class="muted"><b>${esc(labels[key])}</b></td><td>${esc(value)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="cir-empty">Aucune caractéristique technique n’est renseignée dans le mod.</div>`}</div><div class="cir-panel"><div class="eyebrow">Événement</div><h3>Voiture engagée</h3><div class="cir-optimal"><span>Événement</span><b>${esc(ev.name||'GDSP')}</b></div><p class="cir-src">L’identifiant affiché est le nom du dossier du mod, pas son chemin sur le PC serveur.</p>${modLink}</div></div></section>`;
   }).join('')}</div>`;
