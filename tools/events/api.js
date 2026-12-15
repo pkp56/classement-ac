@@ -261,7 +261,7 @@ class EventStore {
                      CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
                    ) AS k
                   WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-              ) AS end_date,
+              ) AS end_date
          FROM gdsp_events
         ORDER BY CASE kind
           WHEN 'championship' THEN 1

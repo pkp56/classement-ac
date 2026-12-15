@@ -286,6 +286,23 @@ test('GET /api/events renvoie {events:[…]} avec les champs attendus par site.j
   assert.deepEqual(Object.keys(ev).sort(), ['end_date', 'event_date', 'kind', 'name', 'points_config', 'slug', 'start_date', 'updated_at']);
 });
 
+test('GET /api/events : la requête SQL est valide (parenthèses équilibrées, pas de virgule avant FROM, alias uniques)', async () => {
+  const pool = fakePool([{ slug: 'a', name: 'A', kind: 'championship', points_config: {}, data: { sessions: [] }, updated_at: null }]);
+  const store = new EventStore(pool);
+  await store.list();
+  const sql = pool.calls.map(c => c.sql).find(q => /^SELECT slug, name, kind, points_config, updated_at/.test(q.trim()));
+  assert.ok(sql, 'requête de liste introuvable');
+  // Garde-fou contre une virgule oubliée avant FROM (a provoqué un HTTP 500 en production).
+  assert.doesNotMatch(sql, /,\s*FROM\b/i);
+  assert.doesNotMatch(sql, /,\s*ORDER\b/i);
+  assert.doesNotMatch(sql, /,\s*WHERE\b/i);
+  const opens = (sql.match(/\(/g) || []).length, closes = (sql.match(/\)/g) || []).length;
+  assert.equal(opens, closes, 'parenthèses non équilibrées dans la requête de liste');
+  for (const alias of ['event_date', 'start_date', 'end_date']) {
+    assert.equal((sql.match(new RegExp('AS ' + alias + '\\b', 'g')) || []).length, 1, 'alias ' + alias + ' attendu exactement une fois');
+  }
+});
+
 test('GET /api/events/:slug renvoie data, points_config et updated_at', async () => {
   const pool = fakePool([{
     slug: 'alpha-romeo-cup', name: 'alpha romeo cup', kind: 'championship',
