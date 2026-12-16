@@ -2001,14 +2001,14 @@ function eventHome(){
     if(races[0]){
       const sorted=sortSession(races[0]);
       const win=sorted.find(x=>!x._dq&&!x.comDNF&&!x.comDNS);
-      if(win&&win.name)winTxt=`${gdspIcon('trophy')} ${esc(win.name)}`;
+      if(win&&win.name)winTxt=`${gdspIcon('trophy','ev-win-ico')} ${esc(win.name)}`;
     }
     const replayLinks=races.map((_,raceIdx)=>{
       const replayName=`${ev.slug||currentSlug}-m${r.number}-course-${raceIdx+1}.acreplay`;
       const video=eventVideoFor(r.number,raceIdx+1);
       return `${video?`<a class="btn secondary small" href="/evenements/${encodeURIComponent(ev.slug||currentSlug)}/replay" aria-label="Regarder la vidéo de la course ${raceIdx+1} de la manche ${r.number}">▶ Course ${raceIdx+1}</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`;
     }).join('');
-    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700">${esc(winTxt)}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
+    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
