@@ -3669,7 +3669,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=193/);
+  assert.match(indexSource, /site\.js\?v=194/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3712,7 +3712,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=193/);
+  assert.match(indexSource, /site\.js\?v=194/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3971,4 +3971,18 @@ test('Briefing : les liens internet deviennent des pastilles avec icône, et l\'
   for(const key of ['serveur','timing','inscription','circuit','voiture']){
     assert.ok(admin.includes(`insertBriefingLink('${key}')`),'bouton d\'insertion '+key);
   }
+});
+
+test('Accueil événement : le nom du vainqueur de manche affiche une vraie icône trophée (pas le code SVG en texte)', async () => {
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const race={type:'RACE',date:'2026-11-10T21:00:00Z',track:'ks_monza66',results:[{id:'a',name:'Alice',laps:3,time:272000,best:90000}],laps:[]};
+  vm.runInContext(`eventContext={slug:'test',name:'Test',kind:'championship',data:{}};backendMulti=true;sessions=${JSON.stringify([race])};round=0;sessionIndex=0;`,sandbox);
+  await vm.runInContext("go('event')",sandbox);
+  const html=getElementById('app').innerHTML;
+  const row=html.slice(html.indexOf('ev-cal-row'),html.indexOf('ev-cal-row')+2500);
+  assert.match(row,/<svg class="gdsp-icon ev-win-ico"/,'icône trophée en HTML');
+  assert.doesNotMatch(row,/&lt;svg/,'le code SVG ne doit pas être affiché comme texte');
+  assert.match(row,/<\/svg> Alice</,'le nom du vainqueur suit l\'icône');
+  assert.doesNotMatch(html,/&lt;svg class="gdsp-icon/,'aucune icône échappée dans la page événement');
 });
