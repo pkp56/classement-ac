@@ -200,24 +200,27 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // --- Icônes SVG inline --------------------------------------------------------------
 // Dessinées au trait, à la couleur du texte : elles remplacent les emoji des liens et des
 // libellés, pour un rendu net à toutes les tailles et cohérent avec la charte GDSP.
+// Icônes du site : pictogrammes plats Fluent Emoji (Microsoft, licence MIT, voir assets/icons/LICENSE),
+// enregistrés dans /assets/icons et affichés en <img> pour être mis en cache par le navigateur.
 const GDSP_ICONS={
-  book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5V21"/><path d="M8.5 7.5h7M8.5 11h5"/>',
-  download:'<path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 19.5h16"/>',
-  chat:'<path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-2.5 2.5v-10A7.5 7.5 0 0 1 11 4h2a7.5 7.5 0 0 1 7.5 7.5z"/><path d="M8.5 10.5h7M8.5 13.5h4"/>',
-  scale:'<path d="M12 3.5v17"/><path d="M6 6.5h12"/><path d="m6 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="m18 6.5-2.5 5a2.7 2.7 0 0 0 5 0z"/><path d="M8.5 20.5h7"/>',
-  calendar:'<rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M8 3.5v4M16 3.5v4M3.5 10.5h17"/>',
-  trophy:'<path d="M8 4.5h8v4.5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.5 3"/><path d="M16 6.5h2.5a2.5 2.5 0 0 1-2.5 3"/><path d="M12 13v3.5"/><path d="M9 20h6"/><path d="M10 16.5h4"/>',
-  play:'<path d="M8.5 5.5v13l10-6.5z"/>',
-  server:'<rect x="3.5" y="4" width="17" height="6.5" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5"/><path d="M7 7.2h.01M7 16.7h.01"/>',
-  stopwatch:'<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2 1.5"/><path d="M9.5 2.5h5"/><path d="M12 2.5v3"/>',
-  ticket:'<path d="M4 8.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 0 4v1.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5a2 2 0 0 0 0-4z"/><path d="M14 6.5v11" stroke-dasharray="2 2"/>',
-  flag:'<path d="M6 21V4"/><path d="M6 4.5h11l-2 3.5 2 3.5H6"/>',
-  car:'<path d="M4 16.5v-2.8l2.2-4.2h9.6l3.2 4.2v2.8"/><path d="M4 13.5h16"/><circle cx="7.5" cy="17.5" r="1.7"/><circle cx="16.5" cy="17.5" r="1.7"/>',
-  link:'<path d="M10 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11 6.8"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/>'
+  book:'book',            // règlement : livre ouvert
+  palette:'palette',      // pack de skins : palette
+  download:'download',    // téléchargement : corbeille de réception
+  chat:'chat',            // Discord : bulle de dialogue
+  scale:'scale',          // commission : balance
+  calendar:'calendar',    // rendez-vous : calendrier
+  trophy:'trophy',        // vainqueur : trophée
+  play:'play',            // replay : bouton lecture
+  server:'server',        // serveur : écran
+  stopwatch:'stopwatch',  // live timing : chronomètre
+  ticket:'ticket',        // inscription : ticket
+  flag:'flag',            // circuit : drapeau à damier
+  car:'car',              // voiture : voiture de course
+  link:'link'             // lien générique
 };
 function gdspIcon(name,cls=''){
-  const body=GDSP_ICONS[name]||'';
-  return `<svg class="gdsp-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const file=GDSP_ICONS[name];
+  return file?`<img class="gdsp-icon ${cls}" src="/assets/icons/${file}.svg" alt="" aria-hidden="true" decoding="async">`:'';
 }
 const date=x=>new Date(x).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
 function signed(x){return x===null||x===undefined||!isFinite(x)?'—':`${x>0?'+':''}${Number(x).toFixed(1)}`}
@@ -1997,7 +2000,7 @@ function eventHome(){
 
   const linksArr=[];
   if(infoObj.rulesUrl)linksArr.push({icon:'book',tint:'',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl,ext:true});
-  if(infoObj.skinsUrl)linksArr.push({icon:'download',tint:'gold',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
+  if(infoObj.skinsUrl)linksArr.push({icon:'palette',tint:'gold',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
   if(infoObj.discordUrl)linksArr.push({icon:'chat',tint:'',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl,ext:true});
   if(eventCommissionMode(ev)==='active'){
     linksArr.push({icon:'scale',tint:'red',label:'Commission de course',hint:'Suivi & réclamations',url:'/commission?event='+encodeURIComponent(ev.slug||currentSlug||''),ext:false});
