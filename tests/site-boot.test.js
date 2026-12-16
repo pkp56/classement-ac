@@ -3669,7 +3669,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=194/);
+  assert.match(indexSource, /site\.js\?v=195/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3712,7 +3712,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=194/);
+  assert.match(indexSource, /site\.js\?v=195/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3962,7 +3962,19 @@ test('Briefing : les liens internet deviennent des pastilles avec icône, et l\'
   assert.doesNotMatch(html,/🖥|⏱/,'l\'emoji qui précédait le lien est retiré');
   assert.match(html,/>Serveur<\/span>/);
   assert.match(html,/>Live Timing<\/span>/,'le libellé Discord « [Live Timing] <url> » est conservé');
-  assert.match(html,/>Téléchargement<\/span>/,'un lien sans libellé reçoit un libellé court');
+  // « Circuit : … <url> » : icône circuit (drapeau) et libellé court, même sans libellé saisi.
+  assert.match(html,/<svg class="gdsp-icon "[^>]*><path d="M6 21V4"\/>[\s\S]*?<\/svg><span>Télécharger<\/span>/,'un lien de circuit sans libellé reçoit l\'icône circuit et un libellé court');
+  const typed=vm.runInContext(`renderEventRichText(${JSON.stringify('Voiture : Alfa Romeo Giulietta Spider https://mega.nz/file/EXkVjTDI\nCircuit : 1 - Monza Junior 1966\n2 - Vallelunga Club Skin 70\'s https://www.overtake.gg/downloads/x.2/\n[Voiture] <https://example.com/mod>\nSkins : https://example.com/skins.zip\nLe serveur : https://example.com/s')})`,sandbox);
+  const icons=vm.runInContext('GDSP_ICONS',sandbox);
+  const pills=[...typed.matchAll(/<svg class="gdsp-icon "[^>]*>([\s\S]*?)<\/svg><span>([^<]*)<\/span>/g)]
+    .map(m=>Object.keys(icons).find(k=>icons[k]===m[1])+' | '+m[2]);
+  assert.deepEqual(pills,[
+    'car | Télécharger',      // « Voiture : … <url> » → icône voiture
+    'flag | Télécharger',     // ligne numérotée sous « Circuit : » → icône circuit
+    'car | Voiture',          // [Voiture] <url>
+    'download | Skins',       // « Skins : <url> » → téléchargement
+    'server | Serveur'        // « Le serveur : <url> » → serveur
+  ]);
 
   // L'administration propose un bouton d'insertion par type de lien.
   vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';page='admin';render()",sandbox);

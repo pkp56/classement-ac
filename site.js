@@ -1836,7 +1836,9 @@ function eventLinkIcon(href,label){
   if(/live.?timing/.test(h)||/live.?timing|chronos?/.test(l))return 'stopwatch';
   if(/acstuff\.club|assettohosting\.com\/s\/|\/join\?ip=/.test(h)||/serveur|server/.test(l))return 'server';
   if(/\/championship\/|inscription|register/.test(h+l))return 'ticket';
-  if(/overtake\.gg|mega\.nz|drive\.google|download|\.zip\b/.test(h)||/circuit|voiture|skin|mod\b/.test(l))return 'download';
+  if(/\bvoitures?\b|\bmod\b/.test(l))return 'car';
+  if(/\bcircuits?\b|\bpiste\b|\btrack\b/.test(l))return 'flag';
+  if(/overtake\.gg|mega\.nz|drive\.google|download|\.zip\b/.test(h)||/skin|telecharg|télécharg/.test(l))return 'download';
   if(/discord\.gg|discord\.com/.test(h))return 'chat';
   return 'link';
 }
@@ -1865,18 +1867,41 @@ function insertBriefingLink(key){
   const caret=(before+separator+token).length;
   try{area.setSelectionRange(caret,caret);}catch(_){/* champ non focusable */}
 }
-function eventLinkLabel(href){
+function eventLinkLabel(href,ctx){
   const h=String(href||'').toLowerCase();
-  const icon=eventLinkIcon(h,'');
+  const icon=eventLinkIcon(h,ctx||'');
   if(icon==='stopwatch')return 'Live timing';
   if(icon==='server')return 'Serveur';
   if(icon==='ticket')return 'Inscription';
-  if(icon==='download')return 'Téléchargement';
+  if(icon==='download')return /skin/.test(String(ctx||''))?'Skins':'Téléchargement';
   if(icon==='chat')return 'Discord';
   try{return new URL(href).hostname.replace(/^www\./,'');}catch(_){return 'Lien';}
 }
-function eventLinkPill(href,label){
-  const icon=eventLinkIcon(href,label);
+// Type de lien déduit du texte qui précède une URL seule : la ligne « Voiture : … <url> »,
+// ou une ligne numérotée qui suit un en-tête « Circuit : … » (sans ligne vide entre les deux).
+function eventLinkContext(before){
+  const lines=String(before||'').split('\n');
+  const types='voitures?|circuits?|piste|serveurs?|live[\\s-]?timing|inscriptions?|skins?';
+  const norm=v=>v.toLowerCase().replace(/[\s-]+/g,' ');
+  const same=String(lines[lines.length-1]||'');
+  const head=new RegExp('^\\s*('+types+')\\b\\s*[:=]','i');
+  const own=same.match(head);
+  if(own)return norm(own[1]);
+  // Ligne numérotée (ou puce) : on remonte jusqu'à l'en-tête « Circuit : », « Voiture : »… du même paragraphe.
+  if(/^\s*(\d{1,2}\s*[.)-]|[-•*])\s*/.test(same)||!same.trim()){
+    for(let i=lines.length-2;i>=0;i--){
+      const line=lines[i].trim();
+      if(!line)break;
+      const m=line.match(head);
+      if(m)return norm(m[1]);
+    }
+    return '';
+  }
+  const any=same.match(new RegExp('\\b('+types+')\\b','i'));
+  return any?norm(any[1]):'';
+}
+function eventLinkPill(href,label,icon){
+  icon=icon||eventLinkIcon(href,label);
   return `<a class="ev-link-pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(label||href)}">${gdspIcon(icon)}<span>${renderEventFlags(esc(label||href))}</span></a>`;
 }
 function renderEventRichText(value){
@@ -1893,7 +1918,12 @@ function renderEventRichText(value){
     const href=raw.replace(/[.,!?;:]+$/,'');
     if(!isSafeHttpUrl(href))html+=addText(match[0]);
     else if(label!==undefined)html+=eventLinkPill(href,label);
-    else html+=eventLinkPill(href,eventLinkLabel(href))+addText(raw.slice(href.length));
+    else{
+      // URL sans libellé : l'icône et le libellé viennent du texte qui précède (« Voiture : », « Circuit : »…).
+      const ctx=eventLinkContext(input.slice(0,match.index));
+      const label=/^(voiture|circuit|piste)$/.test(ctx)?'Télécharger':eventLinkLabel(href,ctx);
+      html+=eventLinkPill(href,label,ctx?eventLinkIcon(href,ctx):null)+addText(raw.slice(href.length));
+    }
     offset=pattern.lastIndex;
   }
   return html+addText(input.slice(offset));
