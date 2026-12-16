@@ -842,8 +842,8 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.match(updatedEvHome, /Règlement de l&#39;événement/);
   assert.match(updatedEvHome, /Pack Skins \/ Téléchargement/);
   // Les liens de l'accueil utilisent des icônes SVG dessinées au trait, plus d'emoji.
-  assert.match(updatedEvHome, /<i class="ev-link-ico "><svg class="gdsp-icon /);
-  assert.match(updatedEvHome, /<i class="ev-link-ico gold"><svg class="gdsp-icon /);
+  assert.match(updatedEvHome, /<i class="ev-link-ico "><img class="gdsp-icon " src="\/assets\/icons\/book\.svg"/);
+  assert.match(updatedEvHome, /<i class="ev-link-ico gold"><img class="gdsp-icon " src="\/assets\/icons\/palette\.svg"/,'les skins utilisent le pictogramme palette');
   assert.doesNotMatch(updatedEvHome, /📘|🎨|💬|⚖️/);
   assert.match(updatedEvHome, /Galerie de l'événement/);
   assert.match(updatedEvHome, /Départ à Riverside/);
@@ -1348,7 +1348,9 @@ test('Les liens des encadrés sont cliquables sans laisser passer du HTML ou un 
   assert.match(html,/href="https:\/\/example\.com\/rules"/);
   assert.match(html,/href="https:\/\/example\.com\/format"/);
   assert.doesNotMatch(html,/href="javascript:/i);
-  assert.doesNotMatch(html,/<img\b/i);
+  // Aucune image injectée par le texte : seules les icônes du site (assets/icons) sont des <img>.
+  // Aucune image injectée par le texte : seules les icônes du site (assets/icons) sont des <img>.
+  assert.doesNotMatch(html,/<img\b(?![^>]*class="gdsp-icon " src="\/assets\/icons\/[a-z-]+\.svg")/i);
   assert.match(html,/&lt;img/);
 });
 
@@ -3588,8 +3590,8 @@ test('Onglet Replay des événements : une vidéo MP4 par course, lecture intég
   // Sous-onglet Replay avec le nombre de vidéos, et lien direct /evenements/<slug>/replay
   const shell=vm.runInContext("renderEventShell()",sandbox);
   assert.match(shell,/setEventSubTab\('replay'\)/);
-  assert.match(shell,/Replay <span class="ev-subtab-badge"><svg class="gdsp-icon /);
-  assert.match(shell,/<\/svg> 2<\/span>/);
+  assert.match(shell,/Replay <span class="ev-subtab-badge"><img class="gdsp-icon " src="\/assets\/icons\/play\.svg"/);
+  assert.match(shell,/<img class="gdsp-icon " src="\/assets\/icons\/play\.svg"[^>]*> 2<\/span>/);
   assert.equal(vm.runInContext("eventSubTabUrl('replay')",sandbox),'/evenements/champ-1/replay');
   assert.equal(vm.runInContext("isEventPage('replay')",sandbox),true);
 
@@ -3669,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=195/);
+  assert.match(indexSource, /site\.js\?v=196/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3712,7 +3714,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=195/);
+  assert.match(indexSource, /site\.js\?v=196/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -3963,11 +3965,10 @@ test('Briefing : les liens internet deviennent des pastilles avec icône, et l\'
   assert.match(html,/>Serveur<\/span>/);
   assert.match(html,/>Live Timing<\/span>/,'le libellé Discord « [Live Timing] <url> » est conservé');
   // « Circuit : … <url> » : icône circuit (drapeau) et libellé court, même sans libellé saisi.
-  assert.match(html,/<svg class="gdsp-icon "[^>]*><path d="M6 21V4"\/>[\s\S]*?<\/svg><span>Télécharger<\/span>/,'un lien de circuit sans libellé reçoit l\'icône circuit et un libellé court');
+  assert.match(html,/<img class="gdsp-icon " src="\/assets\/icons\/flag\.svg"[^>]*><span>Télécharger<\/span>/,'un lien de circuit sans libellé reçoit l\'icône circuit et un libellé court');
   const typed=vm.runInContext(`renderEventRichText(${JSON.stringify('Voiture : Alfa Romeo Giulietta Spider https://mega.nz/file/EXkVjTDI\nCircuit : 1 - Monza Junior 1966\n2 - Vallelunga Club Skin 70\'s https://www.overtake.gg/downloads/x.2/\n[Voiture] <https://example.com/mod>\nSkins : https://example.com/skins.zip\nLe serveur : https://example.com/s')})`,sandbox);
-  const icons=vm.runInContext('GDSP_ICONS',sandbox);
-  const pills=[...typed.matchAll(/<svg class="gdsp-icon "[^>]*>([\s\S]*?)<\/svg><span>([^<]*)<\/span>/g)]
-    .map(m=>Object.keys(icons).find(k=>icons[k]===m[1])+' | '+m[2]);
+  const pills=[...typed.matchAll(/<img class="gdsp-icon " src="\/assets\/icons\/([a-z-]+)\.svg"[^>]*><span>([^<]*)<\/span>/g)]
+    .map(m=>m[1]+' | '+m[2]);
   assert.deepEqual(pills,[
     'car | Télécharger',      // « Voiture : … <url> » → icône voiture
     'flag | Télécharger',     // ligne numérotée sous « Circuit : » → icône circuit
@@ -3993,8 +3994,15 @@ test('Accueil événement : le nom du vainqueur de manche affiche une vraie icô
   await vm.runInContext("go('event')",sandbox);
   const html=getElementById('app').innerHTML;
   const row=html.slice(html.indexOf('ev-cal-row'),html.indexOf('ev-cal-row')+2500);
-  assert.match(row,/<svg class="gdsp-icon ev-win-ico"/,'icône trophée en HTML');
+  assert.match(row,/<img class="gdsp-icon ev-win-ico" src="\/assets\/icons\/trophy\.svg"/,'icône trophée en HTML');
   assert.doesNotMatch(row,/&lt;svg/,'le code SVG ne doit pas être affiché comme texte');
-  assert.match(row,/<\/svg> Alice</,'le nom du vainqueur suit l\'icône');
-  assert.doesNotMatch(html,/&lt;svg class="gdsp-icon/,'aucune icône échappée dans la page événement');
+  assert.match(row,/<img class="gdsp-icon ev-win-ico"[^>]*> Alice</,'le nom du vainqueur suit l\'icône');
+  assert.doesNotMatch(html,/&lt;img class="gdsp-icon/,'aucune icône échappée dans la page événement');
+  // Chaque pictogramme déclaré existe bien dans assets/icons, et les icônes sont décoratives.
+  const icons=vm.runInContext('GDSP_ICONS',sandbox);
+  for(const [name,file] of Object.entries(icons)){
+    assert.ok(fs.existsSync(path.join(root,'assets/icons',file+'.svg')),'pictogramme '+name);
+    assert.match(vm.runInContext(`gdspIcon('${name}')`,sandbox),new RegExp(`^<img class="gdsp-icon " src="/assets/icons/${file}\\.svg" alt="" aria-hidden="true"`));
+  }
+  assert.equal(vm.runInContext("gdspIcon('inconnu')",sandbox),'','une icône inconnue ne produit rien');
 });
