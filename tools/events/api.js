@@ -35,6 +35,7 @@ const EVENT_KIND_META = Object.freeze({
   championship: { label: 'Championnat', globalCoef: 1.0 },
   endurance: { label: 'Endurance', globalCoef: 1.0 },
   cup: { label: 'Cup', globalCoef: 0.75 },
+  annual: { label: 'Course annuelle', globalCoef: 1.0 },
   open: { label: 'Open', globalCoef: 0.5 },
   fiesta: { label: 'Fiesta', globalCoef: 0 },
   trackday: { label: 'Trackday', globalCoef: 0 },
@@ -185,7 +186,7 @@ const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS gdsp_events (
   slug          TEXT PRIMARY KEY,
   name          TEXT NOT NULL,
-  kind          TEXT NOT NULL CHECK (kind IN ('championship','endurance','cup','open','fiesta','trackday','archive')),
+  kind          TEXT NOT NULL CHECK (kind IN ('championship','endurance','cup','annual','open','fiesta','trackday','archive')),
   points_config JSONB NOT NULL DEFAULT '{}'::jsonb,
   data          JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -205,7 +206,7 @@ class EventStore {
     await this.pool.query(
       `ALTER TABLE gdsp_events DROP CONSTRAINT IF EXISTS gdsp_events_kind_check;
        ALTER TABLE gdsp_events ADD CONSTRAINT gdsp_events_kind_check
-         CHECK (kind IN ('championship','endurance','cup','open','fiesta','trackday','archive'));`
+         CHECK (kind IN ('championship','endurance','cup','annual','open','fiesta','trackday','archive'));`
     );
     // Reprise de l'ancienne table mono-championnat, si elle existe encore.
     const legacy = await this.pool.query(`SELECT to_regclass('public.gdsp_championship_data') AS tbl`);

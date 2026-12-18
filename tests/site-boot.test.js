@@ -3671,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=198/);
+  assert.match(indexSource, /site\.js\?v=199/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3714,7 +3714,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=198/);
+  assert.match(indexSource, /site\.js\?v=199/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4035,6 +4035,12 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   assert.equal(vm.runInContext('hallOfFameData().champions[0].winners[0].name',sandbox),'Bob','bonus meilleur tour appliqué');
   vm.runInContext("events[0].points_config.fastestLapPoints=0;events[0].points_config.jokerEnabled=true;events[0].points_config.jokerCount=1",sandbox);
   assert.equal(vm.runInContext('hallOfFameData().champions[0].winners[0].name',sandbox),'Alice','classement joker utilisé');
+  vm.runInContext("events[0].points_config.originalKind='annual'",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions[0].winners[0].name',sandbox),'Alice','une course annuelle archivée figure au palmarès');
+  vm.runInContext("events[0].kind='annual';events[0].name='Annual Prague Contest';events[0].updated_at='2025-01-01'",sandbox);
+  assert.match(vm.runInContext('hub()',sandbox),/Annual Prague Contest/,'les courses annuelles figurent à l’accueil');
+  assert.equal(vm.runInContext("eventKindMeta('annual').coef",sandbox),1);
+  vm.runInContext("events[0].kind='archive'",sandbox);
   vm.runInContext("events[0].points_config.originalKind='open'",sandbox);
   assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0,'les opens archivés sont exclus');
   vm.runInContext("events[0].points_config.originalKind='cup';adminAuth=true;adminTab='events';eventsSubTab='catalog';page='admin';render()",sandbox);

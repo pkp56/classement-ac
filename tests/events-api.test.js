@@ -588,13 +588,14 @@ test('Sortes endurance, cup, fiesta et trackday : init SQL, création et changem
   const pool = fakePool([{ slug: 'existant', name: 'Existant', kind: 'championship', points_config: { expectedRounds: 6, globalCoef: 1 }, data: {} }]);
   const store = await new EventStore(pool).init();
   assert.ok(pool.calls.some(c => /ALTER TABLE gdsp_events DROP CONSTRAINT IF EXISTS gdsp_events_kind_check/.test(c.sql)));
-  assert.ok(pool.calls.some(c => /CHECK \(kind IN \('championship','endurance','cup','open','fiesta','trackday','archive'\)\)/.test(c.sql)));
+  assert.ok(pool.calls.some(c => /CREATE TABLE IF NOT EXISTS gdsp_events[\s\S]*CHECK \(kind IN \('championship','endurance','cup','annual','open','fiesta','trackday','archive'\)\)/.test(c.sql)), 'création SQL inclut la course annuelle');
+  assert.ok(pool.calls.some(c => /CHECK \(kind IN \('championship','endurance','cup','annual','open','fiesta','trackday','archive'\)\)/.test(c.sql)));
 
   const harness = fakeApp();
   harness.mount(harness.app, { getStore: async () => store });
   const auth = { authorization: `Bearer ${signAdminToken('gdspadmin', ENV)}` };
 
-  for (const [kind, expectedCoef] of [['endurance', 1.0], ['cup', 0.75], ['open', 0.5], ['fiesta', 0], ['trackday', 0]]) {
+  for (const [kind, expectedCoef] of [['endurance', 1.0], ['cup', 0.75], ['annual', 1.0], ['open', 0.5], ['fiesta', 0], ['trackday', 0]]) {
     const slug = `ev-${kind}`;
     const res = await harness.call('post', '/api/events', {
       headers: auth, body: { slug, name: `Test ${kind}`, kind }
@@ -636,6 +637,11 @@ test('Sortes endurance, cup, fiesta et trackday : init SQL, création et changem
   assert.equal(correction.body.event.kind, 'archive');
   assert.equal(correction.body.event.points_config.originalKind, 'cup');
   assert.equal(correction.body.event.points_config.expectedRounds, 6);
+  const annual = await harness.call('put', '/api/events/:slug', {
+    headers: auth, body: { __param: 'ev-annual', kind: 'archive' }
+  });
+  assert.equal(annual.statusCode, 200);
+  assert.equal(annual.body.event.points_config.originalKind, 'annual');
   const invalid = await harness.call('put', '/api/events/:slug', {
     headers: auth, body: { __param: 'existant', originalKind: 'archive' }
   });
