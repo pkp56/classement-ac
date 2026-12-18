@@ -627,6 +627,23 @@ test('Sortes endurance, cup, fiesta et trackday : init SQL, création et changem
   });
   assert.equal(archivePut.statusCode, 200);
   assert.equal(archivePut.body.event.points_config.globalCoef, 0);
+  assert.equal(archivePut.body.event.points_config.originalKind, 'trackday');
+  assert.equal(archivePut.body.event.points_config.expectedRounds, 6);
+  const correction = await harness.call('put', '/api/events/:slug', {
+    headers: auth, body: { __param: 'existant', originalKind: 'cup' }
+  });
+  assert.equal(correction.statusCode, 200);
+  assert.equal(correction.body.event.kind, 'archive');
+  assert.equal(correction.body.event.points_config.originalKind, 'cup');
+  assert.equal(correction.body.event.points_config.expectedRounds, 6);
+  const invalid = await harness.call('put', '/api/events/:slug', {
+    headers: auth, body: { __param: 'existant', originalKind: 'archive' }
+  });
+  assert.equal(invalid.statusCode, 400);
+  const active = await harness.call('put', '/api/events/:slug', {
+    headers: auth, body: { __param: 'ev-cup', originalKind: 'cup' }
+  });
+  assert.equal(active.statusCode, 400);
 });
 
 test('Liaison AH : authentifiée, serveur autorisé, mise à jour atomique sans toucher aux données', async () => {

@@ -527,12 +527,22 @@ function mountEventRoutes(app, deps) {
     try {
       const store = await storeOrDelegate(next,res);
       if (!store) return undefined;
-      if (typeof body.kind === 'string' && body.kind !== 'archive' && !body.pointsConfig) {
+      if (body.originalKind !== undefined && !VALID_KINDS.filter(k => k !== 'archive').includes(body.originalKind)) {
+        return res.status(400).json({ error: 'Catégorie d’origine invalide.' });
+      }
+      if (typeof body.kind === 'string' || body.originalKind !== undefined) {
         const existing = await store.get(req.params.slug);
         if (!existing) return res.status(404).json({ error: 'Événement introuvable.' });
-        body.pointsConfig = Object.assign({}, existing.points_config || DEFAULT_POINTS, {
-          globalCoef: defaultGlobalCoefForKind(body.kind)
-        });
+        if (body.originalKind !== undefined && (body.kind || existing.kind) !== 'archive') {
+          return res.status(400).json({ error: 'La catégorie d’origine concerne les archives uniquement.' });
+        }
+        if (body.kind === 'archive' && existing.kind !== 'archive') {
+          body.pointsConfig = Object.assign({}, existing.points_config || DEFAULT_POINTS, body.pointsConfig || {}, { originalKind: existing.kind });
+        } else if (body.originalKind !== undefined) {
+          body.pointsConfig = Object.assign({}, existing.points_config || DEFAULT_POINTS, body.pointsConfig || {}, { originalKind: body.originalKind });
+        } else if (body.kind && body.kind !== 'archive' && !body.pointsConfig) {
+          body.pointsConfig = Object.assign({}, existing.points_config || DEFAULT_POINTS, { globalCoef: defaultGlobalCoefForKind(body.kind) });
+        }
       }
       const result = await store.update(req.params.slug, body, user);
       if (result.error) return res.status(400).json({ error: result.error });
