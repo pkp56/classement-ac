@@ -29,9 +29,9 @@ const app=document.getElementById('app');
 
 // ---------- Sortes d'événements et poids Global ----------
 const EVENT_KINDS=[
-  {id:'championship',label:'Championnat',plural:'Championnats',hubTitle:'Championnats en cours',tag:'CHAMPIONNAT',banner:'CHAMPIONNAT EN COURS',upcoming:'CHAMPIONNAT À VENIR',cls:'live',coef:1},
-  {id:'endurance',label:'Endurance',plural:'Endurances',hubTitle:'Endurances',tag:'ENDURANCE',banner:'ENDURANCE EN COURS',upcoming:'ENDURANCE À VENIR',cls:'endurance',coef:1},
-  {id:'cup',label:'Cup',plural:'Cups',hubTitle:'Cups & trophées',tag:'CUP',banner:'CUP GDSP',upcoming:'CUP À VENIR',cls:'cup',coef:0.75},
+  {id:'championship',label:'GDSP Super Series',plural:'GDSP Super Series',hubTitle:'GDSP Super Series',tag:'GDSP SUPER SERIES',banner:'GDSP SUPER SERIES · EN COURS',upcoming:'GDSP SUPER SERIES · À VENIR',cls:'live',coef:1},
+  {id:'endurance',label:'GDSP World Series',plural:'GDSP World Series',hubTitle:'GDSP World Series',tag:'GDSP WORLD SERIES',banner:'GDSP WORLD SERIES · EN COURS',upcoming:'GDSP WORLD SERIES · À VENIR',cls:'endurance',coef:1},
+  {id:'cup',label:'GDSP Cup Series',plural:'GDSP Cup Series',hubTitle:'GDSP Cup Series',tag:'GDSP CUP SERIES',banner:'GDSP CUP SERIES · EN COURS',upcoming:'GDSP CUP SERIES · À VENIR',cls:'cup',coef:0.75},
   {id:'open',label:'Open',plural:'Opens',hubTitle:'Opens & week-ends',tag:'OPEN',banner:'OPEN GDSP',upcoming:'OPEN À VENIR',cls:'open',coef:0.5},
   {id:'fiesta',label:'Fiesta',plural:'Fiestas',hubTitle:'Fiestas',tag:'FIESTA',banner:'FIESTA GDSP',upcoming:'FIESTA À VENIR',cls:'fiesta',coef:0},
   {id:'trackday',label:'Trackday',plural:'Trackdays',hubTitle:'Trackdays',tag:'TRACKDAY',banner:'TRACKDAY GDSP',upcoming:'TRACKDAY À VENIR',cls:'trackday',coef:0},
@@ -187,7 +187,7 @@ function fastestLapDiagnosis(){
 
 // ---------- Helpers génériques ----------
 const labelsLegacy={accueil:'Accueil',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
-const labelsHub={accueil:'Accueil',global:'Global',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
+const labelsHub={accueil:'Accueil',global:'Pilotes',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
 function pageKey(){
   if(!backendMulti)return page;
   // 'accueil' et 'hub' désignent tous les deux la page d'accueil du championnat courant
@@ -252,7 +252,7 @@ function gdspTip(html,mod=''){return `<span class="gdsp-tip${mod?' '+mod:''}" ta
 
 function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='replay'||p==='decisions'}
 function nav(){
-  const activeTop=(page==='gpilote'||page==='global')?'global'
+  const activeTop=(page==='gpilote'||page==='global'||page==='annuaire')?'global'
     :(page==='hub'||page==='accueil')?'accueil'
     :isEventPage(page)?'event'
     :page;
@@ -265,7 +265,8 @@ function nav(){
   const navCommSlug=currentSlug&&eventCommissionMode(eventContext||evObj)==='active'?currentSlug:'';
   document.getElementById('nav').innerHTML=
     `<button class="${activeTop==='accueil'?'active':''}" onclick="go('accueil')">ACCUEIL</button>`
-    +(backendMulti?`<button class="${activeTop==='global'?'active':''}" onclick="go('global')">GLOBAL</button>`:'')
+    +(backendMulti?`<button class="${activeTop==='global'?'active':''}" onclick="go('global')">PILOTES</button>`:'')
+    +(backendMulti?`<button class="${activeTop==='trophees'?'active':''}" onclick="go('trophees')">HALL OF FAME</button>`:'')
     +`<button class="nav-event-tab ${activeTop==='event'?'active':''}" onclick="go('event')"><span class="nav-ev-kicker">Événement</span><span class="nav-ev-title">${esc(navEventTitle(evTabName))}</span></button>`
     +(hasLiveTiming?`<a class="nav-link nav-live" href="/live-timing" title="Suivi en direct d'un serveur Assetto Corsa"><span class="nav-live-dot"></span>LIVE</a>`:'')
     +`<a class="nav-link" href="/commission${navCommSlug?'?event='+encodeURIComponent(navCommSlug):''}" title="Commission de course : suivi des avertissements, décisions et réclamations">COMMISSION</a>`
@@ -345,10 +346,10 @@ async function go(x){
   page=x;window.scrollTo(0,0);
   // 'accueil' et 'hub' = la VRAIE page d'accueil GDSP (hero 65/35, Règlements, Stats, Discord) en mode multi
   if((x==='accueil'||x==='hub')&&backendMulti){page='hub';render();return}
-  if((x==='global'||x==='gpilote')&&backendMulti){
+  if(['global','gpilote','annuaire','trophees'].includes(x)&&backendMulti){
     app.innerHTML=`<div class="panel"><p class="note">Chargement des données de tous les événements…</p></div>`;
     nav();
-    try{await globalRanking();render()}
+    try{await loadAllEventsData();render()}
     catch(e){
       console.error('go global error:',e);
       app.innerHTML=`<div class="panel"><p class="note" style="color:#9c3021">✗ Erreur de chargement : ${esc(e.message||e)}</p></div>`;
@@ -390,8 +391,8 @@ function renderEventSwitcher(){
   if(!events.length){sw.innerHTML='';tr.textContent='GDSP';return}
   // L'événement courant est affiché ; sur la page d'accueil hub → "GENTLEMAN DRIVERS PROJECT"
   const ev=events.find(e=>e.slug===currentSlug);
-  if(page==='global'||page==='gpilote'){
-    tr.textContent='CLASSEMENT GLOBAL';
+  if(['global','gpilote','annuaire','trophees'].includes(page)){
+    tr.textContent=page==='trophees'?'HALL OF FAME':'PILOTES';
   }else if(page==='hub'){
     tr.textContent='GENTLEMAN DRIVERS PROJECT';
   }else{
@@ -701,7 +702,7 @@ function head(k,t,desc=''){
   // Les pages globales (classement Global, profil pilote) couvrent tous les événements :
   // elles ne portent jamais le nom de l'événement courant dans leur sur-titre.
   const prefix = k!=='global' && backendMulti && eventContext && eventContext.name ? (eventContext.kind||'').toUpperCase()+' · '+eventContext.name : '';
-  const eye = prefix ? prefix : (k==='global' ? 'GDSP / Global · tous les événements' : 'GDSP / '+k);
+  const eye = prefix ? prefix : (k==='global' ? 'GDSP / Pilotes · tous les événements' : 'GDSP / '+k);
   return `<div class="eyebrow">${esc(eye)}</div><h1>${t}</h1>${desc?`<p class="note">${desc}</p>`:''}`;
 }
 function table(headers,rows){
@@ -841,7 +842,7 @@ function hub(){
   const started=active.filter(isRunning);
   const upcoming=active.filter(pending);
   const finished=active.filter(e=>!started.includes(e)&&!upcoming.includes(e));
-  const KIND_NAMES={championship:['championnat','championnats'],endurance:['endurance','endurances'],cup:['cup','cups'],open:['open','opens'],fiesta:['fiesta','fiestas'],trackday:['trackday','trackdays']};
+  const KIND_NAMES={championship:['GDSP Super Series','GDSP Super Series'],endurance:['GDSP World Series','GDSP World Series'],cup:['GDSP Cup Series','GDSP Cup Series'],open:['open','opens'],fiesta:['fiesta','fiestas'],trackday:['trackday','trackdays']};
   const kindSummary=arr=>{const n={};for(const e of arr)n[e.kind]=(n[e.kind]||0)+1;return Object.entries(n).map(([k,c])=>c>1?`${c} ${(KIND_NAMES[k]||[k,k+'s'])[1]}`:`1 ${(KIND_NAMES[k]||[k,k])[0]}`).join(' · ');};
   // Pilotes : annuaire global (chargé au démarrage) → nombre affiché dès l'ouverture ; pilotes classés
   // au Global (≥ 5 courses) en précision lorsque les données des événements sont déjà en mémoire.
@@ -862,7 +863,7 @@ function hub(){
     <div class="hero-side hub-hero-side">
       <div class="hub-actions">
         <button class="hub-link-global" onclick="go('global')">
-          <span>🏆 &nbsp; Classement GLOBAL Discord<small style="display:block;font-weight:400;font-size:11px;margin-top:2px;letter-spacing:0">Niveau pilote tous événements</small></span><span>↗</span>
+          <span>🏆 &nbsp; Classement pilotes<small style="display:block;font-weight:400;font-size:11px;margin-top:2px;letter-spacing:0">Niveau pilote tous événements</small></span><span>↗</span>
         </button>
         <a class="hub-link-global" href="/commission" style="text-decoration:none;margin-top:8px;background:#173a45">
           <span>⚖️ &nbsp; Commission de course<small style="display:block;font-weight:400;font-size:11px;margin-top:2px;letter-spacing:0">Suivi avertissements, décisions &amp; réclamations</small></span><span>↗</span>
@@ -1023,6 +1024,63 @@ function hub(){
   return __hubInner;
 }
 
+// Pages pilotes et palmarès : données issues des sessions de tous les événements.
+function pilotNav(active){return `<div class="controls"><button class="btn ${active==='global'?'':'secondary'}" onclick="go('global')">Classement pilotes</button> <button class="btn ${active==='annuaire'?'':'secondary'}" onclick="go('annuaire')">Tous les pilotes</button></div>`;}
+function directoryDrivers(){
+  const found=new Map();
+  for(const ev of events)for(const session of (Array.isArray(ev.data?.sessions)?ev.data.sessions:[]))for(const r of (Array.isArray(session.results)?session.results:[])){
+    if(r.id==null||!String(r.id)||!r.name)continue;
+    found.set(String(r.id),{id:String(r.id),name:String(r.name)});
+  }
+  return [...found.values()].sort((a,b)=>a.name.localeCompare(b.name,'fr',{sensitivity:'base'}));
+}
+function pilotDirectory(){
+  const drivers=directoryDrivers();
+  const rows=drivers.map(d=>`<tr><td><button class="pilot-directory-link" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(d.id)}${esc(d.name)}</button></td></tr>`);
+  return `${pilotNav('annuaire')}${head('global','Tous les pilotes','Tous les pilotes présents dans les résultats, classés ou non.')}<div class="panel">${drivers.length?table(['Pilote'],rows):'<p class="note">Aucun pilote dans les résultats importés.</p>'}</div>`;
+}
+function hallOfFameData(){
+  const counts=new Map(), champions=[];
+  const add=(r,key)=>{if(!r||r.id==null||!r.name)return;const id=String(r.id);if(!counts.has(id))counts.set(id,{id,name:r.name,wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
+  for(const ev of events){
+    const data=ev.data||{}, sess=Array.isArray(data.sessions)?data.sessions:[], pm=data.penMap||{};
+    for(const [ri,rd] of groupSessionsByDate(sess).entries())rd.sessions.forEach((session,si)=>{
+      if(session.type!=='RACE'&&session.type!=='QUALIFY')return;
+      const sorted=sortSessionForPerf(session,ri,si,pm,ev.points_config?.minPercentDistance??0.75);
+      if(session.type==='QUALIFY'){
+        add(sorted.find(x=>!x._dq&&(x.laps||0)>=2&&x._adjustedBest<1e17),'poles');
+      }else{
+        const finishers=sorted.filter(x=>!x._dq&&!x.comDNS&&!x.comDNF&&x._t<1e17&&(x.laps||0)>0);
+        add(finishers[0],'wins');
+        const fastest=finishers.filter(x=>Number.isFinite(x.best)&&x.best>0).sort((a,b)=>a.best-b.best)[0];
+        add(fastest,'fastest');
+      }
+    });
+    // Une archive ne conserve pas forcément son type initial : seuls les noms explicitement
+    // identifiables sont retenus, jamais les opens ni une saison encore en cours.
+    const name=String(ev.name||'');
+    if(ev.kind==='archive'&&!/\bopen\b/i.test(name)&&/\b(?:cup|super series|world series|annual prague contest)\b/i.test(name)&&sess.some(x=>x.type==='RACE')){
+      const cfg=ev.points_config||{};
+      const standings=sess.every(x=>x&&Array.isArray(x.results))?computeEventStandings(sess,pm,cfg):[];
+      // Les saisons utilisant un joker nécessitent leur classement officiel ; ne pas inventer un titre.
+      if(!jokerEnabledFor(ev,cfg)&&!(Number(cfg.fastestLapPoints||cfg.bestLapPoints)>0)&&cfg.doubleLongRaces===false&&!Object.values(pm).some(x=>x&&(x.dnf||x.dns))&&standings.length){
+        const max=Math.max(...standings.map(x=>x.eventTotal));
+        if(max>0)champions.push({event:name,winners:standings.filter(x=>x.eventTotal===max)});
+      }
+    }
+  }
+  return {counts:[...counts.values()],champions};
+}
+function hallOfFame(){
+  const data=hallOfFameData();
+  const list=(title,key)=>{
+    const rows=data.counts.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'fr')).map(x=>`<tr><td><button class="pilot-directory-link" data-pid="${esc(x.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(x.id)}${esc(x.name)}</button></td><td>${x[key]}</td></tr>`);
+    return `<div class="panel"><h2>${title}</h2>${rows.length?table(['Pilote','Total'],rows):'<p class="note">Aucun résultat disponible.</p>'}</div>`;
+  };
+  const champions=data.champions.map(c=>`<tr><td>${esc(c.event)}</td><td>${c.winners.map(w=>`<button class="pilot-directory-link" data-pid="${esc(w.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${esc(w.name)}</button>`).join(', ')}</td></tr>`);
+  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : saisons archivées identifiables hors opens, uniquement lorsque le barème importé permet un calcul fiable (sans joker ni bonus meilleur tour).</p>`;
+}
+
 // Global ranking across all events — shown only in multi mode, built on demand
 // Charge les data de tous les événements qui n'ont pas encore leurs sessions en mémoire
 // (classement global, annuaire pilotes). Renvoie false si un événement n'a pas pu être chargé.
@@ -1053,7 +1111,7 @@ async function globalRanking(){
 function globalRankingSync(){
   if(!backendMulti)return ranking();
   const ratings=globalPerformanceRatings();
-  if(!ratings.length)return `${head('global','Classement GLOBAL Discord','Niveau pilote inter-événements GDSP.')}<div class="panel"><p class="note">Pas encore assez de données pour évaluer les pilotes. Il faut au moins <b>${GLOBAL_MIN_RACES} courses RACE</b> par pilote, tous championnats/opens confondus.</p></div>`;
+  if(!ratings.length)return `${head('global','Classement pilotes','Niveau pilote inter-événements GDSP.')}<div class="panel"><p class="note">Pas encore assez de données pour évaluer les pilotes. Il faut au moins <b>${GLOBAL_MIN_RACES} courses RACE</b> par pilote, tous championnats/opens confondus.</p></div>`;
   // Regrouper par niveau (1=élite … 4=débutant)
   const tiers={1:[],2:[],3:[],4:[]};
   ratings.forEach(r=>tiers[r.level].push(r));
@@ -1092,7 +1150,7 @@ function globalRankingSync(){
     const c=LVL_COLORS[d.level]||LVL_COLORS[4];
     detailRows.push(`<tr style="cursor:pointer;background:${c.bg};border-left:4px solid ${c.bar}" onclick="globalDriverId=this.dataset.pid;go('gpilote')" data-pid="${esc(d.id)}"><td class="pos">${i+1}</td><td>${levelBadge(d.level,40)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b></td><td>${d.count}<br><small>${d.retainedCount}/${d.windowCount} retenues</small></td><td><b>${d.score.toFixed(0)}</b><br><small>${d.provisional?'Provisoire / partiel':'Confirmé'}</small> ${trendArrow(d)}</td><td>${bars}</td></tr>`);
   });
-  return `${exclusionsStatus()}${head('global','Classement GLOBAL Discord','Niveau GDSP de 1 à 4, calculé en temps réel sur la base de tous les résultats de championnats et opens.')}
+  return `${exclusionsStatus()}${head('global','Classement pilotes','Niveau GDSP de 1 à 4, calculé en temps réel sur la base de tous les résultats de championnats et opens.')}
     <p class="note" style="margin-bottom:16px"><b>10 dernières courses disputées · 9 meilleures dès 10 participations.</b> Rythme, vitesse et résultats sur les courses retenues ; propreté sur toute la fenêtre (examen Commission prioritaire, sinon détection automatique : cuts +2, choc arrière = pertes ÷ 2, côte à côte non compté), joker compris. Pondéré selon le type d’événement (Championnat / Endurance ×1, Cup ×0.75, Open ×0.5 ; Fiesta / Trackday ×0 exclus), sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses pour apparaître. Avant 10 : provisoire. Données partielles si des décisions restent à qualifier ou des courses non examinées. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop & Go non évalués sans journaux.</b></p>
     <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px">${tierCards}</div>
     <div class="panel global-rank-wrap"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Détail des pilotes classés</h2><button type="button" class="btn secondary small" onclick="downloadGlobalDiscordCard()">📸 Fiche Global (Discord PNG)</button></div><p class="note">Trié par score global. Les 4 mini-barres représentent Rythme / Propreté / Vitesse / Résultats (0-100) — survolez une mini-barre ou l'icône ? pour le détail. Les séparateurs bleu foncé marquent les changements de niveau.</p>${table(['#','','Pilote','Courses','Score / 100',`4 critères (0-100) ${gdspTip(PROFILE_TIPS.quatreCriteres,'gdsp-tip-right')}`],detailRows)}</div>${trueSkillSectionHtml()}`;
@@ -6029,7 +6087,7 @@ function renderGlobalExclusions(){
       :`<button class="btn secondary small" onclick="toggleGlobalHidden(this.dataset.id,true)" data-id="${esc(d.id)}">Exclure du Global</button>`}</td>
   </tr>`).join('');
   return `${exclusionsStatus()}<h2>Classement GLOBAL · pilotes exclus</h2>
-    <p class="note">Exclut des pilotes du Classement GLOBAL Discord (invités, organisateurs, remplaçants, faux comptes). Les autres classements (par événement) ne sont pas affectés. La liste est <b>sauvegardée sur le serveur</b> et partagée entre tous les administrateurs (une copie locale dans le navigateur sert de secours si le serveur est indisponible).</p>
+    <p class="note">Exclut des pilotes du Classement pilotes (invités, organisateurs, remplaçants, faux comptes). Les autres classements (par événement) ne sont pas affectés. La liste est <b>sauvegardée sur le serveur</b> et partagée entre tous les administrateurs (une copie locale dans le navigateur sert de secours si le serveur est indisponible).</p>
     <p class="note"><b>${Object.keys(globalHidden).length}</b> pilote(s) exclu(s).</p>
     ${table(['Pilote','Statut','Action'],rows)}`;
 }
@@ -8351,10 +8409,10 @@ async function ahImport(){
 }
 
 // Collecte toutes les manches RACE de tous les événements chargés, groupées par date.
-function collectAllRaces(){
+function collectAllRaces(includeAll=false){
   const out=[];
   for(const ev of events){
-    if(!(eventGlobalWeight(ev)>0))continue;
+    if(!includeAll&&!(eventGlobalWeight(ev)>0))continue;
     const d=ev.data||{};
     const evSessions=Array.isArray(d.sessions)?d.sessions:[];
     const evPenMap=d.penMap||{};
@@ -8382,7 +8440,7 @@ function globalDriverProfile(){
   const id=globalDriverId;
   const ratings=globalPerformanceRatings();
   const r=ratings.find(x=>x.id===id);
-  const allRounds=collectAllRaces();
+  const allRounds=collectAllRaces(!r);
   const races=[];
   for(const rd of allRounds){
     rd.sessions.forEach((s,sIdx)=>{
@@ -8397,7 +8455,16 @@ function globalDriverProfile(){
         delta:(typeof res.grid==='number'&&res.grid>0)?res.grid-(idx+1):null,collisions,laps,eventName:rd.eventName});
     });
   }
-  if(!r||!races.length)return `${head('global','Profil pilote','Classement GLOBAL Discord.')}<button class="btn secondary" onclick="go('global')">← Retour au classement</button><div class="panel"><p class="note">Pilote introuvable ou pas assez de courses.</p></div>`;
+  if(!r||!races.length){
+    const pilot=directoryDrivers().find(x=>String(x.id)===String(id));
+    if(!pilot)return `${head('global','Profil pilote','')}<div class="panel">Pilote introuvable.</div>`;
+    const entries=[];
+    for(const ev of events)for(const session of (ev.data?.sessions||[])){
+      const result=(session.results||[]).find(x=>String(x.id)===String(id));
+      if(result)entries.push(`<tr><td>${date(session.date)}</td><td>${esc(ev.name||'')}</td><td>${esc(track(session.track))}</td><td>${session.type==='RACE'?'Course':session.type==='QUALIFY'?'Qualification':esc(session.type||'Session')}</td><td>${fmt(result.best)}</td></tr>`);
+    }
+    return `${head('global',esc(pilot.name),'Fiche pilote')}<button class="btn secondary" onclick="go('annuaire')">← Tous les pilotes</button><div class="panel"><h2>Participations</h2><p class="note">Pas encore classé au classement pilotes.</p>${table(['Date','Événement','Circuit','Session','Meilleur tour'],entries)}</div>`;
+  }
   const validD=races.filter(x=>x.delta!==null);
   const avgDelta=validD.length?validD.reduce((n,x)=>n+x.delta,0)/validD.length:null;
   const avgColl=races.length?races.reduce((n,x)=>n+x.collisions,0)/races.length:null;
@@ -8431,8 +8498,8 @@ function globalDriverProfile(){
   const podiums=races.filter(x=>x.position<=3).length;
   const kpi=(label,value,sub,cls='')=>`<div class="drv-kpi ${cls}"><span class="label">${label}</span><strong>${value}</strong><span class="drv-kpi-sub">${sub}</span></div>`;
   const portrait=(items,positive)=>`<div class="panel drv-portrait-card ${positive?'drv-portrait-pos':'drv-portrait-axe'}"><div class="drv-portrait-head"><span class="drv-portrait-ico ${positive?'pos':'axe'}">${positive?'✓':'↗'}</span><div><div class="eyebrow">${positive?'Points forts':'Axes de progression'}</div><h3>${positive?'Ce qui fonctionne en piste':'Points de vigilance'}</h3></div></div><ul class="drv-portrait-list">${items.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`;
-  return `${globalRatingAudit(r)}${trueSkillPilotHtml(id)}<div class="drv-topbar"><button class="btn secondary" onclick="go('global')">← Retour au classement Global</button><div class="drv-quick-switch"><span class="label">Fiche pilote Global</span><select aria-label="Choisir un pilote Global" onchange="globalDriverId=this.value;render()">${ratings.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
-    <div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">GLOBAL GDSP · TOUS ÉVÉNEMENTS</div><div class="drv-id-main"><div class="drv-roundel drv-roundel-txt">${esc(initials)}</div><div><h1>${driverFlag(id)}${esc(r.name)}</h1><div class="drv-team-line">${[driverNationality(id)?countryLabel(driverNationality(id)):'','Profil inter-événements · Classement GLOBAL Discord'].filter(Boolean).join(' · ')}</div></div></div><div class="drv-hero-stamps"><span class="tag">${races.length} courses enregistrées</span><span class="tag">${esc(levelLabels[r.level]||'')} · ${r.score.toFixed(0)} / 100</span></div></div>
+  return `${globalRatingAudit(r)}${trueSkillPilotHtml(id)}<div class="drv-topbar"><button class="btn secondary" onclick="go('global')">← Retour au classement pilotes</button><div class="drv-quick-switch"><span class="label">Fiche pilote Global</span><select aria-label="Choisir un pilote Global" onchange="globalDriverId=this.value;render()">${ratings.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
+    <div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">GLOBAL GDSP · TOUS ÉVÉNEMENTS</div><div class="drv-id-main"><div class="drv-roundel drv-roundel-txt">${esc(initials)}</div><div><h1>${driverFlag(id)}${esc(r.name)}</h1><div class="drv-team-line">${[driverNationality(id)?countryLabel(driverNationality(id)):'','Profil inter-événements · Classement pilotes'].filter(Boolean).join(' · ')}</div></div></div><div class="drv-hero-stamps"><span class="tag">${races.length} courses enregistrées</span><span class="tag">${esc(levelLabels[r.level]||'')} · ${r.score.toFixed(0)} / 100</span></div></div>
     <div class="drv-hero-car drv-global-level"><div class="drv-car-head"><span class="label">Niveau GLOBAL ${gdspTip(PROFILE_TIPS.niveauGlobal,'gdsp-tip-left')}</span><span class="drv-car-num">${esc(levelLabels[r.level]||'')}</span></div><div class="drv-car-stage">${levelBadge(r.level,180)}</div><div class="drv-car-foot"><span>Score <b>${r.score.toFixed(0)} / 100</b></span><span>Arrivée moy. ${gdspTip(PROFILE_TIPS.avgPos,'gdsp-tip-right')} <b>P${avgPos.toFixed(1)}</b></span></div></div></div>
     <div class="drv-kpis">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
     <div class="section-head"><div><div class="eyebrow">Évaluation GLOBALE</div><h2>Profil de performance &amp; rythme</h2></div></div>
@@ -8504,6 +8571,9 @@ function renderView(){
     updateTableScrollHints();
     return;
   }
+  if(backendMulti&&['global','gpilote','annuaire','trophees'].includes(page)&&events.some(ev=>!ev.__loaded)){
+    app.innerHTML=`<div class="panel" role="alert"><h2>Données temporairement indisponibles</h2><p>Certains événements n’ont pas pu être chargés.</p><button class="btn secondary" onclick="go('${page}')">Réessayer</button></div>`;return;
+  }
   if(backendMulti&&page==='gpilote'){
     // Sécurité : si les données ne sont pas encore chargées, passer par go('gpilote')
     const anyLoaded=events.some(ev=>ev.__loaded);
@@ -8530,7 +8600,7 @@ function renderView(){
     if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
     return;
   }
-  const renderers={accueil:home,global:globalRankingSync,admin};
+  const renderers={accueil:home,global:()=>pilotNav('global')+globalRankingSync(),annuaire:pilotDirectory,trophees:hallOfFame,admin};
   app.innerHTML=(renderers[page]||home)();
   updateTableScrollHints();
 }

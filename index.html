@@ -14,7 +14,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:#e9e0cb;color:var(--ink);font-family:Arial,sans-serif}
 header{background:#102a32;color:#f4ecd8;border-bottom:5px solid #a33426}
-.top{max-width:1400px;margin:auto;display:flex;align-items:center;padding:15px 35px;gap:38px}
+.top{width:100%;display:flex;align-items:center;padding:15px 20px;gap:clamp(10px,1.5vw,24px)}
 .brand-logo{width:52px;height:60px;object-fit:contain;display:block}
 .brand-title{font-size:10px;font-weight:bold;letter-spacing:1px;line-height:1.4;max-width:110px;color:#e7dec9}
 .brand-group{display:flex;align-items:center;gap:10px}
@@ -25,7 +25,7 @@ header{background:#102a32;color:#f4ecd8;border-bottom:5px solid #a33426}
 .profile-car{padding:20px;background:#f8f2e4;border:1px solid var(--line)}
 .brand{font-family:Georgia,serif;font-weight:bold;font-size:26px;letter-spacing:2px;border:2px solid #e4d9c1;padding:8px 11px;cursor:pointer}
 .brand span{color:#d59c43}
-nav{display:flex;gap:25px;align-items:center;flex-wrap:wrap}
+nav{display:flex;gap:clamp(8px,1.2vw,18px);align-items:center;flex-wrap:nowrap;min-width:0;overflow-x:auto}
 nav button{background:none;border:0;color:#d6d0c0;font-size:12px;font-weight:bold;letter-spacing:1.2px;cursor:pointer;padding:12px 0}
 nav button.active{color:white;border-bottom:2px solid #d7a34b}
 nav a.nav-link{background:none;border:0;color:#d6d0c0;font-size:12px;font-weight:bold;letter-spacing:1.2px;text-decoration:none;padding:12px 0;display:inline-flex;align-items:center;gap:6px}
@@ -43,7 +43,7 @@ nav a.nav-live .nav-live-dot{width:7px;height:7px;border-radius:50%;background:#
 .archive-year-divider:first-child{margin-top:4px}
 .archive-year-divider::after{content:"";flex:1;height:1px;background:#c8bca4}
 .archive-year-divider span{padding:2px 9px;background:#efe6d0;border:1px solid #d4c7ad;color:var(--ink)}
-.top-meta{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0}
+.top-meta{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:130px;max-width:245px}.top-meta .right{max-width:100%;overflow:hidden;text-overflow:ellipsis}.event-switcher select{max-width:100%}
 .top-meta .right{margin-left:0}
 .page{max-width:1330px;margin:auto;padding:34px 35px 70px}
 .eyebrow{font-size:11px;letter-spacing:2.5px;font-weight:bold;text-transform:uppercase;color:var(--red)}
@@ -134,6 +134,8 @@ select{min-width:180px}
 .event-card:hover{border-color:var(--red);transform:translateY(-2px)}
 .event-card h3{margin:8px 0 6px;font-size:24px}
 .event-card .coef{float:right;font-size:11px;color:#6d726c;letter-spacing:1px;text-transform:uppercase}
+.footer a,.footer a:visited{color:#fff}.footer a:hover,.footer a:focus-visible{color:#f1c97b}
+.pilot-directory-link{background:none;border:0;color:#173e50;text-decoration:underline;cursor:pointer;font:inherit;font-weight:bold;padding:4px}
 .footer{background:#102a32;color:#ddceb1;padding:28px 35px;font-size:11px;letter-spacing:1.5px;text-align:center}
 .bar{height:8px;background:#d9cdb6}
 .bar i{display:block;background:#a93828;height:100%}
@@ -270,7 +272,7 @@ code{background:#e6dcc3;padding:2px 5px}
 }
 nav button.nav-event-tab{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 14px;background:rgba(215,163,71,.11);border:1px solid rgba(215,163,71,.45);border-radius:2px;line-height:1.15;text-align:left}
 nav button.nav-event-tab .nav-ev-kicker{font-size:9px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase}
-nav button.nav-event-tab .nav-ev-title{font-size:12px;letter-spacing:1px;color:#f8f2e4;font-weight:700;text-transform:uppercase;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav button.nav-event-tab .nav-ev-title{font-size:12px;letter-spacing:1px;color:#f8f2e4;font-weight:700;text-transform:uppercase;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a347;box-shadow:inset 0 -3px 0 #d7a347}
 .ev-shell{margin-bottom:26px;border:1px solid var(--line);background:#f8f2e4;box-shadow:0 8px 24px rgba(16,42,50,.09)}
 .ev-banner{background:var(--ink);color:#f8f2e4;padding:24px 30px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:3px solid var(--red);position:relative}
@@ -618,10 +620,13 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
   .cir-round-pill{min-width:calc(50% - 8px)}
 }
 /* Ergonomie tactile : ces adaptations ne s'appliquent qu'aux vues étroites. */
+@media(max-width:1100px){
+  .top{flex-wrap:wrap}.top nav{flex-wrap:wrap;overflow:visible}
+}
 @media(max-width:800px){
   .top{gap:12px;padding:12px 16px}
   .top nav{order:2;flex:1 1 100%;width:100%;min-width:0;gap:6px}
-  .top-meta{order:3;flex:1 1 100%;width:100%;margin-left:0;align-items:stretch}
+  .top-meta{order:3;flex:1 1 100%;width:100%;max-width:none;margin-left:0;align-items:stretch}
   .top-meta .right{display:none}
   .event-switcher{width:100%;min-width:0}
   .event-switcher select{width:100%;max-width:none;min-width:0;min-height:44px}
@@ -686,7 +691,7 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
 <script src="/assets/server-manager-editor.js?v=28"></script>
-<script src="/site.js?v=196"></script>
+<script src="/site.js?v=197"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>
