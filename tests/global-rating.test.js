@@ -33,35 +33,39 @@ test('un examen ne double pas avertissement, temps et incident qualifié',()=>{
   assert.equal(conduct({warning:true,timeAdd:15,conduct:{version:1,reviewed:true,incidents:[{severity:'major'}]}}).score,80);
   assert.equal(conduct({conduct:{version:1,reviewed:true,incidents:[{severity:'unknown'}]}}).score,null);
 });
-test('pas de joker avant 10 ; 9 retenues exactement dès 10',()=>{
-  const nine=rate(Array.from({length:9},(_,i)=>record(i)));
-  assert.equal(nine.joker,null);assert.equal(nine.retainedCount,9);assert.equal(nine.provisional,true);
-  const ten=rate(Array.from({length:10},(_,i)=>record(i,{score:i===0?0:80})));
-  assert.equal(ten.joker.key,'race-0');assert.equal(ten.retainedCount,9);assert.equal(ten.provisional,false);
-  assert.equal(ten.details.resultats,80);
+test('39 courses sans joker, puis 3 jokers et 37 retenues dès 40',()=>{
+  const short=rate(Array.from({length:39},(_,i)=>record(i)));
+  assert.equal(short.joker,null);assert.deepEqual(short.jokers,[]);assert.equal(short.retainedCount,39);assert.equal(short.provisional,true);
+  const full=rate(Array.from({length:40},(_,i)=>record(i,{score:i<3?i:80})));
+  assert.deepEqual(full.jokers.map(x=>x.key),['race-0','race-1','race-2']);
+  assert.equal(full.window.filter(x=>x.joker).length,3);assert.equal(full.retainedCount,37);assert.equal(full.provisional,false);
+  assert.equal(full.details.resultats,80);
 });
-test('fenêtre chronologique de 10, indépendante de l’ordre et de l’âge absolu',()=>{
-  const a=Array.from({length:15},(_,i)=>record(i,{score:i}));
+test('fenêtre chronologique de 40, indépendante de l’ordre et de l’âge absolu',()=>{
+  const a=Array.from({length:45},(_,i)=>record(i,{score:i}));
   const r=rate(a),backwards=rate([...a].reverse());
-  assert.equal(r.count,15);assert.equal(r.windowCount,10);assert.deepEqual(r,backwards);
+  assert.equal(r.count,45);assert.equal(r.windowCount,40);assert.deepEqual(r,backwards);
   assert(!r.window.some(x=>x.key==='race-4'));
+  assert.deepEqual(r.jokers.map(x=>x.key),['race-5','race-6','race-7']);
+  const tied=rate(Array.from({length:40},(_,i)=>record(i)));
+  assert.deepEqual(tied.jokers.map(x=>x.key),['race-0','race-1','race-2'],'égalité : les courses les plus anciennes');
 });
-test('le joker ne gomme jamais la propreté ni une décision non qualifiée',()=>{
-  const records=Array.from({length:10},(_,i)=>record(i,{score:i===0?0:80}));
+test('les jokers ne gomment jamais la propreté ni une décision non qualifiée',()=>{
+  const records=Array.from({length:40},(_,i)=>record(i,{score:i<3?0:80}));
   records[0]=record(0,{score:0,conduct:review([{severity:'dq'}])});
-  const r=rate(records);assert.equal(r.joker.key,'race-0');assert.equal(r.details.proprete,95);
+  const r=rate(records);assert(r.jokers.some(x=>x.key==='race-0'));assert.equal(r.details.proprete,98.75);
   records[0]=record(0,{score:0,conduct:conduct({timeAdd:5})});
   const p=rate(records);assert.equal(p.conductPending,1);assert.equal(p.provisional,true);
 });
 test('données manquantes neutres et statuts visibles, pas de faux examen',()=>{
   const r=rate([record(1,{conduct:conduct({warning:true})})]);
   assert.equal(r.details.proprete,50);assert.equal(r.conductPending,1);assert.equal(r.conductReviewed,0);
-  const unknown=rate(Array.from({length:10},(_,i)=>record(i,{conduct:conduct()})));
+  const unknown=rate(Array.from({length:40},(_,i)=>record(i,{conduct:conduct()})));
   assert.equal(unknown.details.proprete,100);assert.equal(unknown.conductReviewed,0);
   // Nouvelle règle : la détection auto évalue une course sans examen Commission,
-  // donc 10 courses évaluées ne sont plus « provisoires » pour absence d'examen.
-  const auto=rate(Array.from({length:10},(_,i)=>record(i,{conduct:conduct(undefined,{score:94,cuts:3,lossSec:0,incidents:0})})));
-  assert.equal(auto.details.proprete,94);assert.equal(auto.provisional,false);assert.equal(auto.conductAuto,10);assert.equal(auto.conductReviewed,0);
+  // donc 40 courses évaluées ne sont plus « provisoires » pour absence d'examen.
+  const auto=rate(Array.from({length:40},(_,i)=>record(i,{conduct:conduct(undefined,{score:94,cuts:3,lossSec:0,incidents:0})})));
+  assert.equal(auto.details.proprete,94);assert.equal(auto.provisional,false);assert.equal(auto.conductAuto,40);assert.equal(auto.conductReviewed,0);
 });
 test('détection auto en secours de la Commission, jamais si décision à qualifier',()=>{
   const {conduct:conductWithAuto,autoConduct}=require('../assets/global-rating');

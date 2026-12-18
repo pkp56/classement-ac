@@ -84,13 +84,14 @@
     for(const [id,unique] of byPilot){
       const all=[...unique.values()].sort((a,b)=>b.ts-a.ts||String(a.key).localeCompare(String(b.key)));
       if(all.length<minRaces||hidden[id])continue;
-      const window=all.slice(0,10);
+      const window=all.slice(0,40);
       const rawScore=r=>average(AXES.map(k=>Number.isFinite(r.axes[k])?r.axes[k]:50));
-      // En cas d'égalité, joker sur la plus ancienne des courses à égalité.
-      const worst=window.length===10?window.reduce((a,b)=>rawScore(a)<rawScore(b)?a:b):null;
-      const retained=window.filter(r=>r!==worst);
+      // Trois moins bonnes courses au score global ; en cas d'égalité, les plus anciennes.
+      const jokers=window.length===40?[...window].sort((a,b)=>rawScore(a)-rawScore(b)||a.ts-b.ts||String(a.key).localeCompare(String(b.key))).slice(0,3):[];
+      const jokerSet=new Set(jokers);
+      const retained=window.filter(r=>!jokerSet.has(r));
       const details=Object.fromEntries(AXES.map(k=>[k,weightedAverage((k==='proprete'?window:retained).map(r=>({value:r.axes[k],weight:r.weight})))]));
-      // Toute la propreté des dix courses reste : un joker sportif ne gomme
+      // Toute la propreté des quarante courses reste : un joker sportif ne gomme
       // ni la sanction, ni une décision encore à qualifier.
       const score=average(AXES.map(k=>details[k]));
       const pending=window.filter(r=>r.conduct.pending).length;
@@ -100,11 +101,12 @@
       const missing=window.some(r=>['regularite','vitesse'].some(k=>!Number.isFinite(r.axes[k])));
       output.push({id,name:all[0].name||'?',team:all[0].team||'',score,details:{...details,progression:50},
         count:all.length,windowCount:window.length,retainedCount:retained.length,
-        provisional:window.length<10||pending>0||evaluated<window.length||missing,
-        sportingProvisional:window.length<10,conductPending:pending,conductReviewed:reviewed,conductAuto:autoCount,
+        provisional:window.length<40||pending>0||evaluated<window.length||missing,
+        sportingProvisional:window.length<40,conductPending:pending,conductReviewed:reviewed,conductAuto:autoCount,
         returned:window.reduce((s,r)=>s+(r.conduct.returned||0),0),trend:0,
-        joker:worst?{key:worst.key,label:worst.label,date:worst.date}:null,
-        window:window.map(r=>({key:r.key,label:r.label,date:r.date,axes:r.axes,conduct:r.conduct,joker:r===worst}))});
+        joker:jokers.length?{key:jokers[0].key,label:jokers[0].label,date:jokers[0].date}:null,
+        jokers:jokers.map(r=>({key:r.key,label:r.label,date:r.date})),
+        window:window.map(r=>({key:r.key,label:r.label,date:r.date,axes:r.axes,conduct:r.conduct,joker:jokerSet.has(r)}))});
     }
     return output.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name));
   }
