@@ -1117,53 +1117,51 @@ async function globalRanking(){
   try{return globalRankingSync()}
   catch(e){console.error('globalRankingSync error:',e);return `<div class="panel"><p class="note" style="color:#9c3021">✗ Erreur lors du calcul : ${esc(e.message)}</p><pre style="font-size:11px;overflow:auto">${esc(e.stack||'')}</pre></div>`}
 }
+let globalRankLevel=0,globalRankQuery='';
+function globalRankMatches(level,name,team,selected,query){
+  const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
+  return (!selected||Number(level)===Number(selected))&&normalize(name+' '+(team||'')).includes(normalize(query).trim());
+}
+function filterGlobalRanking(level){
+  if(level!==undefined)globalRankLevel=Number(level)||0;
+  const input=document.getElementById('global-rank-search');
+  globalRankQuery=input?input.value:'';
+  let count=0;
+  document.querySelectorAll('[data-global-rank-row]').forEach(row=>{
+    const shown=globalRankMatches(row.dataset.level,row.dataset.name,row.dataset.team,globalRankLevel,globalRankQuery);
+    row.hidden=!shown;if(shown)count++;
+  });
+  document.querySelectorAll('[data-global-rank-filter]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.globalRankFilter)===globalRankLevel)));
+  const result=document.getElementById('global-rank-count');if(result)result.textContent=count+' pilote'+(count>1?'s':'')+' affiché'+(count>1?'s':'');
+  const empty=document.getElementById('global-rank-empty');if(empty)empty.hidden=count!==0;
+}
 function globalRankingSync(){
   if(!backendMulti)return ranking();
   const ratings=globalPerformanceRatings();
   const classementTip=`Niveau GDSP de 1 à 4, calculé sur les résultats de tous les événements.<br><b>40 dernières courses disputées · 37 retenues dès 40 participations.</b> Les trois moins bonnes courses sont des jokers pour le rythme, la vitesse et les résultats ; leur propreté reste comptée. Propreté : examen Commission prioritaire, sinon détection automatique (cuts +2, choc arrière = pertes ÷ 2, côte à côte non compté). Pondération selon le coefficient de chaque événement, sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses ; provisoire avant 40, ou si les données sont partielles. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop &amp; Go non évalués sans journaux.</b>`;
   const classementTitle='Classement pilotes '+gdspTip(classementTip,'gdsp-tip-left');
   if(!ratings.length)return `${head('global',classementTitle)}<div class="panel"><p class="note">Pas encore assez de données pour évaluer les pilotes. Il faut au moins <b>${GLOBAL_MIN_RACES} courses RACE</b> par pilote, tous championnats/opens confondus.</p></div>`;
-  // Regrouper par niveau (1=élite … 4=débutant)
-  const tiers={1:[],2:[],3:[],4:[]};
-  ratings.forEach(r=>tiers[r.level].push(r));
-  const tierLabel={1:'Niveau 1 · Élite · 81–100',2:'Niveau 2 · Confirmé · 61–80',3:'Niveau 3 · Intermédiaire · 41–60',4:'Niveau 4 · Débutant · 0–40'};
-  const tierDesc={
-    1:'Pilotes les plus complets et constants sur la durée : résultats, propreté, vitesse et régularité au rendez-vous dans tous les championnats.',
-    2:'Pilotes solides, capables de belles performances et d\'une bonne finition en course. Quelques axes à travailler pour rejoindre l\'élite.',
-    3:'Pilotes en progression, avec des éclairs de vitesse mais encore de l\'irrégularité ou des incidents de course coûteux.',
-    4:'Pilotes récents ou en phase d\'apprentissage : la régularité et la propreté sont à construire, la marge de progression est importante.'
-  };
-  const now=Date.now();
-  function trendArrow(t){return `<span class="muted" style="font-size:10px">${t.conductReviewed} examen(s) Commission · ${t.conductAuto||0} auto</span>`}
-  // Blocs tiers (3 colonnes pour 1/2/3-4 ? Mieux 4 colonnes)
-  const tierCards=[1,2,3,4].map(l=>{
-    const list=tiers[l].slice(0,18).map(d=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #dbd0ba;cursor:pointer" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')"><span>${driverFlag(d.id)}<b>${esc(d.name)}</b></span><span class="muted" style="font-size:12px">${d.count}c · ${d.score.toFixed(0)}</span></div>`).join('');
-    return `<div class="lvl-block"><div style="margin-bottom:8px">${levelBadge(l,72)}</div><h2 style="margin-top:10px">${tierLabel[l]}</h2><p class="note">${tierDesc[l]}</p><p class="note" style="margin:10px 0"><b>${tiers[l].length}</b> pilote${tiers[l].length>1?'s':''} · top ${tiers[l][0]?tiers[l][0].score.toFixed(0):'—'} → ${tiers[l].length?tiers[l][tiers[l].length-1].score.toFixed(0):'—'}/100</p><div style="margin-top:8px">${list||'<p class="note" style="font-size:12px">—</p>'}</div></div>`;
-  }).join('');
   const labels={regularite:'Rythme',proprete:'Propreté',vitesse:'Vitesse',resultats:'Résultats'};
-  // Couleurs associées à chaque niveau (barre latérale + teinte de fond)
-  const LVL_COLORS={1:{bar:'#d7a347',bg:'rgba(215,163,71,0.10)'},2:{bar:'#9c3021',bg:'rgba(156,48,33,0.07)'},3:{bar:'#3b6341',bg:'rgba(59,99,65,0.07)'},4:{bar:'#6d726c',bg:'rgba(109,114,108,0.08)'}};
-  const LVL_NAMES={1:'Élite',2:'Confirmé',3:'Intermédiaire',4:'Débutant'};
-  const detailRows=[];
-  let lastLevel=null;
-  ratings.forEach((d,i)=>{
-    // Séparateur visuel quand on change de niveau
-    if(lastLevel!==null&&d.level!==lastLevel){
-      detailRows.push(`<tr data-tier-divider><td colspan="6" style="padding:8px 14px;background:#132d35;color:#f7ecd5;font-family:Impact,sans-serif;font-size:13px;letter-spacing:2px">${levelBadge(d.level,24)} &nbsp; ${LVL_NAMES[d.level]} &nbsp;·&nbsp; niveau ${d.level}</td></tr>`);
-    }
-    lastLevel=d.level;
-    const barTips={regularite:PROFILE_TIPS.regulariteGlobal,proprete:PROFILE_TIPS.propreteGlobal,vitesse:PROFILE_TIPS.vitesse,resultats:PROFILE_TIPS.resultats,progression:PROFILE_TIPS.progression};
+  const tips={regularite:PROFILE_TIPS.regulariteGlobal,proprete:PROFILE_TIPS.propreteGlobal,vitesse:PROFILE_TIPS.vitesse,resultats:PROFILE_TIPS.resultats};
+  const names={1:'Élite',2:'Confirmé',3:'Intermédiaire',4:'Débutant'};
+  const filters=[{level:0,name:'Tous les pilotes'},...[1,2,3,4].map(level=>({level,name:names[level]}))].map(({level,name})=>{
+    const count=level?ratings.filter(d=>d.level===level).length:ratings.length;
+    return `<button type="button" class="global-filter global-filter-${level}" data-global-rank-filter="${level}" aria-pressed="${globalRankLevel===level}" onclick="filterGlobalRanking(${level})"><span class="global-filter-dot"></span><b>${name}</b><span class="global-filter-count">${count}</span></button>`;
+  }).join('');
+  let visible=0;
+  const rows=ratings.map((d,i)=>{
+    const shown=globalRankMatches(d.level,d.name,d.team,globalRankLevel,globalRankQuery);if(shown)visible++;
     const bars=Object.keys(labels).map(k=>{
-      const v=d.details[k]||0;
-      const tipBody=`<b>${labels[k]} : ${v.toFixed(0)} / 100</b><br>${(barTips[k]||'').replace(/^<b>[^<]*<\/b><br>/,'')}`;
-      return `<span class="gdsp-tip gdsp-bar" style="display:inline-block;width:34px;margin-right:3px"><span class="mini-bar"><i style="width:${Math.max(2,Math.min(100,v))}%"></i></span><span style="font-size:9px;color:#6d726c;display:block;text-align:center;margin-top:2px">${Math.round(v)}</span><span class="gdsp-bubble">${tipBody}</span></span>`;
+      const v=Number.isFinite(d.details[k])?d.details[k]:0;
+      const tip=`<b>${labels[k]} : ${v.toFixed(0)} / 100</b><br>${(tips[k]||'').replace(/^<b>[^<]*<\/b><br>/,'')}`;
+      return `<span class="gdsp-tip global-profile-bar global-profile-${k}" tabindex="0" aria-label="${labels[k]} : ${v.toFixed(0)} sur 100"><i style="height:${Math.max(2,Math.min(100,v))}%"></i><span class="gdsp-bubble">${tip}</span></span>`;
     }).join('');
-    const c=LVL_COLORS[d.level]||LVL_COLORS[4];
-    detailRows.push(`<tr style="cursor:pointer;background:${c.bg};border-left:4px solid ${c.bar}" onclick="globalDriverId=this.dataset.pid;go('gpilote')" data-pid="${esc(d.id)}"><td class="pos">${i+1}</td><td>${levelBadge(d.level,40)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b></td><td>${d.count}<br><small>${d.retainedCount}/${d.windowCount} retenues</small></td><td><b>${d.score.toFixed(0)}</b><br><small>${d.provisional?'Provisoire / partiel':'Confirmé'}</small> ${trendArrow(d)}</td><td>${bars}</td></tr>`);
+    return `<tr data-global-rank-row data-level="${d.level}" data-name="${esc(d.name)}" data-team="${esc(d.team||'')}" ${shown?'':'hidden'}><td class="pos">${i+1}</td><td><div class="global-pilot">${levelBadge(d.level,38)}<div><button type="button" class="global-pilot-link" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(d.id)}${esc(d.name)}</button><small>Voir la fiche pilote ↗</small></div></div></td><td><span class="global-level global-level-${d.level}">${names[d.level]||'—'}</span></td><td><b>${d.count}</b><small class="global-detail">${d.retainedCount}/${d.windowCount} retenues</small></td><td><b class="global-score">${d.score.toFixed(0)}</b> <small>/ 100</small><small class="global-detail">${d.provisional?'Provisoire / partiel':'Confirmé'} · ${d.conductReviewed} examen(s) · ${d.conductAuto||0} auto</small></td><td><div class="global-profile-bars">${bars}</div></td></tr>`;
   });
   return `${exclusionsStatus()}${head('global',classementTitle)}
-    <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px">${tierCards}</div>
-    <div class="panel global-rank-wrap"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Détail des pilotes classés</h2><button type="button" class="btn secondary small" onclick="downloadGlobalDiscordCard()">📸 Fiche Global (Discord PNG)</button></div><p class="note">Trié par score global. Les 4 mini-barres représentent Rythme / Propreté / Vitesse / Résultats (0-100) — survolez une mini-barre ou l'icône ? pour le détail. Les séparateurs bleu foncé marquent les changements de niveau.</p>${table(['#','','Pilote','Courses','Score / 100',`4 critères (0-100) ${gdspTip(PROFILE_TIPS.quatreCriteres,'gdsp-tip-right')}`],detailRows)}</div>${trueSkillSectionHtml()}`;
+    <div class="global-ranking-layout"><aside class="global-rank-sidebar"><div class="global-side-head"><span>CLASSEMENT GDSP</span><h2>Explorer les niveaux</h2><p>Choisissez un niveau pour filtrer le classement.</p></div><div class="global-filters">${filters}</div><p class="global-side-note">Les niveaux reflètent le score global calculé sur les dernières courses.</p></aside>
+    <section class="global-ranking-panel global-rank-wrap"><div class="global-ranking-head"><div><h2>Les pilotes classés</h2><p>Du score le plus élevé au plus bas</p></div><div class="global-ranking-actions"><label class="global-search-label"><span class="global-visually-hidden">Rechercher un pilote</span><input id="global-rank-search" type="search" placeholder="Rechercher un pilote…" value="${esc(globalRankQuery)}" oninput="filterGlobalRanking()"></label><button type="button" class="btn global-discord" onclick="downloadGlobalDiscordCard()">Fiche Discord ↗</button></div></div>
+    ${table(['Pos.','Pilote','Niveau','Courses','Score',`Profil ${gdspTip(PROFILE_TIPS.quatreCriteres,'gdsp-tip-right')}`],rows)}<p id="global-rank-empty" class="global-empty" ${visible?'hidden':''}>Aucun pilote trouvé.</p><div class="global-ranking-footer"><span id="global-rank-count" aria-live="polite">${visible} pilote${visible>1?'s':''} affiché${visible>1?'s':''}</span><span>${ratings.length} pilote${ratings.length>1?'s':''} classé${ratings.length>1?'s':''}</span></div><div class="global-ranking-legend"><b>PROFIL</b> &nbsp; Rythme · Propreté · Vitesse · Résultats — survolez ou sélectionnez les barres pour le détail.</div></section></div>${trueSkillSectionHtml()}`;
 }
 
 // ---------- Méthodes de calcul de performance (Régularité iRacing, Vitesse Q+R, Propreté Option 3, Résultats v45) ----------
