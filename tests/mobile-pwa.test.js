@@ -19,9 +19,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v30/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v31/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=25/);assert.match(html,/mobile\.css\?v=16/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=26/);assert.match(html,/mobile\.css\?v=16/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
   assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
@@ -155,4 +155,12 @@ test('archives mobiles : triées par date réelle de l’événement et séparé
   assert.ok(section.indexOf('Année 2026')<section.indexOf('recent-octobre'));
   assert.ok(section.indexOf('ete-juillet')<section.indexOf('Année 2025'));
   assert.ok(section.indexOf('Année 2025')<section.indexOf('ancien-2025-b'));
+});
+
+
+test('Les catégories de séries portent les mêmes noms sur mobile',()=>{
+  const source=fs.readFileSync(path.join(root,'mobile/mobile.js'),'utf8');
+  assert.match(source,/championship:'GDSP Super Series'/);
+  assert.match(source,/cup:'GDSP Cup Series'/);
+  assert.match(source,/endurance:'GDSP World Series'/);
 });

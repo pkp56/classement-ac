@@ -6,7 +6,7 @@
   const validSlug=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9-]{1,60}$/.test(value);
   const readable=value=>text(value).replace(/[_-]+/g,' ').trim();
   const skinUrl=(data,car,skin)=>{const valid=s=>typeof s==='string'&&s.length>0&&s.length<=128&&s===s.trim()&&!/[\\/\0<>:"|?*]/.test(s)&&!/^\.+$/.test(s)&&!/[. ]$/.test(s);const server=data?.ahEntrantsServer||data?.ahServer;return server&&valid(car)&&valid(skin)?'/api/ah-skin-preview?'+new URLSearchParams({server,model:car,skin}):'';};
-  const kindLabel=kind=>({championship:'Championnat',cup:'Cup',endurance:'Endurance',open:'Open',fiesta:'Fiesta',trackday:'Trackday',archive:'Archive'})[kind]||'Événement';
+  const kindLabel=kind=>({championship:'GDSP Super Series',cup:'GDSP Cup Series',endurance:'GDSP World Series',open:'Open',fiesta:'Fiesta',trackday:'Trackday',archive:'Archive'})[kind]||'Événement';
   // Sélection de serveur du direct (CM1/CM2/…) — même notion de source que le live PC.
   const liveSourceStorage='gdsp_live_source';let liveSourceMemory='';
   const validLiveSource=v=>typeof v==='string'&&/^[a-z0-9_-]{1,32}$/i.test(v)?v:'';

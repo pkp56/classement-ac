@@ -3671,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=197/);
+  assert.match(indexSource, /site\.js\?v=198/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3714,7 +3714,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=197/);
+  assert.match(indexSource, /site\.js\?v=198/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4011,7 +4011,7 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   const {sandbox,getElementById}=makeBrowser();
   await new Promise(resolve=>setImmediate(resolve));
   vm.runInContext(`events=[
-    {slug:'serie',name:'GDSP Cup Series 2025',kind:'archive',__loaded:true,points_config:{pointsScale:[25,18],doubleLongRaces:false,polePoints:0,fastestLapPoints:0,jokerEnabled:false},data:{penMap:{},sessions:[
+    {slug:'serie',name:'GDSP Cup Series 2025',kind:'archive',__loaded:true,points_config:{originalKind:'cup',pointsScale:[25,18],doubleLongRaces:false,polePoints:0,fastestLapPoints:0,jokerEnabled:false},data:{penMap:{},sessions:[
       {date:'2025-01-01',type:'QUALIFY',track:'monza',results:[{id:'a',name:'Alice',laps:3,best:90000},{id:'b',name:'Bob',laps:3,best:91000}]},
       {date:'2025-01-01',type:'RACE',track:'monza',results:[{id:'a',name:'Alice',laps:10,time:900000,best:91000},{id:'b',name:'Bob',laps:10,time:910000,best:90000}]}
     ]}},
@@ -4031,10 +4031,21 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   assert.equal(data.counts.find(x=>x.id==='b').fastest,1);
   assert.equal(data.champions.length,1);
   assert.equal(data.champions[0].winners[0].name,'Alice');
-  vm.runInContext("events[0].points_config.fastestLapPoints=1",sandbox);
-  assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0,'ne pas ignorer un bonus meilleur tour');
-  vm.runInContext("events[0].points_config.fastestLapPoints=0;events[0].points_config.jokerEnabled=true",sandbox);
-  assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0);
+  vm.runInContext("events[0].points_config.fastestLapPoints=20",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions[0].winners[0].name',sandbox),'Bob','bonus meilleur tour appliqué');
+  vm.runInContext("events[0].points_config.fastestLapPoints=0;events[0].points_config.jokerEnabled=true;events[0].points_config.jokerCount=1",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions[0].winners[0].name',sandbox),'Alice','classement joker utilisé');
+  vm.runInContext("events[0].points_config.originalKind='open'",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0,'les opens archivés sont exclus');
+  vm.runInContext("events[0].points_config.originalKind='cup';adminAuth=true;adminTab='events';eventsSubTab='catalog';page='admin';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/Catégorie d’origine/);
+  assert.match(getElementById('app').innerHTML,/GDSP Cup Series/);
+  await vm.runInContext("setArchiveOriginalKind('serie','championship')",sandbox);
+  assert.equal(vm.runInContext("events[0].points_config.originalKind",sandbox),'championship');
+  vm.runInContext("events[0].points_config.originalKind='cup';eventContext={slug:'courant'};sessions=[{date:'2026-01-01',results:[]}];penMap={test:{warning:true}}",sandbox);
+  const before=vm.runInContext('JSON.stringify({sessions,penMap,eventContext,events})',sandbox);
+  vm.runInContext('hallOfFameData()',sandbox);
+  assert.equal(vm.runInContext('JSON.stringify({sessions,penMap,eventContext,events})',sandbox),before,'aucune mutation des données ou de l’événement affiché');
   vm.runInContext("events.push({slug:'incomplet',__loaded:false});page='trophees';render()",sandbox);
   assert.match(getElementById('app').innerHTML,/Données temporairement indisponibles/,'pas de palmarès partiel');
   assert.match(indexSource,/\.footer a,\.footer a:visited\{color:#fff\}/);

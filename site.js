@@ -1039,6 +1039,17 @@ function pilotDirectory(){
   const rows=drivers.map(d=>`<tr><td><button class="pilot-directory-link" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(d.id)}${esc(d.name)}</button></td></tr>`);
   return `${pilotNav('annuaire')}${head('global','Tous les pilotes','Tous les pilotes présents dans les résultats, classés ou non.')}<div class="panel">${drivers.length?table(['Pilote'],rows):'<p class="note">Aucun pilote dans les résultats importés.</p>'}</div>`;
 }
+// Exécute le même moteur que la page Classements sur des copies, puis restaure l'événement ouvert.
+function archivedEventStandings(ev){
+  const previous={sessions,penMap,eventContext};
+  try{
+    const data=ev.data||{}, manual=data.manualDrivers||{};
+    sessions=(Array.isArray(data.sessions)?data.sessions:[]).filter(x=>x&&typeof x==='object').map(x=>({...x,results:(Array.isArray(x.results)?x.results:[]).filter(Boolean).map(r=>manual[r.id]?{...r,...manual[r.id]}:{...r})}));
+    penMap=data.penMap||{};
+    eventContext={slug:ev.slug,name:ev.name,kind:ev.points_config?.originalKind||ev.kind,pointsConfig:ev.points_config||{},data};
+    return calculate();
+  }finally{sessions=previous.sessions;penMap=previous.penMap;eventContext=previous.eventContext;}
+}
 function hallOfFameData(){
   const counts=new Map(), champions=[];
   const add=(r,key)=>{if(!r||r.id==null||!r.name)return;const id=String(r.id);if(!counts.has(id))counts.set(id,{id,name:r.name,wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
@@ -1056,18 +1067,15 @@ function hallOfFameData(){
         add(fastest,'fastest');
       }
     });
-    // Une archive ne conserve pas forcément son type initial : seuls les noms explicitement
-    // identifiables sont retenus, jamais les opens ni une saison encore en cours.
-    const name=String(ev.name||'');
-    if(ev.kind==='archive'&&!/\bopen\b/i.test(name)&&/\b(?:cup|super series|world series|annual prague contest)\b/i.test(name)&&sess.some(x=>x.type==='RACE')){
-      const cfg=ev.points_config||{};
-      const standings=sess.every(x=>x&&Array.isArray(x.results))?computeEventStandings(sess,pm,cfg):[];
-      // Les saisons utilisant un joker nécessitent leur classement officiel ; ne pas inventer un titre.
-      if(!jokerEnabledFor(ev,cfg)&&!(Number(cfg.fastestLapPoints||cfg.bestLapPoints)>0)&&cfg.doubleLongRaces===false&&!Object.values(pm).some(x=>x&&(x.dnf||x.dns))&&standings.length){
-        const max=Math.max(...standings.map(x=>x.eventTotal));
-        if(max>0)champions.push({event:name,winners:standings.filter(x=>x.eventTotal===max)});
-      }
+    // La catégorie d'origine doit être confirmée, notamment pour les anciennes archives.
+    const origin=ev.points_config?.originalKind;
+    if(ev.kind==='archive'&&['championship','cup','endurance'].includes(origin)&&sess.some(x=>x.type==='RACE')){
+      const standings=archivedEventStandings(ev);
+      const value=jokerEnabledFor({...ev,kind:origin},ev.points_config||{})?'joker':'total';
+      const max=Math.max(0,...standings.map(x=>Number(x[value])||0));
+      if(max>0)champions.push({event:ev.name||ev.slug,winners:standings.filter(x=>x[value]===max)});
     }
+
   }
   return {counts:[...counts.values()],champions};
 }
@@ -1078,7 +1086,7 @@ function hallOfFame(){
     return `<div class="panel"><h2>${title}</h2>${rows.length?table(['Pilote','Total'],rows):'<p class="note">Aucun résultat disponible.</p>'}</div>`;
   };
   const champions=data.champions.map(c=>`<tr><td>${esc(c.event)}</td><td>${c.winners.map(w=>`<button class="pilot-directory-link" data-pid="${esc(w.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${esc(w.name)}</button>`).join(', ')}</td></tr>`);
-  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : saisons archivées identifiables hors opens, uniquement lorsque le barème importé permet un calcul fiable (sans joker ni bonus meilleur tour).</p>`;
+  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : séries archivées dont la catégorie d’origine est renseignée, hors opens. Classement Joker utilisé lorsqu’il est activé.</p>`;
 }
 
 // Global ranking across all events — shown only in multi mode, built on demand
@@ -7112,6 +7120,19 @@ async function selectEditorEvent(slug){
   eventsSubTab='editor';render();
 }
 
+async function setArchiveOriginalKind(slug,kind){
+  if(!adminAuth||!slug||!kind)return;
+  try{
+    const r=await apiPut('/api/events/'+encodeURIComponent(slug),{originalKind:kind});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'Erreur de sauvegarde');
+    const ev=events.find(e=>e.slug===slug);
+    if(ev)ev.points_config=j.event?.points_config||{...(ev.points_config||{}),originalKind:kind};
+    if(eventContext?.slug===slug)eventContext.pointsConfig=ev?.points_config||eventContext.pointsConfig;
+    render();
+  }catch(e){alert('Catégorie non enregistrée : '+e.message);render();}
+}
+
 function renderEventsAdmin(){
   const sheetTools=renderEventSheetTools();
   if(sheetTools&&eventSheetTab!=='settings')return sheetTools;
@@ -7132,7 +7153,9 @@ function renderEventsAdmin(){
     const posterOn=hasEventPoster(e);
     let actions;
     if(e.kind==='archive'){
-      actions=`<button class="btn secondary small" onclick="setEventKind('${safe}','championship')">Réactiver en championnat</button>
+      const original=e.points_config?.originalKind||'';
+      actions=`<label>Catégorie d’origine <select aria-label="Catégorie d’origine de ${esc(e.name)}" data-slug="${esc(e.slug)}" onchange="setArchiveOriginalKind(this.dataset.slug,this.value)"><option value="">À renseigner</option>${EVENT_KINDS.filter(k=>k.id!=='archive').map(k=>`<option value="${k.id}" ${original===k.id?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label>
+               <button class="btn secondary small" onclick="setEventKind('${safe}','championship')">Réactiver en GDSP Super Series</button>
                <button class="btn secondary small" onclick="setEventKind('${safe}','open')">Réactiver en open</button>`;
     }else{
       actions=`<button class="btn secondary small" onclick="setEventKind('${safe}','archive')">🏁 Clôturer (archiver)</button>`;
