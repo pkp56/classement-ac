@@ -32,6 +32,7 @@ const EVENT_KINDS=[
   {id:'championship',label:'GDSP Super Series',plural:'GDSP Super Series',hubTitle:'GDSP Super Series',tag:'GDSP SUPER SERIES',banner:'GDSP SUPER SERIES · EN COURS',upcoming:'GDSP SUPER SERIES · À VENIR',cls:'live',coef:1},
   {id:'endurance',label:'GDSP World Series',plural:'GDSP World Series',hubTitle:'GDSP World Series',tag:'GDSP WORLD SERIES',banner:'GDSP WORLD SERIES · EN COURS',upcoming:'GDSP WORLD SERIES · À VENIR',cls:'endurance',coef:1},
   {id:'cup',label:'GDSP Cup Series',plural:'GDSP Cup Series',hubTitle:'GDSP Cup Series',tag:'GDSP CUP SERIES',banner:'GDSP CUP SERIES · EN COURS',upcoming:'GDSP CUP SERIES · À VENIR',cls:'cup',coef:0.75},
+  {id:'annual',label:'Course annuelle',plural:'Courses annuelles',hubTitle:'Courses annuelles',tag:'COURSE ANNUELLE',banner:'COURSE ANNUELLE · EN COURS',upcoming:'COURSE ANNUELLE · À VENIR',cls:'cup',coef:1},
   {id:'open',label:'Open',plural:'Opens',hubTitle:'Opens & week-ends',tag:'OPEN',banner:'OPEN GDSP',upcoming:'OPEN À VENIR',cls:'open',coef:0.5},
   {id:'fiesta',label:'Fiesta',plural:'Fiestas',hubTitle:'Fiestas',tag:'FIESTA',banner:'FIESTA GDSP',upcoming:'FIESTA À VENIR',cls:'fiesta',coef:0},
   {id:'trackday',label:'Trackday',plural:'Trackdays',hubTitle:'Trackdays',tag:'TRACKDAY',banner:'TRACKDAY GDSP',upcoming:'TRACKDAY À VENIR',cls:'trackday',coef:0},
@@ -771,8 +772,8 @@ function showrank(x){ranktab=x;render()}function showevent(x){eventtab=x;render(
 function hub(){
   const __hubInner=(()=>{
   const byKind=(k)=>events.filter(e=>e.kind===k);
-  const champs=byKind('championship'), endurances=byKind('endurance'), cups=byKind('cup'), opens=byKind('open'), fiestas=byKind('fiesta'), trackdays=byKind('trackday'), archives=sortArchivesByEventDate(byKind('archive'));
-  const active=[...champs,...endurances,...cups,...opens,...fiestas,...trackdays];
+  const champs=byKind('championship'), endurances=byKind('endurance'), cups=byKind('cup'), annuals=byKind('annual'), opens=byKind('open'), fiestas=byKind('fiesta'), trackdays=byKind('trackday'), archives=sortArchivesByEventDate(byKind('archive'));
+  const active=[...champs,...endurances,...cups,...annuals,...opens,...fiestas,...trackdays];
   // En cours / À venir / Terminé : « à venir » = rien disputé (calendrier à venir, ou rien d'importé ni
   // planifié) ; « en cours » = a disputé une manche ET (manche à venir OU dernière manche il y a moins de
   // 30 jours) ; sinon « terminé » (saison finie, encore visible jusqu'à son archivage par l'admin).
@@ -842,7 +843,7 @@ function hub(){
   const started=active.filter(isRunning);
   const upcoming=active.filter(pending);
   const finished=active.filter(e=>!started.includes(e)&&!upcoming.includes(e));
-  const KIND_NAMES={championship:['GDSP Super Series','GDSP Super Series'],endurance:['GDSP World Series','GDSP World Series'],cup:['GDSP Cup Series','GDSP Cup Series'],open:['open','opens'],fiesta:['fiesta','fiestas'],trackday:['trackday','trackdays']};
+  const KIND_NAMES={championship:['GDSP Super Series','GDSP Super Series'],endurance:['GDSP World Series','GDSP World Series'],cup:['GDSP Cup Series','GDSP Cup Series'],annual:['course annuelle','courses annuelles'],open:['open','opens'],fiesta:['fiesta','fiestas'],trackday:['trackday','trackdays']};
   const kindSummary=arr=>{const n={};for(const e of arr)n[e.kind]=(n[e.kind]||0)+1;return Object.entries(n).map(([k,c])=>c>1?`${c} ${(KIND_NAMES[k]||[k,k+'s'])[1]}`:`1 ${(KIND_NAMES[k]||[k,k])[0]}`).join(' · ');};
   // Pilotes : annuaire global (chargé au démarrage) → nombre affiché dès l'ouverture ; pilotes classés
   // au Global (≥ 5 courses) en précision lorsque les données des événements sont déjà en mémoire.
@@ -1069,7 +1070,7 @@ function hallOfFameData(){
     });
     // La catégorie d'origine doit être confirmée, notamment pour les anciennes archives.
     const origin=ev.points_config?.originalKind;
-    if(ev.kind==='archive'&&['championship','cup','endurance'].includes(origin)&&sess.some(x=>x.type==='RACE')){
+    if(ev.kind==='archive'&&['championship','cup','endurance','annual'].includes(origin)&&sess.some(x=>x.type==='RACE')){
       const standings=archivedEventStandings(ev);
       const value=jokerEnabledFor({...ev,kind:origin},ev.points_config||{})?'joker':'total';
       const max=Math.max(0,...standings.map(x=>Number(x[value])||0));
@@ -1086,7 +1087,7 @@ function hallOfFame(){
     return `<div class="panel"><h2>${title}</h2>${rows.length?table(['Pilote','Total'],rows):'<p class="note">Aucun résultat disponible.</p>'}</div>`;
   };
   const champions=data.champions.map(c=>`<tr><td>${esc(c.event)}</td><td>${c.winners.map(w=>`<button class="pilot-directory-link" data-pid="${esc(w.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${esc(w.name)}</button>`).join(', ')}</td></tr>`);
-  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : séries archivées dont la catégorie d’origine est renseignée, hors opens. Classement Joker utilisé lorsqu’il est activé.</p>`;
+  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : séries et courses annuelles archivées dont la catégorie d’origine est renseignée, hors opens. Classement Joker utilisé lorsqu’il est activé.</p>`;
 }
 
 // Global ranking across all events — shown only in multi mode, built on demand
@@ -5504,13 +5505,13 @@ function adminToolFromQuery(search){
 // Event creation (multi only)
 async function createEventPrompt(){
   const name=prompt('Nom du championnat/open (ex: Open de Spa 2026) ?');if(!name)return;
-  const kindIn=prompt('Type : "championship", "endurance", "cup", "open", "fiesta", "trackday" ou "archive" ?','open');
+  const kindIn=prompt('Type : "championship", "endurance", "cup", "annual", "open", "fiesta", "trackday" ou "archive" ?','open');
   if(!kindIn)return;
   const kind=kindIn.trim().toLowerCase();
   if(!EVENT_KIND_MAP[kind])return alert('Type invalide.');
   const slugIn=prompt('Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''));if(!slugIn)return;
   const defaultCoef=eventKindMeta(kind).coef;
-  const coefS=prompt('Coefficient global (1 = championnat/endurance, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',String(defaultCoef));
+  const coefS=prompt('Coefficient global (1 = championnat/endurance/course annuelle, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',String(defaultCoef));
   if(coefS===null)return;
   const parsedCoef=Number(String(coefS).replace(',','.').trim());
   const globalCoef=(String(coefS).trim()!==''&&Number.isFinite(parsedCoef)&&parsedCoef>=0)?parsedCoef:defaultCoef;
