@@ -511,8 +511,8 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   // 2) Global ranking & Global driver profile (Global -> Karl74)
   await vm.runInContext("go('global')", sandbox);
   const globalRankHtml = getElementById('app').innerHTML;
-  assert.match(globalRankHtml, /4 critères \(0-100\) <span class="gdsp-tip/);
-  assert.match(globalRankHtml, /class="gdsp-tip gdsp-bar"/);
+  assert.match(globalRankHtml, /Profil <span class="gdsp-tip/);
+  assert.match(globalRankHtml, /class="gdsp-tip global-profile-bar/);
   assert.match(globalRankHtml, /Indice TrueSkill — expérimental/);
   assert.match(globalRankHtml, /n’entre jamais|ne remplace pas le classement officiel/);
 
@@ -3671,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=200/);
+  assert.match(indexSource, /site\.js\?v=201/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3717,7 +3717,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=200/);
+  assert.match(indexSource, /site\.js\?v=201/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4068,4 +4068,36 @@ test('Classement pilotes : trois jokers affichés dans la fiche, explications da
   assert.match(html,/40 courses atteintes/);
   assert.match(html,/Jokers sportifs : A, B, C/);
   assert.match(html,/Leur propreté reste comptée/);
+});
+
+test('Classement pilotes : tableau unique, filtres et recherche cumulables sans perdre les positions',async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`backendMulti=true;globalRankLevel=0;globalRankQuery='';globalPerformanceRatings=()=>[
+    {id:'a',name:'Élodie <test>',team:'Rouge',level:1,score:90,count:40,retainedCount:37,windowCount:40,provisional:false,conductReviewed:4,conductAuto:36,details:{regularite:80,proprete:90,vitesse:70,resultats:80}},
+    {id:'b',name:'Bob',team:'Bleu',level:2,score:75,count:10,retainedCount:10,windowCount:10,provisional:true,conductReviewed:0,conductAuto:10,details:{regularite:70,proprete:80,vitesse:70,resultats:80}}
+  ];`,sandbox);
+  const html=vm.runInContext('globalRankingSync()',sandbox);
+  assert.match(html,/global-ranking-layout/);assert.match(html,/global-rank-search/);
+  assert.match(html,/Élodie &lt;test&gt;/);assert.doesNotMatch(html,/<test>/);
+  assert.match(html,/37\/40 retenues/);assert.match(html,/downloadGlobalDiscordCard\(\)/);
+  assert.equal((html.match(/data-global-rank-row/g)||[]).length,2);
+  const rows=[{dataset:{level:'1',name:'Élodie <test>',team:'Rouge'}},{dataset:{level:'2',name:'Bob',team:'Bleu'}}];
+  const buttons=[0,1,2,3,4].map(n=>({dataset:{globalRankFilter:String(n)},setAttribute(k,v){this[k]=v}}));
+  sandbox.document.querySelectorAll=sel=>sel==='[data-global-rank-row]'?rows:sel==='[data-global-rank-filter]'?buttons:[];
+  getElementById('global-rank-search').value='elodie';
+  vm.runInContext('filterGlobalRanking(1)',sandbox);
+  assert.equal(rows[0].hidden,false);assert.equal(rows[1].hidden,true);
+  assert.equal(buttons[1]['aria-pressed'],'true');
+  assert.equal(getElementById('global-rank-count').textContent,'1 pilote affiché');
+  vm.runInContext('filterGlobalRanking(2)',sandbox);
+  assert.equal(rows[0].hidden,true);assert.equal(rows[1].hidden,true);
+  assert.equal(getElementById('global-rank-empty').hidden,false);
+  getElementById('global-rank-search').value='bleu';
+  vm.runInContext('filterGlobalRanking(0)',sandbox);
+  assert.equal(rows[1].hidden,false,'la recherche couvre aussi l’équipe');
+  vm.runInContext('globalRankLevel=1;globalRankQuery="elodie"',sandbox);
+  const restored=vm.runInContext('globalRankingSync()',sandbox);
+  assert.match(restored,/data-level="2"[^>]*hidden/,'le filtre reste actif après un rendu');
+  assert.match(restored,/class="pos">2<\/td>/,'la position reste celle du classement général');
 });
