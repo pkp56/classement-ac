@@ -778,7 +778,7 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.match(navHtml, /International Series Lola T290 - GDSP - Championnat/);
   assert.doesNotMatch(navHtml, />CLASSEMENTS<\/button>/);
   assert.doesNotMatch(navHtml, />RÉSULTATS<\/button>/);
-  assert.doesNotMatch(navHtml, />PILOTES<\/button>/);
+  assert.match(navHtml, /onclick="go\('global'\)">PILOTES<\/button>/);
 
   // 2) Every event exposes Circuit and Voiture alongside its existing tabs.
   await vm.runInContext("go('event')", sandbox);
@@ -1416,7 +1416,7 @@ test('Temporary events outage preserves GDSP hub, Global navigation and admin lo
   await new Promise(resolve=>setTimeout(resolve,0));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(vm.runInContext('backendMulti',sandbox),true);
-  assert.match(getElementById('nav').innerHTML,/GLOBAL/);
+  assert.match(getElementById('nav').innerHTML,/PILOTES/);
   assert.match(getElementById('app').innerHTML,/Connexion au serveur interrompue/);
   assert.match(getElementById('app').innerHTML,/La piste,<br>entre gentlemen/);
   assert.equal(calls.filter(c=>c.url==='/api/events').length,2);
@@ -2046,7 +2046,7 @@ test('Event kinds endurance, cup, fiesta, trackday : hub, switcher, poids Global
   assert.match(hubHtml, /coeff 0\.75/);
   assert.match(hubHtml, /coeff 0\.0/);
   const switcherHtml = getElementById('event-switcher').innerHTML;
-  assert.match(switcherHtml, /optgroup label="Endurances"[\s\S]+optgroup label="Cups"[\s\S]+optgroup label="Opens"[\s\S]+optgroup label="Fiestas"[\s\S]+optgroup label="Trackdays"/);
+  assert.match(switcherHtml, /optgroup label="GDSP World Series"[\s\S]+optgroup label="GDSP Cup Series"[\s\S]+optgroup label="Opens"[\s\S]+optgroup label="Fiestas"[\s\S]+optgroup label="Trackdays"/);
 
   // Fiesta & Trackday (globalCoef = 0) are excluded from Global (5 races total from champ-1 + endur-1 + cup-1, not 7)
   const ratings = vm.runInContext('globalPerformanceRatings()', sandbox);
@@ -2057,8 +2057,8 @@ test('Event kinds endurance, cup, fiesta, trackday : hub, switcher, poids Global
   vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()", sandbox);
   const editorHtml = getElementById('app').innerHTML;
   assert.match(editorHtml, /id="evinfo-kind"/);
-  assert.match(editorHtml, /value="endurance"[^>]*>Endurance — poids Global ×1\.0/);
-  assert.match(editorHtml, /value="cup"[^>]*>Cup — poids Global ×0\.75/);
+  assert.match(editorHtml, /value="endurance"[^>]*>GDSP World Series — poids Global ×1\.0/);
+  assert.match(editorHtml, /value="cup"[^>]*>GDSP Cup Series — poids Global ×0\.75/);
   assert.match(editorHtml, /value="fiesta"[^>]*>Fiesta — poids Global ×0\.0/);
   assert.match(editorHtml, /value="trackday"[^>]*>Trackday — poids Global ×0\.0/);
 
@@ -3656,22 +3656,22 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   assert.match(siteSource, /class="nav-link nav-live"[^>]*>\<span class="nav-live-dot">\<\/span>LIVE/);
 
   // (c) Cartes : 2 en cours (championnat + fiesta), 1 à venir (cup) ; plus de cartes Championnats / Événements.
-  assert.match(hubHtml, /En cours<\/div><strong>02<\/strong><small class="hub-stat-sub">1 championnat · 1 fiesta<\/small>/);
-  assert.match(hubHtml, /À venir<\/div><strong>01<\/strong><small class="hub-stat-sub">1 cup<\/small>/);
+  assert.match(hubHtml, /En cours<\/div><strong>02<\/strong><small class="hub-stat-sub">1 GDSP Super Series · 1 fiesta<\/small>/);
+  assert.match(hubHtml, /À venir<\/div><strong>01<\/strong><small class="hub-stat-sub">1 GDSP Cup Series<\/small>/);
   assert.doesNotMatch(hubHtml, /hub-stat-lbl">(Championnats|Événements)</);
 
   // (d) Sous le héros : sections En cours (avec leur catégorie) / À venir / Terminés, plus de « Cups & trophées ».
   assert.match(hubHtml, /eyebrow">En cours<[\s\S]*Champ En Cours[\s\S]*Fiesta En Cours[\s\S]*eyebrow">À venir<[\s\S]*Cup À Venir[\s\S]*<details class="hub-finished"><summary>Saisons terminées · 2<\/summary>[\s\S]*eyebrow">Terminés<[\s\S]*Endurance Terminée/);
   assert.doesNotMatch(hubHtml, /Cups & trophées|Championnats en cours/);
   // Chaque carte montre sa catégorie et, pour un événement à venir, sa 1re manche.
-  assert.match(hubHtml, /tag live">CHAMPIONNAT[\s\S]{0,200}?Champ En Cours/);
-  assert.match(hubHtml, /tag cup">CUP[\s\S]{0,200}?Cup À Venir[\s\S]{0,200}?hub-card-when soon">4 févr\. 2027 · 1re manche/);
+  assert.match(hubHtml, /tag live">GDSP SUPER SERIES[\s\S]{0,200}?Champ En Cours/);
+  assert.match(hubHtml, /tag cup">GDSP CUP SERIES[\s\S]{0,200}?Cup À Venir[\s\S]{0,200}?hub-card-when soon">4 févr\. 2027 · 1re manche/);
   assert.match(hubHtml, /Champ En Cours[\s\S]{0,300}?Prochaine manche le 21 janv\. 2027/);
 
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=196/);
+  assert.match(indexSource, /site\.js\?v=197/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3681,14 +3681,14 @@ test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l�
   // Un événement « courant » existe (préchargé au démarrage) : il ne doit pas titrer les pages globales.
   await vm.runInContext("backendMulti=true;eventContext={slug:'cup-x',name:'Cup De Test',kind:'cup',data:{sessions:[]}}", sandbox);
   const eyebrow = html => (html.match(/<div class="eyebrow">([^<]*)<\/div>/) || [])[1];
-  assert.equal(eyebrow(vm.runInContext("head('global','Classement GLOBAL Discord')", sandbox)), 'GDSP / Global · tous les événements');
+  assert.equal(eyebrow(vm.runInContext("head('global','Classement pilotes')", sandbox)), 'GDSP / Pilotes · tous les événements');
   assert.equal(eyebrow(vm.runInContext("head('classements','Classement')", sandbox)), 'CUP · Cup De Test');
   assert.equal(eyebrow(vm.runInContext("head('résultats','Les manches')", sandbox)), 'CUP · Cup De Test');
   // Rendu réel de la page Global : même sur-titre, sans le nom de l'événement.
   await vm.runInContext("go('global')", sandbox);
   const html = getElementById('app').innerHTML;
-  assert.equal(eyebrow(html), 'GDSP / Global · tous les événements');
-  assert.match(html, /Classement GLOBAL Discord/);
+  assert.equal(eyebrow(html), 'GDSP / Pilotes · tous les événements');
+  assert.match(html, /Classement pilotes/);
 });
 
 test('Page Résultats d’un événement : pas de phrase d’introduction, menus déroulants GDSP et podium mis en avant', async () => {
@@ -3714,7 +3714,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=196/);
+  assert.match(indexSource, /site\.js\?v=197/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4005,4 +4005,38 @@ test('Accueil événement : le nom du vainqueur de manche affiche une vraie icô
     assert.match(vm.runInContext(`gdspIcon('${name}')`,sandbox),new RegExp(`^<img class="gdsp-icon " src="/assets/icons/${file}\\.svg" alt="" aria-hidden="true"`));
   }
   assert.equal(vm.runInContext("gdspIcon('inconnu')",sandbox),'','une icône inconnue ne produit rien');
+});
+
+test('Annuaire et Hall of Fame : toutes les participations, résultats et titres archivés fiables', async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`events=[
+    {slug:'serie',name:'GDSP Cup Series 2025',kind:'archive',__loaded:true,points_config:{pointsScale:[25,18],doubleLongRaces:false,polePoints:0,fastestLapPoints:0,jokerEnabled:false},data:{penMap:{},sessions:[
+      {date:'2025-01-01',type:'QUALIFY',track:'monza',results:[{id:'a',name:'Alice',laps:3,best:90000},{id:'b',name:'Bob',laps:3,best:91000}]},
+      {date:'2025-01-01',type:'RACE',track:'monza',results:[{id:'a',name:'Alice',laps:10,time:900000,best:91000},{id:'b',name:'Bob',laps:10,time:910000,best:90000}]}
+    ]}},
+    {slug:'open',name:'Open Cup 2025',kind:'archive',__loaded:true,points_config:{jokerEnabled:false},data:{sessions:[{date:'2025-02-01',type:'RACE',track:'monza',results:[{id:'c',name:'Claire',laps:1,time:100000,best:100000}]}]}},
+    {slug:'fiesta',name:'Fiesta',kind:'fiesta',__loaded:true,points_config:{globalCoef:0},data:{sessions:[{date:'2025-03-01',type:'RACE',track:'monza',results:[{id:'d',name:'Denis',laps:1,time:100000,best:100000}]}]}},
+    {slug:'current',name:'GDSP Super Series',kind:'championship',__loaded:true,data:{sessions:[]}}
+  ]; backendMulti=true;`,sandbox);
+  assert.deepEqual(Array.from(vm.runInContext('directoryDrivers().map(x=>x.name)',sandbox)),['Alice','Bob','Claire','Denis']);
+  const html=vm.runInContext('pilotDirectory()',sandbox);
+  assert.match(html,/Denis/);assert.match(html,/go\('gpilote'\)/);
+  vm.runInContext("globalDriverId='d';page='gpilote';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/Denis/);
+  assert.match(getElementById('app').innerHTML,/Participations/);
+  const data=vm.runInContext('hallOfFameData()',sandbox);
+  assert.equal(data.counts.find(x=>x.id==='a').wins,1);
+  assert.equal(data.counts.find(x=>x.id==='a').poles,1);
+  assert.equal(data.counts.find(x=>x.id==='b').fastest,1);
+  assert.equal(data.champions.length,1);
+  assert.equal(data.champions[0].winners[0].name,'Alice');
+  vm.runInContext("events[0].points_config.fastestLapPoints=1",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0,'ne pas ignorer un bonus meilleur tour');
+  vm.runInContext("events[0].points_config.fastestLapPoints=0;events[0].points_config.jokerEnabled=true",sandbox);
+  assert.equal(vm.runInContext('hallOfFameData().champions.length',sandbox),0);
+  vm.runInContext("events.push({slug:'incomplet',__loaded:false});page='trophees';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/Données temporairement indisponibles/,'pas de palmarès partiel');
+  assert.match(indexSource,/\.footer a,\.footer a:visited\{color:#fff\}/);
+  assert.match(getElementById('nav').innerHTML,/HALL OF FAME/);
 });
