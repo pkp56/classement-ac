@@ -3671,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=199/);
+  assert.match(indexSource, /site\.js\?v=200/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3689,6 +3689,9 @@ test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l�
   const html = getElementById('app').innerHTML;
   assert.equal(eyebrow(html), 'GDSP / Pilotes · tous les événements');
   assert.match(html, /Classement pilotes/);
+  assert.match(html, /<h1>Classement pilotes <span class="gdsp-tip gdsp-tip-left"/);
+  assert.match(html, /40 dernières courses disputées · 37 retenues dès 40 participations/);
+  assert.doesNotMatch(html, /<p class="note"[^>]*><b>40 dernières courses/);
 });
 
 test('Page Résultats d’un événement : pas de phrase d’introduction, menus déroulants GDSP et podium mis en avant', async () => {
@@ -3714,7 +3717,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=199/);
+  assert.match(indexSource, /site\.js\?v=200/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4056,4 +4059,13 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   assert.match(getElementById('app').innerHTML,/Données temporairement indisponibles/,'pas de palmarès partiel');
   assert.match(indexSource,/\.footer a,\.footer a:visited\{color:#fff\}/);
   assert.match(getElementById('nav').innerHTML,/HALL OF FAME/);
+});
+
+test('Classement pilotes : trois jokers affichés dans la fiche, explications dans le titre',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const html=vm.runInContext(`globalRatingAudit({sportingProvisional:false,retainedCount:37,windowCount:40,conductReviewed:0,conductAuto:40,conductPending:0,returned:0,jokers:[{label:'A'},{label:'B'},{label:'C'}],window:[]})`,sandbox);
+  assert.match(html,/40 courses atteintes/);
+  assert.match(html,/Jokers sportifs : A, B, C/);
+  assert.match(html,/Leur propreté reste comptée/);
 });
