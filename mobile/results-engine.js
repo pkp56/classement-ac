@@ -35,6 +35,10 @@ function jokerTotal(scores){
 window.gdspMobileResults={
   calculate(ev){
     if(typeof window.calculate!=='function'||typeof window.sessionPoints!=='function')throw new Error('Moteur de résultats indisponible.');
+    if(Array.isArray(ev?.data?.eligibleCarModels)&&ev.data.eligibleCarModels.some(x=>typeof x==='string'&&x.trim())){
+      if(typeof GDSPEventCarFilter==='undefined')throw new Error('Filtre des voitures indisponible.');
+      ev=GDSPEventCarFilter.eventView(ev);
+    }
     const data=ev&&ev.data&&typeof ev.data==='object'?ev.data:{};
     const manual=data.manualDrivers&&typeof data.manualDrivers==='object'?data.manualDrivers:{};
     eventContext={slug:ev.slug,pointsConfig:ev.points_config||{}};
