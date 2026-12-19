@@ -3747,7 +3747,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=219/);
+  assert.match(indexSource, /site\.js\?v=220/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3793,7 +3793,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=219/);
+  assert.match(indexSource, /site\.js\?v=220/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4458,9 +4458,9 @@ test('palmarès et rivaux Global : courses admissibles, décisions, égalités e
   assert.deepEqual(highlights.firstWin,{date:'2026-01-01T20:00:00Z',label:'Coupe · M1 C1'});
   assert.deepEqual(highlights.firstPodium,{date:'2026-01-01T20:00:00Z',label:'Coupe · M1 C1',position:1});
   assert.equal(highlights.bestPodium,2);assert.equal(highlights.bestTop,2);
-  assert.deepEqual(highlights.rivals,[{id:'b',name:'Bob <test>',common:3,ahead:1,behind:1,ties:1}]);
+  assert.deepEqual(highlights.rivals,[{id:'b',name:'Bob <test>',common:3,close:3,ahead:1,behind:1,ties:1}]);
   const html=vm.runInContext("globalProfileHighlightsHtml('a',[{id:'b'}])",sandbox);
-  assert.match(html,/Palmarès personnel/);assert.match(html,/Rivaux les plus rencontrés/);
+  assert.match(html,/Palmarès personnel/);assert.match(html,/Arrivées les plus proches/);assert.match(html,/3 arrivée\(s\) à 2 places ou moins/);
   assert.match(html,/Bob &lt;test&gt;/);assert.doesNotMatch(html,/Bob <test>/);
   assert.match(html,/1 ex æquo/);assert.match(html,/data-pid="b"/);
   const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
@@ -4471,7 +4471,7 @@ test('palmarès et rivaux Global : courses admissibles, décisions, égalités e
   const views=require('../mobile/profile-views');
   const htmlMobile=views.profile({id:'a',name:'Alice'},null,[],{global:true,highlights,ratedIds:['b']});
   assert.match(htmlMobile,/Palmarès personnel/);assert.match(htmlMobile,/#global-driver=b/);assert.match(htmlMobile,/Bob &lt;test&gt;/);assert.doesNotMatch(htmlMobile,/Bob <test>/);
-  assert.match(htmlMobile,/1 ex æquo/);
+  assert.match(htmlMobile,/1 ex æquo/);assert.match(htmlMobile,/3 arrivée\(s\) à 2 places ou moins/);
   const empty=JSON.parse(vm.runInContext("JSON.stringify(globalProfileHighlights('inconnu'))",sandbox));
   assert.equal(empty.firstWin,null);assert.equal(empty.firstPodium,null);assert.deepEqual(empty.rivals,[]);
 });
@@ -4585,4 +4585,15 @@ test('Galerie : classement par circuit des manches à partir du nom de fichier, 
   assert.ok(html.indexOf('Ohio')<html.indexOf('River'));assert.match(html,/Ancienne image/);assert.match(html,/Pas Spa/);
   assert.doesNotMatch(html,/javascript:alert/);assert.equal(run('JSON.stringify(eventContext.data.galleryImages)'),before);
   assert.equal(run("galleryCircuitForFilename('spa.jpg',eventGalleryCircuits({data:{sessions:[{date:'1',track:'spa'},{date:'2',track:'other'}],customCalendar:{'3':{track:'other',trackName:'spa'}}}}))"),null,'correspondance ambiguë non classée');
+});
+
+test('rivaux Global : proximité à l’arrivée prioritaire sur la fréquence, résultats terminés uniquement',()=>{
+  const rating=require('../assets/global-rating');
+  const make=(n,ids)=>({type:'RACE',date:`2026-01-0${n}T20:00:00Z`,track:'spa',results:ids.map((id,i)=>({id,name:id,laps:10,_t:1000+i}))});
+  const sessions=[make(1,['a','b','x','c']),make(2,['a','b','x','c']),make(3,['a','x','y','c']),make(4,['a','x','y','c'])];
+  sessions[1].results[1].comDNF=true;
+  const groupSessionsByDate=arr=>arr.map(s=>({sessions:[s]}));
+  const sortSessionForPerf=s=>s.results;
+  const output=rating.profileHighlights([{slug:'cup',name:'Cup',data:{sessions}}],'a',{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight:()=>1,hidden:{x:true,y:true}});
+  assert.deepEqual(output.rivals.map(r=>[r.id,r.close,r.common,r.ahead]),[['b',1,1,1],['c',0,4,4]]);
 });
