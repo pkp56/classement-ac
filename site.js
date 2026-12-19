@@ -8655,6 +8655,16 @@ function globalProfileRaceStatsHtml(r,id){
     <p class="global-race-note">Ces repères sont descriptifs : ils ne modifient ni les quatre jauges ni le score Global. Les dénominateurs indiquent les données disponibles.</p></div>`;
 }
 
+function globalProfileHighlights(id){
+  return GDSPGlobalRating.profileHighlights(events.map(sportingEvent),id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden});
+}
+function globalProfileHighlightsHtml(id,ratings){
+  const data=globalProfileHighlights(id),ranked=new Set(ratings.map(x=>x.id));
+  const achievement=(label,item)=>`<div><b>${label}</b><span>${item?`${date(item.date)} · ${esc(item.label)}${item.position?' · P'+item.position:''}`:'Pas encore enregistrée'}</span></div>`;
+  const rivals=data.rivals.slice(0,5).map(x=>`<div class="global-rival"><div>${ranked.has(x.id)?`<button class="pilot-directory-link" data-pid="${esc(x.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${esc(x.name)}</button>`:`<b>${esc(x.name)}</b>`}<small>${x.common} course(s) terminée(s) ensemble</small></div><span><b>${x.ahead}</b> devant · <b>${x.behind}</b> derrière${x.ties?' · '+x.ties+' ex æquo':''}</span></div>`).join('');
+  return `<div class="section-head"><div><div class="eyebrow">Toutes compétitions admissibles</div><h2>Palmarès &amp; rivaux</h2></div></div><div class="global-highlights-grid"><section class="panel"><div class="eyebrow">Courses enregistrées</div><h3>Palmarès personnel</h3><div class="global-achievements">${achievement('Première victoire enregistrée',data.firstWin)}${achievement('Premier podium enregistré',data.firstPodium)}<div><b>Meilleure série podiums</b><span>${data.bestPodium} course(s) consécutive(s)</span></div><div><b>Meilleure série top 5</b><span>${data.bestTop} course(s) consécutive(s)</span></div></div></section><section class="panel"><div class="eyebrow">Face-à-face</div><h3>Rivaux les plus rencontrés</h3><p class="note">Courses terminées par les deux pilotes, résultats après décisions Commission. Les cinq plus rencontrés.</p>${rivals||'<p class="note">Pas encore de course terminée avec un autre pilote.</p>'}</section></div><p class="note">Courses Global admissibles enregistrées, toutes périodes ; un abandon ou une disqualification interrompt la série. Ces repères ne modifient pas le classement.</p>`;
+}
+
 // Fiche pilote GLOBALE (tous championnats/opens confondus)
 function globalDriverProfile(){
   const id=globalDriverId;
@@ -8726,6 +8736,7 @@ function globalDriverProfile(){
     <div class="drv-perf-grid"><div class="panel"><div class="eyebrow">Quatre critères · un niveau</div><h2>Niveau et profil</h2>${bars}${globalProfileRaceStatsHtml(r,id)}</div>${rythmeHtml}</div>
     <div class="section-head"><div><div class="eyebrow">Analyse</div><h2>Portrait inter-événements</h2></div></div>
     <div class="drv-portrait-grid">${portrait(positives,true)}${portrait(weaknesses,false)}</div>
+    ${globalProfileHighlightsHtml(id,ratings)}
     <div class="section-head"><div><div class="eyebrow">Carnet de route</div><h2>Historique toutes compétitions</h2></div><span class="muted">${races.length} départ(s)</span></div>
     <div class="panel driver-hist-wrap">${table(['Date','Événement','Circuit','Grille','Arr.',`Δ ${gdspTip(PROFILE_TIPS.delta)}`,`Coll. ${gdspTip(PROFILE_TIPS.collisions)}`,'Meilleur',`Δ rythme ${gdspTip(PROFILE_TIPS.sigma,'gdsp-tip-right')}`],raceRows)}</div>${globalRatingAudit(r)}${trueSkillPilotHtml(id)}`;
 }

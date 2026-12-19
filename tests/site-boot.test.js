@@ -3706,7 +3706,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=210/);
+  assert.match(indexSource, /site\.js\?v=211/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3752,7 +3752,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=210/);
+  assert.match(indexSource, /site\.js\?v=211/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4399,4 +4399,38 @@ test('Global profile race landmarks use the rating window and valid finish/grid 
   assert.deepEqual(result,{count:6,top5:4,gridKnown:4,gained:3,bestStreak:2,auto:4,cleanAuto:2});
   const empty=JSON.parse(vm.runInContext('JSON.stringify(summarizeGlobalProfileRaces([],new Map()))',sandbox));
   assert.deepEqual(empty,{count:0,top5:0,gridKnown:0,gained:0,bestStreak:0,auto:0,cleanAuto:0});
+});
+
+test('palmarès et rivaux Global : courses admissibles, décisions, égalités et parité mobile', async () => {
+  const race=(day,a=100000,b=102000)=>({type:'RACE',date:`2026-01-0${day}T20:00:00Z`,track:'spa',results:[
+    {id:'a',name:'Alice',laps:10,time:a,best:90000},
+    {id:'b',name:'Bob <test>',laps:10,time:b,best:91000},
+    {id:'c',name:'Chloé',laps:10,time:104000,best:92000}
+  ],laps:[],events:[]});
+  const ev={slug:'cup',name:'Coupe',kind:'cup',data:{sessions:[race(1),race(2,101000,100000),race(3),race(4,100000,100000),race(5),race(5)],penMap:{'2:0:a':{dnf:true},'4:0:b':{dq:true},'4:1:b':{dq:true}}}};
+  const excluded={slug:'fiesta',name:'Fiesta',kind:'fiesta',data:{sessions:[race(6)]}};
+  const {sandbox}=makeBrowser([ev,excluded],url=>url==='/api/events/cup'?response(ev):url==='/api/events/fiesta'?response(excluded):null);
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`events=${JSON.stringify([ev,excluded])};globalHidden={c:true}`,sandbox);
+  const highlights=JSON.parse(vm.runInContext("JSON.stringify(globalProfileHighlights('a'))",sandbox));
+  assert.equal(highlights.races,5,'les doublons et événements sans poids sont exclus');
+  assert.deepEqual(highlights.firstWin,{date:'2026-01-01T20:00:00Z',label:'Coupe · M1 C1'});
+  assert.deepEqual(highlights.firstPodium,{date:'2026-01-01T20:00:00Z',label:'Coupe · M1 C1',position:1});
+  assert.equal(highlights.bestPodium,2);assert.equal(highlights.bestTop,2);
+  assert.deepEqual(highlights.rivals,[{id:'b',name:'Bob <test>',common:3,ahead:1,behind:1,ties:1}]);
+  const html=vm.runInContext("globalProfileHighlightsHtml('a',[{id:'b'}])",sandbox);
+  assert.match(html,/Palmarès personnel/);assert.match(html,/Rivaux les plus rencontrés/);
+  assert.match(html,/Bob &lt;test&gt;/);assert.doesNotMatch(html,/Bob <test>/);
+  assert.match(html,/1 ex æquo/);assert.match(html,/data-pid="b"/);
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/event-car-filter.js','assets/global-rating.js','assets/entrant-roles.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),mobile);
+  mobile.input=[ev,excluded];
+  const actual=JSON.parse(vm.runInContext("JSON.stringify(gdspMobileProfiles.global(input,{c:true}).highlights('a'))",mobile));
+  assert.deepEqual(actual,highlights);
+  const views=require('../mobile/profile-views');
+  const htmlMobile=views.profile({id:'a',name:'Alice'},null,[],{global:true,highlights,ratedIds:['b']});
+  assert.match(htmlMobile,/Palmarès personnel/);assert.match(htmlMobile,/#global-driver=b/);assert.match(htmlMobile,/Bob &lt;test&gt;/);assert.doesNotMatch(htmlMobile,/Bob <test>/);
+  assert.match(htmlMobile,/1 ex æquo/);
+  const empty=JSON.parse(vm.runInContext("JSON.stringify(globalProfileHighlights('inconnu'))",sandbox));
+  assert.equal(empty.firstWin,null);assert.equal(empty.firstPodium,null);assert.deepEqual(empty.rivals,[]);
 });

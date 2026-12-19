@@ -110,5 +110,48 @@
     }
     return output.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name));
   }
-  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature};
+  // Palmarès et face-à-face descriptifs sur toutes les courses admissibles au
+  // Global (pas seulement les 40 dernières), sans toucher au score officiel.
+  function profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden={}}){
+    const races=new Map();
+    for(const ev of events){
+      if(!(eventGlobalWeight(ev)>0))continue;
+      const data=ev.data||{},pm=data.penMap||{},minPct=ev.points_config?.minPercentDistance??0.75;
+      for(const [ri,rd] of groupSessionsByDate(Array.isArray(data.sessions)?data.sessions:[]).entries()){
+        let number=0;
+        rd.sessions.forEach((session,si)=>{
+          if(session.type!=='RACE')return;
+          number++;
+          const ts=Date.parse(session.date);if(!Number.isFinite(ts))return;
+          const sorted=sortSessionForPerf(session,ri,si,pm,minPct);
+          const participants=sorted.filter(x=>!x.comDNS&&((x.laps||0)>0||(session.laps||[]).some(l=>l.id===x.id)));
+          const index=participants.findIndex(x=>x.id===id);if(index<0)return;
+          const label=`${ev.name||ev.slug} · M${ri+1} C${number}`;
+          const key=`${ev.slug}:${session.date}:${session.track}:${session.type}`;
+          races.set(key,{key,ts,date:session.date,label,participants,index});
+        });
+      }
+    }
+    const ordered=[...races.values()].sort((a,b)=>a.ts-b.ts||String(b.key).localeCompare(String(a.key)));
+    const rivals=new Map();let firstWin=null,firstPodium=null,podiumStreak=0,topStreak=0,bestPodium=0,bestTop=0;
+    const finished=x=>x&&!x._dq&&!x.comDQ&&!x.comDNS&&!x.comDNF&&!x.disqualified;
+    for(const race of ordered){
+      const own=race.participants[race.index],ok=finished(own),position=race.index+1;
+      if(ok&&position===1&&!firstWin)firstWin={date:race.date,label:race.label};
+      if(ok&&position<=3&&!firstPodium)firstPodium={date:race.date,label:race.label,position};
+      podiumStreak=ok&&position<=3?podiumStreak+1:0;topStreak=ok&&position<=5?topStreak+1:0;
+      bestPodium=Math.max(bestPodium,podiumStreak);bestTop=Math.max(bestTop,topStreak);
+      if(!ok)continue;
+      race.participants.forEach((other,i)=>{
+        if(i===race.index||!other.id||hidden[other.id]||!finished(other))return;
+        let rival=rivals.get(other.id);
+        if(!rival){rival={id:other.id,name:other.name||'Pilote',common:0,ahead:0,behind:0,ties:0};rivals.set(other.id,rival);}
+        rival.name=other.name||rival.name;rival.common++;
+        if(own.laps===other.laps&&Number.isFinite(own._t)&&own._t===other._t)rival.ties++;
+        else if(race.index<i)rival.ahead++;else rival.behind++;
+      });
+    }
+    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,rivals:[...rivals.values()].sort((a,b)=>b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
+  }
+  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights};
 });

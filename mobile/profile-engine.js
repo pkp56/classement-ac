@@ -461,7 +461,7 @@ root.gdspMobileProfiles={
   const ratings=globalPerformanceRatings();const groups=[];
   for(const ev of events){if(!(eventGlobalWeight(ev)>0))continue;groupSessionsByDate(ev.data.sessions).forEach((rd,i)=>groups.push({...rd,roundIndex:i,penMap:ev.data.penMap||{},eventName:ev.name,eventSlug:ev.slug}));}
   groups.sort((a,b)=>a.date.localeCompare(b.date));
-  return {ratings,history:id=>historyFromGroups(groups,id,false),trueskill:trueSkillExperiment()};
+  return {ratings,history:id=>historyFromGroups(groups,id,false),highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trueskill:trueSkillExperiment()};
  }
 };
 })(typeof window!=='undefined'?window:globalThis);
