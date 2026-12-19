@@ -854,11 +854,11 @@ function hub(){
   <div class="hero hub-hero">
     <div class="hero-text hub-hero-text">
       <div class="hero-masthead">GENTLEMAN &nbsp; DRIVERS &nbsp; PROJECT</div>
-      <h1>La piste,<br>entre gentlemen.<br><em>Compétition le mercredi. Arsouille entre copains toujours.</em></h1>
-      <div class="hero-lede">Ici, nous roulons entre passionnés et Gentlemen Drivers. Nous cherchons à partager des moments simples, amicaux et sérieux — il y a de la place à la fois pour la compétition et pour l'arsouille.</div>
-      <p>Notre organisation se concentre essentiellement sur <b>Assetto Corsa</b> à travers des championnats, opens et évènements spéciaux, avec une passion pour le simracing <b>historique et vintage</b>.</p>
-      <p>Nous espérons que vous trouverez votre bonheur ici et que vous aurez l'occasion de rencontrer une communauté avec laquelle vous aurez plaisir à rouler et échanger.</p>
-      <div class="hero-sign">— Au plaisir de vous croiser sur la route&nbsp;)</div>
+      <h1>La passion<br>en piste.<br><em>De belles courses, entre gentlemen.</em></h1>
+      <div class="hero-lede">Bienvenue chez GDSP, une communauté de pilotes réunis autour du plaisir de rouler, de se dépasser et de partager de belles batailles en piste.</div>
+      <p>Sur <b>Assetto Corsa</b>, nous donnons rendez-vous aux passionnés de voitures historiques et vintage pour des championnats, des cups, des courses d’endurance et des événements ouverts à tous.</p>
+      <p>Que vous veniez chercher la compétition ou simplement une bonne soirée entre passionnés, une même règle nous rassemble : <b>rouler avec respect et prendre du plaisir ensemble.</b></p>
+      <div class="hero-sign">— À bientôt sur la piste !</div>
     </div>
 
     <div class="hero-side hub-hero-side">
@@ -908,8 +908,8 @@ function hub(){
   <style>
     /* HERO LAYOUT — 65 / 35 ratio */
     .hero.hub-hero{
-      background:#132d35 url('/hero-gdsp.jpg?v=1') center/cover!important;
-      background:#132d35 image-set(url('/hero-gdsp.webp?v=2') type('image/webp'),url('/hero-gdsp.jpg?v=1') type('image/jpeg')) center/cover!important;
+      background:#132d35 url('/hero-gdsp.jpg?v=2') center/cover!important;
+      background:#132d35 image-set(url('/hero-gdsp.webp?v=3') type('image/webp'),url('/hero-gdsp.jpg?v=2') type('image/jpeg')) center/cover!important;
       position:relative;min-height:560px;
       grid-template-columns:65% 35%!important;
       overflow:hidden;color:#f7ecd5;
@@ -917,13 +917,7 @@ function hub(){
     /* Overlay: diagonal darkening from left-deep to right-deep (photo visible center-left, readable panels both sides) */
     .hero.hub-hero::before{
       content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
-      background:
-        linear-gradient(100deg,
-          rgba(14,34,40,.75) 0%,
-          rgba(14,34,40,.40) 40%,
-          rgba(14,34,40,.55) 55%,
-          rgba(14,34,40,.88) 100%),
-        radial-gradient(ellipse at 30% 40%, transparent 0%, rgba(14,34,40,.20) 55%, rgba(14,34,40,.55) 100%);
+      background:linear-gradient(100deg,rgba(14,34,40,.42) 0%,rgba(14,34,40,.20) 40%,rgba(14,34,40,.30) 55%,rgba(14,34,40,.70) 100%);
     }
     .hero.hub-hero::after{
       content:"";position:absolute;inset:0;pointer-events:none;z-index:1;opacity:.07;mix-blend-mode:multiply;
@@ -931,10 +925,10 @@ function hub(){
       background-size:3px 3px;
     }
     .hub-hero-text{position:relative;z-index:2;padding:56px 48px 52px 44px;
-      background:linear-gradient(90deg,rgba(14,34,40,.72) 0%,rgba(14,34,40,.40) 75%,transparent 100%)}
+      background:linear-gradient(90deg,rgba(14,34,40,.55),rgba(14,34,40,.24) 75%,transparent)}
     .hub-hero-side{
       position:relative;z-index:2;padding:42px 34px;display:flex;flex-direction:column;gap:20px;
-      background:linear-gradient(180deg,rgba(14,34,40,.50) 0%,rgba(14,34,40,.82) 100%);
+      background:linear-gradient(180deg,rgba(14,34,40,.35),rgba(14,34,40,.68));
       border-left:1px solid #d8a34740;
     }
     /* Masthead & title */
@@ -1012,7 +1006,7 @@ function hub(){
     @media (max-width:960px){
       .hero.hub-hero{grid-template-columns:1fr!important}
       .hub-hero-side{padding:28px 26px;border-left:none!important;border-top:1px solid #d8a34740}
-      .hub-hero-text{padding:34px 26px!important;background:rgba(14,34,40,.75)!important}
+      .hub-hero-text{padding:34px 26px!important;background:rgba(14,34,40,.50)!important}
     }
   </style>
   <div id="hub-sections" style="margin-top:32px">
