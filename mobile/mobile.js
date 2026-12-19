@@ -5,8 +5,7 @@
   const entrantRoles=typeof module!=='undefined'&&module.exports?require('../assets/entrant-roles'):window.GDSPEntrantRoles;
   const carFilter=typeof module!=='undefined'&&module.exports?require('../assets/event-car-filter'):window.GDSPEventCarFilter;
   function filteredEvent(ev){
-    if(!Array.isArray(ev?.data?.eligibleCarModels)||!ev.data.eligibleCarModels.some(x=>typeof x==='string'&&x.trim()))return ev;
-    if(!carFilter)throw new Error('Filtre des voitures indisponible. Recharge l’application.');
+    if(!carFilter){if(ev?.data?.participantRoles||ev?.data?.eligibleCarModels?.length)throw new Error('Filtre des participants indisponible. Recharge l’application.');return ev;}
     return carFilter.eventView(ev);
   }
   const validSlug=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9-]{1,60}$/.test(value);

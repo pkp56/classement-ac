@@ -1,6 +1,6 @@
 function sportingEvent(ev){
   if(typeof GDSPEventCarFilter!=='undefined')return GDSPEventCarFilter.eventView(ev);
-  if(Array.isArray(ev?.data?.eligibleCarModels)&&ev.data.eligibleCarModels.some(x=>typeof x==='string'&&x.trim()))throw new Error('Filtre des voitures indisponible.');
+  if(ev?.data?.participantRoles||ev?.data?.eligibleCarModels?.length)throw new Error('Filtre des participants indisponible.');
   return ev;
 }
 /* Moteur de profils mobile. Les fonctions ci-dessous sont des copies exactes

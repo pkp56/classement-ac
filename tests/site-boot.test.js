@@ -3684,7 +3684,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=205/);
+  assert.match(indexSource, /site\.js\?v=206/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3730,7 +3730,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=205/);
+  assert.match(indexSource, /site\.js\?v=206/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4252,4 +4252,52 @@ test('Réimportation : un modèle connu est conservé quand le nouvel export ne 
   race.Cars[0].Model='';sandbox.race=JSON.stringify(race);
   assert.equal(vm.runInContext("importSessionJson(race,'race.json',{silent:true})",sandbox),true);
   assert.equal(vm.runInContext("sessions.find(s=>s.date==='2027-01-01T20:00:00Z').results[0].model",sandbox),'lola');
+});
+
+test('Participants : rôles réversibles, sauvegarde brute, vues ordinateur et mobile',async()=>{
+  const slug=fixture.event.slug;
+  let stored={eligibleCarModels:['lola'],sessions:[{date:'2026-01-01',type:'RACE',track:'spa',results:[{id:'kent',name:'Kent le Ace',model:'lola',laps:5,time:500000,best:100000},{id:'alice',name:'Alice',model:'lola',laps:5,time:510000,best:102000}],laps:[{id:'kent',time:100000},{id:'alice',time:102000}],events:[]}],penMap:{},ahEntrants:[{name:'Kent le Ace',car:'lola'},{name:'Alice',car:'lola'}]};
+  const {sandbox}=makeBrowser([], (url,opts)=>{
+    if(url==='/api/events/'+slug&&(!opts.method||opts.method==='GET'))return response({slug,name:'Lola',kind:'championship',points_config:{},data:JSON.parse(JSON.stringify(stored))});
+    if(url==='/api/events/'+slug+'/data'&&opts.method==='POST'){stored=JSON.parse(opts.body);return response({ok:true});}
+  });
+  await new Promise(resolve=>setImmediate(resolve));await vm.runInContext(`loadEvent('${slug}')`,sandbox);
+  vm.runInContext("adminAuth=true;adminToken=true",sandbox);
+  const editor=vm.runInContext('renderEventParticipantsEditor()',sandbox);
+  assert.match(editor,/Kent le Ace/);assert.match(editor,/>Staff<\/option>/);assert.match(editor,/>Streamer<\/option>/);assert.match(editor,/>Guest<\/option>/);assert.match(editor,/>Retirer<\/button>/);
+  sandbox.document.querySelectorAll=selector=>selector==='[data-participant-id]'?[{dataset:{participantId:'kent'},value:'staff'},{dataset:{participantId:'alice'},value:'pilot'}]:[];
+  await vm.runInContext('saveEventParticipants()',sandbox);
+  assert.equal(stored.participantRoles.kent,'staff');assert.deepEqual(stored.eligibleCarModels,['lola']);assert.equal(stored.sessions[0].results.length,2);
+  for(const page of ['event','pilotes','classement','manches']){
+    const html=vm.runInContext(`page='${page}';renderEventShell()`,sandbox);
+    assert.doesNotMatch(html,/Kent le Ace/,page);assert.match(html,/Alice/,page);
+  }
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/event-car-filter.js','mobile/results-engine.js','patches-v71.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),mobile);
+  const ev={slug,kind:'championship',points_config:{},data:stored};
+  const mobileResult=mobile.gdspMobileResults.calculate(ev);
+  assert.deepEqual(Array.from(mobileResult.standings,x=>x.id),['alice']);
+  await vm.runInContext('saveRemote()',sandbox);
+  assert.equal(stored.participantRoles.kent,'staff');assert.equal(stored.sessions[0].results.length,2);
+  sandbox.document.querySelectorAll=selector=>selector==='[data-participant-id]'?[{dataset:{participantId:'kent'},value:'pilot'},{dataset:{participantId:'alice'},value:'pilot'}]:[];
+  await vm.runInContext('saveEventParticipants()',sandbox);
+  assert.match(vm.runInContext("page='pilotes';renderEventShell()",sandbox),/Kent le Ace/);
+});
+
+test('Participants : le rôle ne concerne que son événement et reste cohérent dans le Global mobile',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const base=JSON.parse(vm.runInContext('JSON.stringify({slug:eventContext.slug,name:eventContext.name,kind:eventContext.kind,points_config:eventContext.pointsConfig,data:eventContext.data})',sandbox));
+  const proto=base.data.sessions.filter(s=>s.type==='RACE'||s.type==='QUALIFY');
+  const id=proto.find(s=>s.type==='RACE'&&s.results.length).results[0].id;
+  const make=(slug,start,role)=>({...base,slug,data:{...base.data,penMap:{},participantRoles:role?{[id]:role}:{},sessions:Array.from({length:6},(_,i)=>proto.map(s=>({...s,date:`${start}-${String(i+1).padStart(2,'0')}-10T${s.type==='RACE'?'21:00:00':'20:00:00'}Z`}))).flat()}});
+  const first=make('filtre-role-a','2025','staff'),second=make('filtre-role-b','2026',null),input=[first,second],before=JSON.stringify(input);
+  sandbox.testEvents=input;sandbox.testHidden={};vm.runInContext('events=testEvents;globalHidden=testHidden',sandbox);
+  const pc=JSON.parse(vm.runInContext('JSON.stringify(globalPerformanceRatings())',sandbox));
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/event-car-filter.js','assets/global-rating.js','assets/entrant-roles.js','assets/trueskill-rating.js','assets/trueskill-gdsp.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),mobile);
+  const out=mobile.gdspMobileProfiles.global(input,{});
+  assert.deepEqual(JSON.parse(JSON.stringify(out.ratings)),pc);assert.ok(pc.some(r=>r.id===id));
+  const history=JSON.parse(vm.runInContext(`JSON.stringify(collectAllRaces().flatMap(rd=>rd.sessions.filter(s=>s.type==='RACE'&&s.results.some(r=>r.id===${JSON.stringify(id)})).map(s=>s.date)))`,sandbox));
+  assert.ok(history.length>0);assert.ok(history.every(d=>d.startsWith('2026-')));
+  assert.equal(JSON.stringify(input),before);
 });
