@@ -3714,7 +3714,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=213/);
+  assert.match(indexSource, /site\.js\?v=214/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3760,7 +3760,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=213/);
+  assert.match(indexSource, /site\.js\?v=214/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4471,4 +4471,28 @@ test('courbe Global : pas de données futures du même week-end, parité mobile 
   vm.runInContext("testEv.data.sessions.push({type:'QUALIFY',date:'2026-03-05T22:00:00Z',track:'spa',results:[{id:'a',name:'Alice',laps:4,best:60000},{id:'b',name:'Bob',laps:4,best:90000}],laps:[]})",sandbox);
   const last=vm.runInContext("GDSPGlobalRating.profileTrend('a',globalPerformanceRecords).at(-1).score",sandbox);
   assert.equal(last,after.at(-1).score,'une qualification postérieure ne modifie pas la courbe reconstituée');
+});
+
+test('Race consistency : huit résultats visibles puis défilement sans perdre de lignes',()=>{
+  const {sandbox}=makeBrowser();
+  const rounds=Array.from({length:10},(_,i)=>({eventName:'Événement '+i,track:'spa',roundIndex:0,penMap:{},sessions:[{type:'RACE',date:'2026-01-01',track:'spa',results:[{id:'a',name:'Alice',laps:3,best:90000,time:280000}],laps:[{id:'a',time:95000},{id:'a',time:90000},{id:'a',time:91000}]}]}));
+  sandbox.testRounds=rounds;
+  const short=vm.runInContext("buildRythmeCard('a',testRounds.slice(0,8),{showEvent:true})",sandbox);
+  assert.doesNotMatch(short,/rythme-table-scroll|faites défiler/);
+  const long=vm.runInContext("buildRythmeCard('a',testRounds,{showEvent:true})",sandbox);
+  assert.match(long,/class="rythme-table-scroll" role="region"[^>]*tabindex="0"/);
+  assert.match(long,/10 résultats · faites défiler/);
+  assert.equal((long.match(/<tr>/g)||[]).length,11,'en-tête et dix lignes conservés');
+  assert.match(long,/Événement 0/);assert.match(long,/Événement 9/);
+  assert.match(indexSource,/\.rythme-table-scroll\{overflow:auto;max-height:var\(--rythme-scroll-height,32rem\)/);
+  assert.match(indexSource,/\.rythme-table-scroll \.rythme-table th\{position:sticky/);
+  let eighthBottom=510,wrapTop=100,scrollTop=0;const properties={};
+  const fake={querySelector:s=>s==='tbody tr:nth-child(8)'?{getBoundingClientRect:()=>({bottom:eighthBottom})}:null,getBoundingClientRect:()=>({top:wrapTop}),get scrollTop(){return scrollTop},style:{setProperty:(k,v)=>properties[k]=v}};
+  sandbox.document.querySelectorAll=s=>s==='#app .rythme-table-scroll'?[fake]:[];
+  vm.runInContext('updateTableScrollHints()',sandbox);
+  assert.equal(properties['--rythme-scroll-height'],'411px');
+  eighthBottom=560;vm.runInContext('updateRythmeScrollHeights()',sandbox);
+  assert.equal(properties['--rythme-scroll-height'],'461px','le recalcul tient compte des libellés à la largeur courante');
+  scrollTop=100;eighthBottom=460;vm.runInContext('updateRythmeScrollHeights()',sandbox);
+  assert.equal(properties['--rythme-scroll-height'],'461px','la hauteur reste stable lorsque le tableau est déjà défilé');
 });
