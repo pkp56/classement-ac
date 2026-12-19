@@ -63,3 +63,16 @@ test('nationalité pilote (mobile) : l’annuaire global prime sur l’événeme
   assert.match(views.eventList(ev,{drivers:[d]}),/\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><strong>Alice/);
   assert.doesNotMatch(views.profile(rating,rating,history,{global:true}),/driver-flag/);
 });
+
+test('fiche globale mobile : médianes visibles, indisponibilité et aucune médiane sur événement',()=>{
+ const medians={regularite:{value:50,count:4},proprete:{value:75.5,count:4},vitesse:{value:0,count:2},resultats:{value:null,count:1}};
+ const html=views.profile(rating,rating,history,{global:true,medians});
+ assert.match(html,/Médiane du peloton : 50 \/ 100 · 4 pilotes/);
+ assert.match(html,/Médiane du peloton : 76 \/ 100 · 4 pilotes/);
+ assert.match(html,/Médiane du peloton : 0 \/ 100 · 2 pilotes/);
+ assert.match(html,/Médiane indisponible · moins de 2 pilotes/);
+ assert.equal((html.match(/class="global-median-marker"/g)||[]).length,3);
+ assert.match(html,/profils provisoires inclus/);
+ const event=views.profile(rating,rating,history,{global:false,slug:'cup',eventName:'Cup',medians});
+ assert.doesNotMatch(event,/Médiane du peloton|global-median-marker|profils provisoires inclus/);
+});

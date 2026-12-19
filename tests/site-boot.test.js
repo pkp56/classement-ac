@@ -522,6 +522,10 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   assert.match(globalProfileHtml, /Indice TrueSkill — expérimental/);
   assert.match(globalProfileHtml,/Repères en course/);
   assert.match(globalProfileHtml,/Arrivées top 5/);
+  const medians=JSON.parse(vm.runInContext('JSON.stringify(GDSPGlobalRating.profileMedians(globalPerformanceRatings()))',sandbox));
+  assert.match(globalProfileHtml,new RegExp(`Médiane du peloton : ${medians.regularite.value.toFixed(0)} / 100 · ${medians.regularite.count} pilotes`));
+  assert.match(globalProfileHtml,/profils provisoires inclus/);
+  assert.equal((globalProfileHtml.match(/class="global-median-marker"/g)||[]).length,4);
   assert.match(globalProfileHtml,/Courses sans incident détecté/);
   assert.equal(vm.runInContext("globalPerformanceRatings().find(x=>x.id==='d1').window.every(x=>globalProfileRaceFacts('d1').has(x.key))",sandbox),true,'chaque course de la fenêtre correspond à un résultat corrigé');
   const historyIndex=globalProfileHtml.indexOf('Historique toutes compétitions');
@@ -3706,7 +3710,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=211/);
+  assert.match(indexSource, /site\.js\?v=212/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3752,7 +3756,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=211/);
+  assert.match(indexSource, /site\.js\?v=212/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

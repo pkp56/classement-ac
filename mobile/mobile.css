@@ -32,3 +32,5 @@ body{-webkit-tap-highlight-color:transparent}
 .profile-global-detail{margin-top:0;border-top:0}.profile-global-detail>summary::after{content:'+';font-size:20px;color:var(--red)}.profile-global-detail[open]>summary::after{content:'−'}
 
 .global-rival-mobile{padding:12px 0;border-bottom:1px solid #ddd0b9;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.global-rival-mobile small{display:block;color:#69766d;margin-top:4px}.global-rival-mobile span{font-size:12px}.global-rival-mobile a{font-weight:700}
+
+.global-median-bar{position:relative;overflow:visible}.global-median-marker{position:absolute;top:-3px;bottom:-3px;width:3px;background:#173c44;transform:translateX(-50%);border:1px solid #f7f0e3}.global-median-label{font-size:11px;color:#51685f;margin-top:5px}.global-median-note{font-size:11px;line-height:1.5;color:#68766e;margin:14px 0 0}

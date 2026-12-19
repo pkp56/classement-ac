@@ -153,5 +153,13 @@
     }
     return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,rivals:[...rivals.values()].sort((a,b)=>b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
   }
-  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights};
+  // Médiane descriptive des scores Global déjà calculés, sans recalcul ni pondération.
+  function profileMedians(ratings){
+    return Object.fromEntries(AXES.map(key=>{
+      const values=(Array.isArray(ratings)?ratings:[]).map(r=>r?.details?.[key]).filter(Number.isFinite).sort((a,b)=>a-b);
+      const count=values.length,mid=Math.floor(count/2);
+      return [key,{count,value:count<2?null:count%2?values[mid]:(values[mid-1]+values[mid])/2}];
+    }));
+  }
+  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights,profileMedians};
 });

@@ -123,3 +123,22 @@ test('pondération Global : poids 0 exclu et moyenne pondérée pour 1 / 0.75 / 
   const expected=((100*3)+(60*0.5)+(80*0.75))/(3+0.5+0.75);
   assert.ok(Math.abs(r.details.resultats-expected)<1e-9);
 });
+
+test('médiane des axes Global : valeurs impaires, paires, provisoires et données manquantes',()=>{
+  const {profileMedians}=require('../assets/global-rating');
+  const rows=[
+    {details:{regularite:20,proprete:90,vitesse:0,resultats:10},provisional:true},
+    {details:{regularite:80,proprete:30,vitesse:80,resultats:50}},
+    {details:{regularite:40,proprete:50,vitesse:40,resultats:90}}
+  ];
+  const odd=profileMedians(rows);
+  assert.deepEqual(odd.regularite,{value:40,count:3});
+  assert.deepEqual(odd.proprete,{value:50,count:3});
+  assert.deepEqual(profileMedians(rows.slice(0,2)).regularite,{value:50,count:2});
+  assert.deepEqual(profileMedians([rows[0]]).regularite,{value:null,count:1});
+  assert.deepEqual(profileMedians([]).regularite,{value:null,count:0});
+  const missing=profileMedians([{details:{regularite:0}},{details:{regularite:100}},{details:{regularite:null}},{details:{regularite:NaN}},{}]);
+  assert.deepEqual(missing.regularite,{value:50,count:2});
+  assert.deepEqual(missing.proprete,{value:null,count:0});
+  assert.deepEqual(rows[0].details,{regularite:20,proprete:90,vitesse:0,resultats:10},'calcul non destructif');
+});
