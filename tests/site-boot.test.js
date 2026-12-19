@@ -520,8 +520,26 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   await vm.runInContext("globalDriverId='d1';go('gpilote')", sandbox);
   const globalProfileHtml = getElementById('app').innerHTML;
   assert.match(globalProfileHtml, /Indice TrueSkill — expérimental/);
+  const historyIndex=globalProfileHtml.indexOf('Historique toutes compétitions');
+  const auditIndex=globalProfileHtml.indexOf('<summary>Calcul du Global · 40 courses + 3 jokers</summary>');
+  const skillIndex=globalProfileHtml.indexOf('<summary>Indice TrueSkill — expérimental</summary>');
+  assert.ok(historyIndex>=0&&auditIndex>historyIndex&&skillIndex>auditIndex,'les deux encadrés suivent l’historique');
+  assert.equal((globalProfileHtml.match(/<details class="panel drv-global-detail"/g)||[]).length,2);
+  assert.doesNotMatch(globalProfileHtml,/<details class="panel drv-global-detail"[^>]*\sopen(?:\s|>)/,'les deux détails sont fermés par défaut');
+  assert.match(globalProfileHtml,/Propreté \/ 100/,'le détail du calcul reste disponible');
   const globalRatings = vm.runInContext('globalPerformanceRatings()', sandbox);
   assert.ok(globalRatings.length > 0);
+  const mobileViews=require('../mobile/profile-views');
+  const mobileRating=JSON.parse(vm.runInContext("JSON.stringify(globalPerformanceRatings().find(x=>x.id==='d1'))",sandbox));
+  const mobileSkill=JSON.parse(vm.runInContext('JSON.stringify(trueSkillExperiment())',sandbox));
+  const mobileProfile=mobileViews.profile({id:'d1',name:'Karl74'},mobileRating,[],{global:true,trueskill:mobileSkill});
+  const mobileHistory=mobileProfile.indexOf('Historique en course');
+  const mobileAudit=mobileProfile.indexOf('<summary>Calcul du Global · 40 courses + 3 jokers</summary>');
+  const mobileTrueSkill=mobileProfile.indexOf('<summary>Indice TrueSkill — expérimental</summary>');
+  assert.ok(mobileHistory>=0&&mobileAudit>mobileHistory&&mobileTrueSkill>mobileAudit,'mobile : encadrés après l’historique');
+  assert.equal((mobileProfile.match(/<details class="session-detail profile-global-detail"/g)||[]).length,2);
+  assert.doesNotMatch(mobileProfile,/<details class="session-detail profile-global-detail"[^>]*\sopen(?:\s|>)/);
+  assert.match(mobileProfile,/Détail des courses retenues/,'mobile : données toujours accessibles');
   for (const rating of globalRatings) {
     const d = rating.details;
     assert.ok(Math.abs(rating.score - (d.regularite + d.proprete + d.vitesse + d.resultats) / 4) < 1e-9);
@@ -3684,7 +3702,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=207/);
+  assert.match(indexSource, /site\.js\?v=209/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3730,7 +3748,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=207/);
+  assert.match(indexSource, /site\.js\?v=209/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4121,6 +4139,8 @@ test('Accueil : texte validé, nouvelle photo et voiles éclaircis sur PC et mob
   const html=vm.runInContext('hub()',sandbox);
   assert.match(html,/La passion<br>en piste\.<br><em>De belles courses, entre gentlemen\.<\/em>/);
   assert.match(html,/Bienvenue chez GDSP, une communauté de pilotes/);
+  assert.match(html,/<a class="hub-discord-btn" href="https:\/\/discord\.gg\/esbscS5GVA" target="_blank" rel="noopener">discord\.gg\/esbscS5GVA<\/a>/);
+  assert.equal(vm.runInContext('getEventInfo({data:{}}).discordUrl',sandbox),'https://discord.gg/kDZXwRgRS','le lien par défaut des événements reste inchangé');
   assert.match(html,/rouler avec respect et prendre du plaisir ensemble/);
   assert.match(html,/À bientôt sur la piste/);
   assert.match(html,/hero-gdsp\.webp\?v=3/);
