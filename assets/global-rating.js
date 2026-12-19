@@ -128,15 +128,31 @@
           const index=participants.findIndex(x=>x.id===id);if(index<0)return;
           const label=`${ev.name||ev.slug} · M${ri+1} C${number}`;
           const key=`${ev.slug}:${session.date}:${session.track}:${session.type}`;
-          races.set(key,{key,ts,date:session.date,label,participants,index});
+          races.set(key,{key,ts,date:session.date,label,participants,index,track:session.track,data});
         });
       }
     }
     const ordered=[...races.values()].sort((a,b)=>a.ts-b.ts||String(b.key).localeCompare(String(a.key)));
-    const rivals=new Map();let firstWin=null,firstPodium=null,podiumStreak=0,topStreak=0,bestPodium=0,bestTop=0;
+    const rivals=new Map(),cars=new Map(),tracks=new Map();let unknownCars=0,unknownTracks=0;
+    const countUsage=(map,id,name)=>{const key=id.trim().toLowerCase();const old=map.get(key);if(old){old.count++;if(old.name===old.id&&name)old.name=name;}else map.set(key,{id:id.trim(),name:name||id.trim(),count:1});};
+    let firstWin=null,firstPodium=null,podiumStreak=0,topStreak=0,bestPodium=0,bestTop=0;
     const finished=x=>x&&!x._dq&&!x.comDQ&&!x.comDNS&&!x.comDNF&&!x.disqualified;
     for(const race of ordered){
       const own=race.participants[race.index],ok=finished(own),position=race.index+1;
+      // Les départs enregistrés comptent aussi en cas d'abandon ; pas d'estimation
+      // à partir des engagés actuels pour les anciens résultats sans modèle.
+      const model=typeof own.model==='string'?own.model.trim():'';
+      const trackId=typeof race.track==='string'?race.track.trim():'';
+      if(model){
+        const sheet=(Array.isArray(race.data.carSheets)?race.data.carSheets:[]).find(c=>String(c?.id||'').toLowerCase()===model.toLowerCase());
+        const selection=(Array.isArray(race.data.modSelection?.cars)?race.data.modSelection.cars:[]).find(c=>String(c?.id||'').toLowerCase()===model.toLowerCase());
+        countUsage(cars,model,String(sheet?.name||selection?.name||model));
+      }else unknownCars++;
+      if(trackId){
+        const circuit=(Array.isArray(race.data.circuitRounds)?race.data.circuitRounds:[]).find(c=>[c?.trackId,c?.localTrackId,c?.driverFolder].some(v=>String(v||'').toLowerCase()===trackId.toLowerCase()));
+        const known={'mt-tremblant_69':'Mont-Tremblant','riverside':'Riverside','sebring_90s':'Sebring','mid_ohio':'Mid-Ohio'};
+        countUsage(tracks,trackId,String(circuit?.name||known[trackId.toLowerCase()]||trackId));
+      }else unknownTracks++;
       if(ok&&position===1&&!firstWin)firstWin={date:race.date,label:race.label};
       if(ok&&position<=3&&!firstPodium)firstPodium={date:race.date,label:race.label,position};
       podiumStreak=ok&&position<=3?podiumStreak+1:0;topStreak=ok&&position<=5?topStreak+1:0;
@@ -152,7 +168,8 @@
         else if(race.index<i)rival.ahead++;else rival.behind++;
       });
     }
-    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,rivals:[...rivals.values()].sort((a,b)=>b.close-a.close||b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
+    const usage=(map,unknown)=>({total:map.size,unknown,top:[...map.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'fr')||a.id.localeCompare(b.id)).slice(0,3)});
+    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,cars:usage(cars,unknownCars),tracks:usage(tracks,unknownTracks),rivals:[...rivals.values()].sort((a,b)=>b.close-a.close||b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
   }
   // Médiane descriptive des scores Global déjà calculés, sans recalcul ni pondération.
   function profileMedians(ratings){
