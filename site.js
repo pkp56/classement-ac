@@ -251,7 +251,7 @@ const PROFILE_TIPS={
 };
 function gdspTip(html,mod=''){return `<span class="gdsp-tip${mod?' '+mod:''}" tabindex="0"><i class="gdsp-i">?</i><span class="gdsp-bubble">${html}</span></span>`}
 
-function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='replay'||p==='decisions'}
+function isEventPage(p){return p==='event'||p==='classement'||p==='manches'||p==='pilotes'||p==='circuit'||p==='voiture'||p==='replay'||p==='galerie'||p==='decisions'}
 function nav(){
   const activeTop=(page==='gpilote'||page==='global'||page==='annuaire')?'global'
     :(page==='hub'||page==='accueil')?'accueil'
@@ -301,7 +301,7 @@ async function detectLiveTiming(){
 // la dernière URL d'événement. Un rendu qui ne change pas la vue (chargement de données,
 // actualisation, même onglet cliqué deux fois) n'ajoute rien ; la première entrée du chargement
 // est reprise (remplacée) plutôt que dupliquée. Les URL publiques restent celles du serveur :
-// '/', '/evenements/<slug>' et '/evenements/<slug>/(circuit|voiture|replay)'.
+// '/', '/evenements/<slug>' et '/evenements/<slug>/(circuit|voiture|replay|galerie)'.
 let navHold=false;
 function navSnapshot(){
   return {v:1,slug:(eventContext&&eventContext.slug)||currentSlug||'',page,ranktab,eventtab,driverId,globalDriverId,eventSheetTab,adminTab,eventsSubTab};
@@ -313,7 +313,7 @@ function navSame(a,b){
 }
 function navUrl(s){
   if((s.page==='hub'||s.page==='accueil')&&backendMulti)return '/';
-  if(isEventPage(s.page)&&s.slug)return '/evenements/'+encodeURIComponent(s.slug)+((s.page==='circuit'||s.page==='voiture'||s.page==='replay')?'/'+s.page:'');
+  if(isEventPage(s.page)&&s.slug)return '/evenements/'+encodeURIComponent(s.slug)+((s.page==='circuit'||s.page==='voiture'||s.page==='replay'||s.page==='galerie')?'/'+s.page:'');
   return null;
 }
 function navRestore(st){
@@ -333,7 +333,7 @@ function navSync(){
 async function go(x){
   // Pré-charger un événement par défaut si on va sur une page événementielle (event/classement/manches/pilotes)
   // sans avoir d'eventContext (ex: on arrive sur un lien profond, ou on clique sur l'onglet Événement depuis le hub).
-  const eventPages=['event','classement','manches','pilotes','circuit','voiture','replay'];
+  const eventPages=['event','classement','manches','pilotes','circuit','voiture','replay','galerie'];
   if(backendMulti && eventPages.includes(x) && !eventContext){
     const last=localStorage.getItem('gdsp_last_event');
     const target=events.find(e=>e.slug===last)||events.find(e=>e.kind==='championship')||events.find(e=>e.kind!=='archive')||events[0];
@@ -343,7 +343,7 @@ async function go(x){
       try{await loadEvent(target.slug)}catch(e){}
     }
   }
-  if(x==='event'||x==='classement'||x==='manches'||x==='circuit'||x==='voiture'||x==='replay')driverId='';
+  if(x==='event'||x==='classement'||x==='manches'||x==='circuit'||x==='voiture'||x==='replay'||x==='galerie')driverId='';
   page=x;window.scrollTo(0,0);
   // 'accueil' et 'hub' = la VRAIE page d'accueil GDSP (hero 65/35, Règlements, Stats, Discord) en mode multi
   if((x==='accueil'||x==='hub')&&backendMulti){page='hub';render();return}
@@ -363,6 +363,8 @@ async function go(x){
 function goHome(){go('accueil')}
 function setEventSubTab(tab){
   if(!isEventPage(tab))return;
+  if(page==='circuit'&&tab==='manches'&&rounds().length)round=Math.max(0,Math.min(rounds().length-1,circuitRound()-1));
+  if(page==='manches'&&tab==='circuit')localStorage.setItem(CIRCUIT_ROUND_KEY,String(round+1));
   if(tab!=='pilotes')driverId='';
   page=tab;
   render();
@@ -555,7 +557,7 @@ async function retryBackend(){
   await detectBackend();
   await detectLiveTiming().catch(()=>{});
   if(!backendError){
-    const match=window.location&&window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
+    const match=window.location&&window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay|galerie))?\/?$/);
     const target=match?decodeURIComponent(match[1]):currentSlug;
     if(target){try{await loadEvent(target);if(match)page=match[2]||'event'}catch(error){backendError='Impossible de charger cet événement. Réessayez.'}}
   }
@@ -2025,7 +2027,6 @@ function eventHome(){
   // Liste des vidéos (boutons ▶ du calendrier) chargée en arrière-plan.
   if(!eventVideosCache||eventVideosCache.slug!==eventVideoSlug())loadEventVideos();
   const infoObj=getEventInfo(ev);
-  const gallery=getEventGallery(ev);
   const rs=rounds();
   const ds=allDrivers();
   const allAhEntrants=Array.isArray(ev.data?.ahEntrants)?ev.data.ahEntrants.filter(e=>e&&typeof e.name==='string'&&e.name.trim()).slice(0,500):[];
@@ -2078,14 +2079,6 @@ function eventHome(){
     +(sportingRows.length?`<ul class="ev-spec-list">${sportingRows.map(row=>`<li><span>${esc(row.label)}</span><b>${renderEventRichText(row.value)}</b></li>`).join('')}</ul>`:`<p class="note">Aucune ligne de règlement sportif configurée.</p>`)
     +`</div></div>`;
 
-  const galleryHtml=gallery.length
-    ?`<div class="section-head" style="margin-top:10px"><div><div class="eyebrow">En piste &amp; dans les stands</div><h2>Galerie de l'événement</h2></div><span class="muted">Cliquer sur une image pour agrandir</span></div>`
-      +`<div class="ev-gallery">${gallery.map(g=>{
-        const cap=g.caption||ev.name||'Image événement';
-        return `<div class="ev-gal-card" onclick="openPosterLightbox(this.dataset.src,this.dataset.cap)" data-src="${esc(g.src)}" data-cap="${esc(cap)}"><div class="ev-gal-img-wrap"><img src="${esc(g.src)}" alt="${esc(cap)}"></div>${g.caption?`<div class="ev-gal-cap"><b>📷</b> ${esc(g.caption)}</div>`:''}</div>`;
-      }).join('')}</div>`
-    :'';
-
   const calRows=[];
   rs.forEach((r,idx)=>{
     const races=r.sessions.filter(s=>s.type==='RACE');
@@ -2136,7 +2129,7 @@ function eventHome(){
     return `<tr><th scope="row">${known?driverFlag(known.id):''}${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
   }).join('')}</tbody></table></div></section>`:'';
   const servicesPanel=serviceEntrants.length?`<section class="panel"><h2>Véhicules de service</h2><p class="note">Ces inscriptions sont conservées mais ne sont pas comptées parmi les engagés : ${serviceEntrants.map(e=>esc(e.name)+' ('+esc(GDSPEntrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'';
-  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${infoGridHtml}${galleryHtml}<div class="ev-two-col">${calendarPanel}${podiumPanel}</div>${entrantsPanel}${servicesPanel}</div>`;
+  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${infoGridHtml}<div class="ev-two-col">${calendarPanel}${podiumPanel}</div>${entrantsPanel}${servicesPanel}</div>`;
 }
 function ahSkinImage(entrant,ctx=eventContext){
   const data=ctx?.data||{},server=data.ahEntrantsServer||data.ahServer;
@@ -2281,6 +2274,17 @@ function carSheet(){
   }).join('')}</div>`;
 }
 
+// Galerie de l'événement, accessible depuis Médias.
+function eventGalleryTab(){
+  const ev=eventContext||{},gallery=getEventGallery(ev);
+  const heading=`<div class="section-head" style="margin-top:10px"><div><div class="eyebrow">En piste &amp; dans les stands</div><h2>Galerie de l'événement</h2></div>${gallery.length?'<span class="muted">Cliquer sur une image pour agrandir</span>':''}</div>`;
+  if(!gallery.length)return heading+`<div class="panel"><p class="note">Aucune image dans la galerie pour le moment.</p></div>`;
+  return heading+`<div class="ev-gallery">${gallery.map(g=>{
+    const cap=g.caption||ev.name||'Image événement';
+    return `<div class="ev-gal-card" onclick="openPosterLightbox(this.dataset.src,this.dataset.cap)" data-src="${esc(g.src)}" data-cap="${esc(cap)}"><div class="ev-gal-img-wrap"><img src="${esc(g.src)}" alt="${esc(cap)}" loading="lazy"></div>${g.caption?`<div class="ev-gal-cap"><b>📷</b> ${esc(g.caption)}</div>`:''}</div>`;
+  }).join('')}</div>`;
+}
+
 // ---------- Onglet Replay : vidéos MP4, une par course ----------
 // Fichiers `<slug>-m<manche>-course-<course>.mp4` servis par /api/videos (lecture
 // en flux avec Range). La liste est chargée à l'ouverture de l'événement, pour
@@ -2365,21 +2369,25 @@ function renderEventShell(){
     commTabHtml=`<a class="ev-subtab" style="text-decoration:none" href="/commission?event=${evSlugEnc}">${gdspIcon('scale')} Commission <span class="ev-subtab-badge">Suivi &amp; Réclamations</span></a>`;
   }
 
-  const activeSub=page==='classement'?'classement':page==='manches'?'manches':page==='pilotes'?'pilotes':page==='circuit'?'circuit':page==='voiture'?'voiture':page==='replay'?'replay':'event';
-  const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():activeSub==='replay'?eventReplayTab():eventHome();
+  const activeSub=['classement','manches','pilotes','circuit','voiture','replay','galerie'].includes(page)?page:'event';
+  const activeGroup=['circuit','manches'].includes(activeSub)?'manches':['replay','galerie'].includes(activeSub)?'media':'accueil';
+  const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():activeSub==='replay'?eventReplayTab():activeSub==='galerie'?eventGalleryTab():eventHome();
 
   return `<div class="ev-shell">`
     +`<div class="ev-banner"><div><div class="ev-banner-kicker">${badgeHtml}<span style="font-size:11px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase">Espace événement GDSP</span></div><h1>${esc(ev.name)}</h1><div class="ev-banner-meta">${rs.length?`${rs.length} manche(s) importée(s) · ${ds.length} pilote(s) engagé(s)`:'Saison en préparation · Inscriptions sur l’accueil de l’événement'} · Coefficient Global ×${formatGlobalCoef(cfg.globalCoef??eventKindMeta(ev.kind).coef)}</div></div>`
     +`</div>`
-    +`<div class="ev-subtabs">`
-    +`<button type="button" class="ev-subtab ${activeSub==='event'?'active':''}" onclick="setEventSubTab('event')">Accueil <span class="ev-subtab-badge">Affiche &amp; Infos</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='classement'?'active':''}" onclick="setEventSubTab('classement')">Classements <span class="ev-subtab-badge">${ds.length||0}</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='manches'?'active':''}" onclick="setEventSubTab('manches')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='replay'?'active':''}" onclick="setEventSubTab('replay')">Replay <span class="ev-subtab-badge">${eventReplayBadge()}</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button>`
-    +`<button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button>`
+    +`<div class="ev-subtabs ev-primary-tabs" aria-label="Rubriques de l’événement">`
+    +`<button type="button" class="ev-subtab ${activeGroup==='accueil'?'active':''}" onclick="setEventSubTab('event')">Accueil <span class="ev-subtab-badge">Affiche &amp; Infos</span></button>`
+    +`<button type="button" class="ev-subtab ${activeGroup==='manches'?'active':''}" onclick="setEventSubTab('circuit')">Manches <span class="ev-subtab-badge">${rs.length} M.</span></button>`
+    +`<button type="button" class="ev-subtab ${activeGroup==='media'?'active':''}" onclick="setEventSubTab('replay')">Médias <span class="ev-subtab-badge">Replay &amp; Galerie</span></button>`
     +commTabHtml
+    +`</div>`
+    +`<div class="ev-subtabs ev-secondary-tabs" aria-label="Sous-rubriques ${activeGroup==='manches'?'Manches':activeGroup==='media'?'Médias':'Accueil'}">`
+    +(activeGroup==='accueil'
+      ?`<span class="ev-secondary-label">Accueil</span><button type="button" class="ev-subtab ${activeSub==='event'?'active':''}" onclick="setEventSubTab('event')">Accueil</button><button type="button" class="ev-subtab ${activeSub==='classement'?'active':''}" onclick="setEventSubTab('classement')">Classements <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button>`
+      :activeGroup==='manches'
+        ?`<span class="ev-secondary-label">Manches</span><button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button><button type="button" class="ev-subtab ${activeSub==='manches'?'active':''}" onclick="setEventSubTab('manches')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
+        :`<span class="ev-secondary-label">Médias</span><button type="button" class="ev-subtab ${activeSub==='replay'?'active':''}" onclick="setEventSubTab('replay')">Replay <span class="ev-subtab-badge">${eventReplayBadge()}</span></button><button type="button" class="ev-subtab ${activeSub==='galerie'?'active':''}" onclick="setEventSubTab('galerie')">Galerie <span class="ev-subtab-badge">${getEventGallery(ev).length}</span></button>`)
     +`</div></div>`
     +`<div class="ev-subcontent">${subBody}</div>`;
 }
@@ -8669,7 +8677,7 @@ function renderView(){
     // Un lien direct vers un événement reste prioritaire, même si une session
     // administrateur est ouverte (notamment depuis l'application mobile).
     const path=window.location?window.location.pathname:'/';
-    const match=path.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
+    const match=path.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay|galerie))?\/?$/);
     if(match){
       try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event'}
       catch(error){return} // Preserve the server's error page rather than showing another event.
@@ -8724,7 +8732,7 @@ if(window.addEventListener)window.addEventListener('popstate',async()=>{
   navHold=true;
   try{
     const st=window.history&&window.history.state;
-    const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay))?\/?$/);
+    const match=window.location.pathname.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay|galerie))?\/?$/);
     if(st&&st.v===1){
       const slug=String(st.slug||'');
       if(slug&&(!eventContext||eventContext.slug!==slug)){try{await loadEvent(decodeURIComponent(slug))}catch(error){window.location.reload();return}}
