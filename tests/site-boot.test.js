@@ -150,6 +150,17 @@ test('profils mobiles : copies des fonctions PC contrôlées et classements iden
   vm.runInContext(fs.readFileSync(path.join(root,'assets/global-rating.js'),'utf8'),mobile);vm.runInContext(fs.readFileSync(path.join(root,'assets/entrant-roles.js'),'utf8'),mobile);vm.runInContext(fs.readFileSync(path.join(root,'assets/trueskill-rating.js'),'utf8'),mobile);vm.runInContext(fs.readFileSync(path.join(root,'assets/trueskill-gdsp.js'),'utf8'),mobile);vm.runInContext(mobileSource,mobile);
   const computed=mobile.gdspMobileProfiles.global(all,{});
   assert.deepEqual(JSON.parse(JSON.stringify(computed.ratings)),expected);assert.equal(JSON.stringify(all),before);
+  sandbox.testPilot=expected[0].id;
+  const pcReperes=JSON.parse(vm.runInContext("JSON.stringify(summarizeGlobalProfileRaces(globalPerformanceRatings().find(x=>x.id===testPilot).window,globalProfileRaceFacts(testPilot)))",sandbox));
+  assert.deepEqual(JSON.parse(JSON.stringify(computed.reperes(expected[0].id))),pcReperes,'les repères mobiles reprennent les calculs du site');
+  const rythme=computed.rhythm(expected[0].id);assert.ok(rythme.length>0);
+  assert.ok(rythme.every((x,i)=>!i||!Number.isFinite(x.ts)||rythme[i-1].ts>=x.ts),'manches mobiles triées de la plus récente à la plus ancienne');
+  const pcRythme=vm.runInContext("buildRythmeCard(testPilot,collectAllRaces(),{showEvent:true})",sandbox);
+  for(const row of rythme.filter(x=>x.valid)){
+    if(row.gapSec!=null)assert.ok(pcRythme.includes('+'+row.gapSec.toFixed(2)+' s'),'écart moyen identique au site');
+    if(row.bestMs!=null){sandbox.bestMs=row.bestMs;assert.ok(pcRythme.includes(vm.runInContext('fmt(bestMs)',sandbox)),'meilleur tour identique au site');}
+  }
+
   assert.ok(computed.trueskill,'le mobile calcule aussi l’indice TrueSkill expérimental');
   const pcTrueSkill=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const courses=GDSPTrueSkillAdapter.buildCourses(events,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight});return GDSPTrueSkill.replay(courses,{beta:5.5,minRaces:5,hidden:globalHidden});})())`,sandbox));
   assert.equal(JSON.stringify(JSON.parse(JSON.stringify(computed.trueskill.all))),JSON.stringify(pcTrueSkill.all),'parité PC/mobile de l’indice TrueSkill à l’identique');
