@@ -153,13 +153,31 @@
       const safe=name&&entries.length===1&&identities.size===1&&identities.has(String(driver.id))&&model&&(!norm(driver.team)||!norm(entry.team)||norm(driver.team)===norm(entry.team))&&[...models].every(m=>m===norm(model));
       const result=safe?model:'';cache.set(cacheKey,result);return result;
     }
+    const singleModelCache=new WeakMap();
+    function singleEventModel(data){
+      if(singleModelCache.has(data))return singleModelCache.get(data);
+      const selected=Array.isArray(data.modSelection?.cars)?data.modSelection.cars:[];
+      const sheets=Array.isArray(data.carSheets)?data.carSheets:[];
+      // Seule une sélection explicite unique fait foi ; un filtre de résultats,
+      // un nom d'événement ou une description libre ne prouvent pas la formule.
+      const list=selected.length?selected:sheets;
+      const ids=new Map();for(const car of list){const id=typeof car?.id==='string'?car.id.trim():'';if(id)ids.set(norm(id),id);}
+      let model=list.length&&ids.size===1&&list.every(c=>norm(c?.id))?[...ids.values()][0]:'';
+      if(model){
+        const competing=[...selected,...sheets].some(c=>norm(c?.id)&&norm(c.id)!==norm(model));
+        const contradictory=(Array.isArray(data.sessions)?data.sessions:[]).some(s=>(Array.isArray(s?.results)?s.results:[]).some(r=>norm(r?.model)&&norm(r.model)!==norm(model)));
+        const entrantContradiction=(Array.isArray(data.ahEntrants)?data.ahEntrants:[]).some(e=>norm(e?.car)&&norm(e.car)!==norm(model));
+        if(competing||contradictory||entrantContradiction)model='';
+      }
+      singleModelCache.set(data,model);return model;
+    }
     let firstWin=null,firstPodium=null,podiumStreak=0,topStreak=0,bestPodium=0,bestTop=0;
     const finished=x=>x&&!x._dq&&!x.comDQ&&!x.comDNS&&!x.comDNF&&!x.disqualified;
     for(const race of ordered){
       const own=race.participants[race.index],ok=finished(own),position=race.index+1;
       // Les départs enregistrés comptent aussi en cas d'abandon.
       const recorded=typeof own.model==='string'?own.model.trim():'';
-      const model=recorded||entrantModel(race.data,own),inferred=!!model&&!recorded;
+      const model=recorded||entrantModel(race.data,own)||singleEventModel(race.data),inferred=!!model&&!recorded;
       if(inferred)inferredCars++;
       const trackId=typeof race.track==='string'?race.track.trim():'';
       if(model){

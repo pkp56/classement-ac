@@ -3747,7 +3747,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=222/);
+  assert.match(indexSource, /site\.js\?v=223/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3793,7 +3793,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=222/);
+  assert.match(indexSource, /site\.js\?v=223/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4607,11 +4607,11 @@ test('palmarès Global : trois voitures et circuits les plus utilisés, inconnus
   assert.deepEqual(out.tracks,{total:3,unknown:1,top:[{id:'spa',name:'spa',count:3},{id:'monza',name:'monza',count:2},{id:'riverside',name:'Riverside',count:1}]});
   const {sandbox}=makeBrowser();sandbox.__usage=out;
   const html=vm.runInContext("globalProfileHighlights=()=>__usage;globalProfileHighlightsHtml('a',[])",sandbox);
-  assert.match(html,/Voitures les plus utilisées · 4 différents/);assert.match(html,/Lola &lt;T290&gt; · 2 course/);assert.doesNotMatch(html,/Lola <T290>/);
-  assert.match(html,/Circuits les plus fréquentés · 3 différents/);assert.match(html,/1 course\(s\) sans identification/);
+  assert.match(html,/Voitures les plus utilisées · 4 différents/);assert.match(html,/Lola &lt;T290&gt; · 2 courses/);assert.doesNotMatch(html,/Lola <T290>/);
+  assert.match(html,/Circuits les plus fréquentés · 3 différents/);assert.match(html,/Données incomplètes · 1 course non identifiée/);
   const mobile=require('../mobile/profile-views').profile({id:'a',name:'Alice'},null,[],{global:true,highlights:out,ratedIds:[]});
-  assert.match(mobile,/Lola &lt;T290&gt; · 2 course/);assert.match(mobile,/Circuits les plus fréquentés · 3 différents/);assert.match(mobile,/1 course\(s\) sans identification/);
-  assert.match(mobile,/départs avec abandon ou disqualification comptent/);
+  assert.match(mobile,/Lola &lt;T290&gt; · 2 courses/);assert.match(mobile,/Circuits les plus fréquentés · 3 différents/);assert.match(mobile,/Données incomplètes · 1 course non identifiée/);
+  assert.match(mobile,/Les abandons comptent/);
 });
 
 test('palmarès voitures : modèle depuis les engagés seulement si identité non ambiguë et sans contradiction',()=>{
@@ -4622,15 +4622,33 @@ test('palmarès voitures : modèle depuis les engagés seulement si identité no
   const before=JSON.stringify(data),out=calc(data);
   assert.deepEqual(out.cars,{total:1,unknown:0,inferred:1,top:[{id:'lola',name:'Lola T290',count:2,inferred:1}]});assert.equal(JSON.stringify(data),before);
   for(const bad of [
-    {...data,ahEntrants:[]},
-    {...data,ahEntrants:[...data.ahEntrants,{name:'Alice',car:'lola'}]},
-    {...data,ahEntrants:[{name:'Alice',team:'Blue',car:'lola'}]},
+    {...data,carSheets:[],ahEntrants:[]},
+    {...data,carSheets:[],ahEntrants:[...data.ahEntrants,{name:'Alice',car:'lola'}]},
+    {...data,carSheets:[],ahEntrants:[{name:'Alice',team:'Blue',car:'lola'}]},
     {...data,ahEntrants:[{name:'Alice',team:'Red',car:'alfa'}]},
-    {...data,sessions:[race(1,'','Alice','Red',[{id:'b',name:'Alice',laps:5}]),race(2,'lola')]}
+    {...data,carSheets:[],sessions:[race(1,'','Alice','Red',[{id:'b',name:'Alice',laps:5}]),race(2,'lola')]}
   ]){const r=calc(bad);assert.equal(r.cars.unknown,1);assert.equal(r.cars.inferred,0);assert.equal(r.cars.total,1);}
   const {sandbox}=makeBrowser();sandbox.__usage=out;
   const html=vm.runInContext("globalProfileHighlights=()=>__usage;globalProfileHighlightsHtml('a',[])",sandbox);
-  assert.match(html,/Lola T290 · 2 course\(s\) \(dont 1 déduite\(s\) des engagés\)/);assert.match(html,/non confirmées par les résultats/);
+  assert.match(html,/Lola T290 · 2 courses · estimation/);assert.match(html,/ne confirment pas la voiture réellement conduite/);
   const mobile=require('../mobile/profile-views').profile({id:'a',name:'Alice'},null,[],{global:true,highlights:out,ratedIds:[]});
-  assert.match(mobile,/dont 1 déduite\(s\) des engagés/);assert.match(mobile,/non confirmées par les résultats/);
+  assert.match(mobile,/Lola T290 · 2 courses · estimation/);assert.match(mobile,/ne confirment pas la voiture réellement conduite/);
+});
+
+test('palmarès : un modèle unique configuré complète les courses, sans deviner les autres événements',()=>{
+  const rating=require('../assets/global-rating');
+  const r=(model='')=>({type:'RACE',date:'2026-01-01T20:00:00Z',track:'spa',results:[{id:'a',name:'Alice',laps:5,model}]});
+  const calc=data=>rating.profileHighlights([{slug:'event',data}], 'a',{groupSessionsByDate:s=>s.map(x=>({sessions:[x]})),sortSessionForPerf:s=>s.results,eventGlobalWeight:()=>1});
+  const mono={sessions:[r()],modSelection:{cars:[{id:'lola',name:'Lola T290'}]}};
+  const before=JSON.stringify(mono),result=calc(mono);
+  assert.deepEqual(result.cars,{total:1,unknown:0,inferred:1,top:[{id:'lola',name:'Lola T290',count:1,inferred:1}]});assert.equal(JSON.stringify(mono),before);
+  assert.equal(calc({sessions:[r()],carSheets:[{id:'lola',name:'Lola'}]}).cars.top[0].id,'lola');
+  for(const ambiguous of [
+    {sessions:[r()],modSelection:{cars:[{id:'lola'},{id:'alfa'}]}},
+    {sessions:[r()],eligibleCarModels:['lola']},
+    {sessions:[r()],eventInfo:{car:'Lola T290'}},
+    {sessions:[r(),{...r('alfa'),date:'2026-01-02T20:00:00Z'}],modSelection:{cars:[{id:'lola'}]}},
+    {sessions:[r()],modSelection:{cars:[{id:'lola'}]},ahEntrants:[{name:'Bob',car:'alfa'}]},
+    {sessions:[r()],modSelection:{cars:[{id:'lola'}]},carSheets:[{id:'alfa'}]}
+  ])assert.equal(calc(ambiguous).cars.unknown,1);
 });
