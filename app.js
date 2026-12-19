@@ -29,7 +29,7 @@ const telemetryGuard = require('./tools/telemetry/ingress-guard');
 app.use('/api/telemetry/push', telemetryGuard.createRateLimiter({limit:telemetryGuard.rateLimitFromEnv(process.env.TELEMETRY_RATE_LIMIT_PER_MINUTE)}));
 app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }));
 app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
-app.use(express.json({ limit: '10mb' }));
+require('./tools/lib/json-body-limits').mountJsonBodyLimits(app);
 require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
 app.use((req, res, next) => {
   let publicPath;
