@@ -3747,7 +3747,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=220/);
+  assert.match(indexSource, /site\.js\?v=221/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3793,7 +3793,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=220/);
+  assert.match(indexSource, /site\.js\?v=221/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4596,4 +4596,20 @@ test('rivaux Global : proximité à l’arrivée prioritaire sur la fréquence, 
   const sortSessionForPerf=s=>s.results;
   const output=rating.profileHighlights([{slug:'cup',name:'Cup',data:{sessions}}],'a',{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight:()=>1,hidden:{x:true,y:true}});
   assert.deepEqual(output.rivals.map(r=>[r.id,r.close,r.common,r.ahead]),[['b',1,1,1],['c',0,4,4]]);
+});
+
+test('palmarès Global : trois voitures et circuits les plus utilisés, inconnus et départs abandonnés',()=>{
+  const rating=require('../assets/global-rating');
+  const races=[['spa','lola'],['spa','lola'],['monza','alfa'],['monza','alfa'],['spa','porsche'],['riverside','ford'],['','']].map(([track,model],i)=>({type:'RACE',date:`2026-01-0${i+1}T20:00:00Z`,track,results:[{id:'a',name:'Alice',model,laps:5,comDNF:i===1}]}));
+  const data={sessions:races,carSheets:[{id:'lola',name:'Lola <T290>'}],modSelection:{cars:[{id:'alfa',name:'Alfa GTA'}]}};
+  const out=rating.profileHighlights([{slug:'cup',name:'Cup',data}], 'a',{groupSessionsByDate:s=>s.map(x=>({sessions:[x]})),sortSessionForPerf:s=>s.results,eventGlobalWeight:()=>1});
+  assert.deepEqual(out.cars,{total:4,unknown:1,top:[{id:'alfa',name:'Alfa GTA',count:2},{id:'lola',name:'Lola <T290>',count:2},{id:'ford',name:'ford',count:1}]});
+  assert.deepEqual(out.tracks,{total:3,unknown:1,top:[{id:'spa',name:'spa',count:3},{id:'monza',name:'monza',count:2},{id:'riverside',name:'Riverside',count:1}]});
+  const {sandbox}=makeBrowser();sandbox.__usage=out;
+  const html=vm.runInContext("globalProfileHighlights=()=>__usage;globalProfileHighlightsHtml('a',[])",sandbox);
+  assert.match(html,/Voitures les plus utilisées · 4 différents/);assert.match(html,/Lola &lt;T290&gt; · 2 course/);assert.doesNotMatch(html,/Lola <T290>/);
+  assert.match(html,/Circuits les plus fréquentés · 3 différents/);assert.match(html,/1 course\(s\) sans identification/);
+  const mobile=require('../mobile/profile-views').profile({id:'a',name:'Alice'},null,[],{global:true,highlights:out,ratedIds:[]});
+  assert.match(mobile,/Lola &lt;T290&gt; · 2 course/);assert.match(mobile,/Circuits les plus fréquentés · 3 différents/);assert.match(mobile,/1 course\(s\) sans identification/);
+  assert.match(mobile,/départs avec abandon ou disqualification comptent/);
 });
