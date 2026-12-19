@@ -4564,6 +4564,7 @@ async function saveRemote(){
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
   if(Array.isArray(baseData.eligibleCarModels))payload.eligibleCarModels=baseData.eligibleCarModels;
+  if(baseData.participantRoles&&typeof baseData.participantRoles==='object'&&!Array.isArray(baseData.participantRoles))payload.participantRoles=baseData.participantRoles;
   if(baseData.driverPhotos)payload.driverPhotos=baseData.driverPhotos;
   if(baseData.sheetTranslations)payload.sheetTranslations=baseData.sheetTranslations;
   if(Array.isArray(baseData.carSheets)&&baseData.carSheets.length)payload.carSheets=baseData.carSheets;
@@ -7151,6 +7152,26 @@ async function setArchiveOriginalKind(slug,kind){
   }catch(e){alert('Catégorie non enregistrée : '+e.message);render();}
 }
 
+function renderEventParticipantsEditor(){
+  if(!eventContext||!currentSlug)return '';
+  const data={...(eventContext.data||{}),sessions};
+  const participants=GDSPEventCarFilter.participants(data);
+  const roles=[['pilot','Pilote'],['staff','Staff'],['streamer','Streamer'],['guest','Guest'],['removed','Retiré']];
+  const rows=participants.map(p=>`<div class="adm-driver"><b>${esc(p.name)}</b>${p.ambiguous?'<span class="note">Nom partagé : inscription à vérifier séparément.</span>':''}<select data-participant-id="${esc(p.id)}" aria-label="Rôle de ${esc(p.name)}">${roles.map(([id,label])=>`<option value="${id}" ${p.role===id?'selected':''}>${label}</option>`).join('')}</select><button type="button" class="btn secondary small" onclick="this.parentElement.querySelector('select').value='removed'">Retirer</button></div>`).join('');
+  const unidentified=sessions.reduce((n,s)=>n+(Array.isArray(s?.results)?s.results:[]).filter(r=>r&&(r.id==null||String(r.id)==='')).length,0);
+  return `<section class="adm-subpanel"><h3>Participants de l’événement</h3><p class="note">Seuls les pilotes comptent dans les résultats et classements de cet événement. Staff, Streamer, Guest et Retiré sont exclus, sans effacer les données. Pour rétablir une personne, choisis Pilote et enregistre.</p>${unidentified?`<p class="note" role="alert">⚠ ${unidentified} ligne(s) sans identifiant ne peuvent pas être attribuées à un participant automatiquement.</p>`:''}${rows||'<p class="note">Aucun participant détecté.</p>'}<button type="button" class="btn small" onclick="saveEventParticipants()">Enregistrer les participants</button></section>`;
+}
+async function saveEventParticipants(){
+  if(!adminAuth||!currentSlug){alert('Connexion administrateur requise.');return}
+  const allowed=new Set(['pilot','staff','streamer','guest','removed']);
+  const entries=[...document.querySelectorAll('[data-participant-id]')].map(el=>[el.dataset.participantId,el.value]).filter(([id,role])=>id&&allowed.has(role));
+  try{await saveEventHomePatch(currentSlug,data=>{
+    const roles=Object.assign(Object.create(null),data.participantRoles&&typeof data.participantRoles==='object'&&!Array.isArray(data.participantRoles)?data.participantRoles:{});
+    for(const [id,role] of entries)roles[id]=role;
+    data.participantRoles=roles;
+  },'Participants enregistrés.');}
+  catch(e){alert('Enregistrement impossible : '+(e.message||e));}
+}
 function renderEligibleCarsEditor(){
   if(!eventContext||!currentSlug)return '';
   const data=eventContext.data||{},selected=Array.isArray(data.eligibleCarModels)?data.eligibleCarModels:[];
@@ -7300,7 +7321,7 @@ function renderEventsAdmin(){
         <button type="button" class="btn secondary" style="border-color:var(--red);color:var(--red)" onclick="deleteCurrentEvent()">Supprimer l'événement courant</button>`:''}
       </div>
     </div>
-    ${renderLocalModsPanel()}${evHomeEditor}${renderEligibleCarsEditor()}${renderEventPointsEditor()}${renderEventVideosAdmin()}
+    ${renderLocalModsPanel()}${evHomeEditor}${renderEventParticipantsEditor()}${renderEligibleCarsEditor()}${renderEventPointsEditor()}${renderEventVideosAdmin()}
   </div>`;
 
   return subTabs+catalogPanel+editorPanel;
