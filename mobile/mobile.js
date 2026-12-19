@@ -55,6 +55,57 @@
     }
     return result+esc(input.slice(offset));
   }
+  // Briefing événement : mêmes pictogrammes et libellés que le site complet.
+  // Aucun autre texte de l'événement n'est modifié ; les liens non HTTP restent du texte.
+  function briefingLinkIcon(href,label){
+    const h=String(href||'').toLowerCase(),l=String(label||'').toLowerCase();
+    if(/live.?timing/.test(h)||/live.?timing|chronos?/.test(l))return 'stopwatch';
+    if(/acstuff\.club|assettohosting\.com\/s\/|\/join\?ip=/.test(h)||/serveur|server/.test(l))return 'server';
+    if(/\/championship\/|inscription|register/.test(h+l))return 'ticket';
+    if(/\bvoitures?\b|\bmod\b/.test(l))return 'car';
+    if(/\bcircuits?\b|\bpiste\b|\btrack\b/.test(l))return 'flag';
+    if(/overtake\.gg|mega\.nz|drive\.google|download|\.zip\b/.test(h)||/skin|telecharg|télécharg/.test(l))return 'download';
+    if(/discord\.gg|discord\.com/.test(h))return 'chat';
+    return 'link';
+  }
+  function briefingLinkContext(before){
+    const lines=String(before||'').split('\n'),types='voitures?|circuits?|piste|serveurs?|live[\\s-]?timing|inscriptions?|skins?';
+    const norm=v=>v.toLowerCase().replace(/[\s-]+/g,' '),same=String(lines[lines.length-1]||''),head=new RegExp('^\\s*('+types+')\\b\\s*[:=]','i');
+    const own=same.match(head);if(own)return norm(own[1]);
+    if(/^\s*(\d{1,2}\s*[.)-]|[-•*])\s*/.test(same)||!same.trim()){
+      for(let i=lines.length-2;i>=0;i--){const line=lines[i].trim();if(!line)break;const m=line.match(head);if(m)return norm(m[1]);}
+      return '';
+    }
+    const any=same.match(new RegExp('\\b('+types+')\\b','i'));return any?norm(any[1]):'';
+  }
+  function briefingLinkLabel(href,context){
+    const icon=briefingLinkIcon(href,context);
+    if(icon==='stopwatch')return 'Live timing';if(icon==='server')return 'Serveur';if(icon==='ticket')return 'Inscription';
+    if(icon==='download')return /skin/.test(String(context||''))?'Skins':'Téléchargement';
+    if(icon==='chat')return 'Discord';
+    try{return new URL(href).hostname.replace(/^www\./,'');}catch(_){return 'Lien';}
+  }
+  function briefingRich(value){
+    const input=text(value);
+    const pattern=/\[([^\]\n]{1,120})\][ \t]*(?:\([ \t]*<?(https?:\/\/[^)\s<>"']+)>?[ \t]*\)|<(https?:\/\/[^\s<>"']+)>|(https?:\/\/[^\s<>"']+))|<(https?:\/\/[^\s<>"']+)>|(https?:\/\/[^\s<>"']+)/gi;
+    let out='',offset=0,match;
+    while((match=pattern.exec(input))){
+      out+=esc(input.slice(offset,match.index));
+      const raw=match[2]||match[3]||match[4]||match[5]||match[6]||'';
+      let href=raw.replace(/[.,!?;:]+$/,'');
+      while(href.endsWith(')')&&(href.match(/\)/g)||[]).length>(href.match(/\(/g)||[]).length)href=href.slice(0,-1);
+      const tail=raw.slice(href.length);
+      let valid=false;try{const url=new URL(href);valid=(url.protocol==='https:'||url.protocol==='http:')&&!!url.hostname;}catch(_){}
+      if(!valid)out+=esc(match[0]);
+      else{
+        const context=briefingLinkContext(input.slice(0,match.index)),label=match[1]||(/^(voiture|circuit|piste)$/.test(context)?'Télécharger':briefingLinkLabel(href,context));
+        const icon=briefingLinkIcon(href,match[1]||context);
+        out+=`<a class="ev-link-pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(label)}"><img class="gdsp-icon" src="/assets/icons/${icon}.svg" alt="" aria-hidden="true" decoding="async"><span>${esc(label)}</span></a>${esc(tail)}`;
+      }
+      offset=pattern.lastIndex;
+    }
+    return out+esc(input.slice(offset));
+  }
   function dateLabel(day){
     if(!/^\d{4}-\d\d-\d\d$/.test(day))return day;
     const parsed=new Date(day+'T12:00:00Z');
@@ -219,7 +270,7 @@
       ?"Six manches historiques, l’esprit Gentleman Driver et tout le suivi du championnat réunis au même endroit : calendrier, classements, résultats et fiches pilotes."
       :"Retrouvez ici les informations pratiques, le calendrier, les classements et les résultats de l’événement.";
     return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1>`
-      +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${rich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
+      +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
       +structuredSportingPanel(ev)
       +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a> <a class="pill" href="#replay=${slug}">▶ Replay</a>`:'<span class="pill">À venir</span>'}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
       +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${entrantFlag(ev,d)}${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')

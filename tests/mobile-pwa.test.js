@@ -19,9 +19,9 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v42/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v43/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=34/);assert.match(html,/mobile\.css\?v=22/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
+  assert.match(html,/mobile\.js\?v=35/);assert.match(html,/mobile\.css\?v=23/);assert.match(html,/server-manager-editor\.js\?v=29/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
   assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
@@ -182,4 +182,25 @@ test('accueil mobile : même classement temporel des événements que le site',(
   assert.deepEqual(groups.upcoming.map(x=>x.slug),['next-open','unknown']);
   assert.deepEqual(groups.finished.map(x=>x.slug),['old']);
   const html=homeEventGroups(groups.started);assert.match(html,/GDSP Cup Series/);assert.match(html,/GDSP World Series/);assert.match(html,/Cup &lt;A&gt;/);assert.doesNotMatch(html,/Cup <A>/);
+});
+
+test('accueil événement mobile : liens du briefing en pastilles comme sur le site, texte et adresses préservés',()=>{
+  const briefing='Début inchangé 🏁\n🖥️ [Serveur] <https://acstuff.club/s/q:race/online/join?ip=1.2.3.4&httpPort=28648>\n⏱️ [Live Timing] <https://fr2.assettohosting.com:50648/live-timing>\nVoiture : Alfa Romeo https://mega.nz/file/abc\nCircuit : 1 - Monza\n2 - Vallelunga https://www.overtake.gg/downloads/x.2/\n[Voiture] <https://example.com/mod>\nSkins : https://example.com/skins.zip\n[Documentation](https://example.com/guide).\nLien (https://example.com/autre).\n[Danger](javascript:alert(1))\nFin inchangée.';
+  const ev={slug:'cup',name:'Cup',kind:'cup',data:{eventInfo:{briefing,schedule:'Rendez-vous https://example.com/horaires'}}};
+  const before=JSON.stringify(ev),html=eventDetail(ev),brief=html.slice(html.indexOf('Briefing & informations'),html.indexOf('</p>',html.indexOf('Briefing & informations')));
+  const pairs=[...brief.matchAll(/<img class="gdsp-icon" src="\/assets\/icons\/([a-z-]+)\.svg"[^>]*><span>([^<]*)<\/span>/g)].map(x=>x[1]+' | '+x[2]);
+  assert.deepEqual(pairs,['server | Serveur','stopwatch | Live Timing','car | Télécharger','flag | Télécharger','car | Voiture','download | Skins','link | Documentation','link | example.com']);
+  assert.match(brief,/Début inchangé 🏁\n🖥️ /);assert.match(brief,/Circuit : 1 - Monza\n2 - Vallelunga /);assert.match(brief,/\nFin inchangée\./);
+  assert.match(brief,/href="https:\/\/acstuff\.club\/s\/q:race\/online\/join\?ip=1\.2\.3\.4&amp;httpPort=28648"/);
+  assert.match(brief,/href="https:\/\/example\.com\/autre"[^>]*>.*?<\/a>\)\./);
+  assert.match(brief,/\[Danger\]\(javascript:alert\(1\)\)/);assert.doesNotMatch(brief,/href="javascript:/);
+  assert.equal((brief.match(/class="ev-link-pill"/g)||[]).length,8);
+  assert.equal((brief.match(/rel="noopener noreferrer"/g)||[]).length,8);
+  assert.equal(JSON.stringify(ev),before,'données enregistrées inchangées');
+  assert.match(html,/Rendez-vous <a href="https:\/\/example\.com\/horaires"/,'les autres champs ne changent pas');
+  const css=fs.readFileSync(path.join(root,'mobile/mobile.css'),'utf8');assert.match(css,/\.ev-link-pill\{/);assert.match(css,/\.ev-link-pill \.gdsp-icon\{/);
+  const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
+  for(const icon of ['server','stopwatch','ticket','car','flag','download','chat','link']){
+    assert.ok(fs.existsSync(path.join(root,'assets/icons',icon+'.svg')));assert.ok(sw.includes('/assets/icons/'+icon+'.svg'));
+  }
 });
