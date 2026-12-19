@@ -786,8 +786,8 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.match(evHomeHtml, /class="ev-shell"/);
   assert.doesNotMatch(evHomeHtml, /ev-banner-right|ev-back-hub|Changer d’événement|Changer d'événement/);
   assert.match(evHomeHtml, /Accueil <span class="ev-subtab-badge">Affiche &amp; Infos<\/span>/);
-  assert.match(evHomeHtml, /Classements <span class="ev-subtab-badge">/);
-  assert.match(evHomeHtml, /Manches <span class="ev-subtab-badge">/);
+  assert.match(evHomeHtml, /Résultats <span class="ev-subtab-badge">/);
+  assert.match(evHomeHtml, /Circuit <span class="ev-subtab-badge">/);
   assert.match(evHomeHtml, /Médias <span class="ev-subtab-badge">/);
   assert.match(evHomeHtml, /Voiture <span class="ev-subtab-badge">/);
   assert.match(evHomeHtml, /Pilotes <span class="ev-subtab-badge">/);
@@ -859,6 +859,7 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   vm.runInContext("setEventSubTab('classement')", sandbox);
   assert.equal(vm.runInContext('page', sandbox), 'classement');
   assert.match(getElementById('app').innerHTML, /Classement général/);
+  assert.match(getElementById('app').innerHTML, /Classements <span class="ev-subtab-badge">/);
 
   vm.runInContext('openEventRoundResult(1)', sandbox);
   assert.equal(vm.runInContext('page', sandbox), 'manches');
@@ -1677,7 +1678,7 @@ test('Événement non-Lola : Circuit est créé dès la sélection même sans fa
   await vm.runInContext('circuitsData()',sandbox);
   vm.runInContext("page='event';render()",sandbox);
   const homeHtml=getElementById('app').innerHTML;
-  assert.match(homeHtml,/Manches <span class="ev-subtab-badge">/);
+  assert.match(homeHtml,/Résultats <span class="ev-subtab-badge">/);
   assert.match(homeHtml,/Voiture <span class="ev-subtab-badge">À définir/);
   await vm.runInContext("setEventSubTab('circuit')",sandbox);
   const circuitHtml=getElementById('app').innerHTML;
@@ -3680,7 +3681,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=203/);
+  assert.match(indexSource, /site\.js\?v=204/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3726,7 +3727,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=203/);
+  assert.match(indexSource, /site\.js\?v=204/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4130,7 +4131,7 @@ test('Accueil : texte validé, nouvelle photo et voiles éclaircis sur PC et mob
   assert.equal(jpg.readUInt16BE(0),0xffd8);
 });
 
-test('Navigation événement regroupée : accueil, manches, médias et galerie directe',async()=>{
+test('Navigation événement regroupée : accueil, résultats, médias et galerie directe',async()=>{
   const slug=fixture.event.slug,path='/evenements/'+slug+'/galerie';
   const {sandbox,getElementById}=makeBrowser([],null,{location:{pathname:path,search:'',hash:'',href:'https://gdsp.example'+path,origin:'https://gdsp.example'}});
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
@@ -4141,17 +4142,24 @@ test('Navigation événement regroupée : accueil, manches, médias et galerie d
   assert.match(html,/Médias <span class="ev-subtab-badge">Replay &amp; Galerie/);
   assert.match(html,/Aucune image dans la galerie pour le moment/);
   assert.match(html,/setEventSubTab\('replay'\)/);assert.match(html,/setEventSubTab\('galerie'\)/);
-  assert.doesNotMatch(html,/setEventSubTab\('classement'\)/,'les autres sous-rubriques ne sont pas affichées dans Médias');
+  const subnav=()=>getElementById('app').innerHTML.match(/<div class="ev-subtabs ev-secondary-tabs"[^>]*>[\s\S]*?<\/div>/)[0];
+  assert.doesNotMatch(subnav(),/setEventSubTab\('classement'\)/,'les autres sous-rubriques ne sont pas affichées dans Médias');
   run("eventContext.data.galleryImages=[{src:'data:image/jpeg;base64,Z2FsbGVyeWltZw==',caption:'Départ <Rapide>'},{src:'javascript:alert(1)',caption:'mauvais'}];render()");
   html=getElementById('app').innerHTML;
   assert.match(html,/Départ &lt;Rapide&gt;/);assert.match(html,/openPosterLightbox/);
   assert.doesNotMatch(html,/javascript:alert/);
   run("setEventSubTab('event')");html=getElementById('app').innerHTML;
-  assert.match(html,/setEventSubTab\('classement'\)/);assert.match(html,/setEventSubTab\('pilotes'\)/);assert.match(html,/setEventSubTab\('voiture'\)/);
+  assert.doesNotMatch(subnav(),/setEventSubTab\('classement'\)/);assert.match(subnav(),/setEventSubTab\('pilotes'\)/);assert.match(subnav(),/setEventSubTab\('voiture'\)/);assert.match(subnav(),/setEventSubTab\('circuit'\)/);
   assert.doesNotMatch(html,/Départ &lt;Rapide&gt;/,'la galerie est dans Médias, pas dupliquée dans Accueil');
   run("setEventSubTab('manches')");html=getElementById('app').innerHTML;
-  assert.match(html,/setEventSubTab\('circuit'\)/);assert.match(html,/setEventSubTab\('manches'\)/);
+  assert.match(subnav(),/setEventSubTab\('classement'\)/);assert.match(subnav(),/setEventSubTab\('manches'\)/);assert.doesNotMatch(subnav(),/setEventSubTab\('circuit'\)/);
+  assert.match(html,/aria-label="Sous-rubriques Résultats"/);
+  assert.match(html,/<button type="button" class="ev-subtab active" onclick="setEventSubTab\('classement'\)">Résultats/,'rubrique Résultats active sur les résultats de manche');
+  run("setEventSubTab('classement')");html=getElementById('app').innerHTML;
+  assert.match(subnav(),/Classements <span class="ev-subtab-badge">/);
+  assert.doesNotMatch(subnav(),/setEventSubTab\('circuit'\)/);
   assert.match(html,/href="\/commission\?event=/,'lien Commission existant conservé');
+  run("setEventSubTab('manches')");
   run("round=1;setEventSubTab('circuit')");
   assert.equal(sandbox.localStorage.getItem('gdsp_circuit_round'),'2','la manche des résultats est conservée pour le circuit');
   run("localStorage.setItem('gdsp_circuit_round','1');setEventSubTab('manches')");
