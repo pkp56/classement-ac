@@ -668,3 +668,15 @@ test('Liaison AH : authentifiée, serveur autorisé, mise à jour atomique sans 
   assert.deepEqual(pool.rows[0].points_config,{pointsScale:[25]});
   assert.match(pool.calls.at(-1).sql,/COALESCE\(data, '\{\}'::jsonb\) \|\| \$2::jsonb/);
 });
+
+test('PUT événement : barème et règlement sont enregistrés dans une seule mise à jour',async()=>{
+  const pool=fakePool([{slug:'sporting-cup',name:'Sporting Cup',kind:'cup',points_config:{pointsScale:[41,38]},data:{sessions:[{date:'2026-01-01'}]}}]);
+  const harness=fakeApp();harness.mount(harness.app,{getStore:async()=>new EventStore(pool)});
+  const auth={authorization:`Bearer ${signAdminToken('gdspadmin',ENV)}`};
+  const data={sessions:[{date:'2026-01-01'}],eventInfo:{sportingStructured:{standard:'2 × 25 minutes',extra:[],free:null}}};
+  const pointsConfig={pointsScale:[13,11,9],polePoints:1};
+  const res=await harness.call('put','/api/events/:slug',{headers:auth,body:{__param:'sporting-cup',kind:'cup',pointsConfig,data}});
+  assert.equal(res.statusCode,200);assert.deepEqual(pool.rows[0].data,data);assert.deepEqual(pool.rows[0].points_config,pointsConfig);
+  const writes=pool.calls.filter(c=>/^UPDATE gdsp_events/.test(c.sql.trim()));assert.equal(writes.length,1);
+  assert.match(writes[0].sql,/points_config = \$\d+::jsonb/);assert.match(writes[0].sql,/data = \$\d+::jsonb/);
+});
