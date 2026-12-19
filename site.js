@@ -1022,10 +1022,11 @@ function hub(){
 }
 
 // Pages pilotes et palmarès : données issues des sessions de tous les événements.
+function sportingEvent(ev){return GDSPEventCarFilter.eventView(ev)}
 function pilotNav(active){return `<div class="controls"><button class="btn ${active==='global'?'':'secondary'}" onclick="go('global')">Classement pilotes</button> <button class="btn ${active==='annuaire'?'':'secondary'}" onclick="go('annuaire')">Tous les pilotes</button></div>`;}
 function directoryDrivers(){
   const found=new Map();
-  for(const ev of events)for(const session of (Array.isArray(ev.data?.sessions)?ev.data.sessions:[]))for(const r of (Array.isArray(session.results)?session.results:[])){
+  for(const source of events)for(const session of (sportingEvent(source).data?.sessions||[]))for(const r of (Array.isArray(session.results)?session.results:[])){
     if(r.id==null||!String(r.id)||!r.name)continue;
     found.set(String(r.id),{id:String(r.id),name:String(r.name)});
   }
@@ -1040,7 +1041,7 @@ function pilotDirectory(){
 function archivedEventStandings(ev){
   const previous={sessions,penMap,eventContext};
   try{
-    const data=ev.data||{}, manual=data.manualDrivers||{};
+    const data=sportingEvent(ev).data||{}, manual=data.manualDrivers||{};
     sessions=(Array.isArray(data.sessions)?data.sessions:[]).filter(x=>x&&typeof x==='object').map(x=>({...x,results:(Array.isArray(x.results)?x.results:[]).filter(Boolean).map(r=>manual[r.id]?{...r,...manual[r.id]}:{...r})}));
     penMap=data.penMap||{};
     eventContext={slug:ev.slug,name:ev.name,kind:ev.points_config?.originalKind||ev.kind,pointsConfig:ev.points_config||{},data};
@@ -1051,7 +1052,7 @@ function hallOfFameData(){
   const counts=new Map(), champions=[];
   const add=(r,key)=>{if(!r||r.id==null||!r.name)return;const id=String(r.id);if(!counts.has(id))counts.set(id,{id,name:r.name,wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
   for(const ev of events){
-    const data=ev.data||{}, sess=Array.isArray(data.sessions)?data.sessions:[], pm=data.penMap||{};
+    const data=sportingEvent(ev).data||{}, sess=Array.isArray(data.sessions)?data.sessions:[], pm=data.penMap||{};
     for(const [ri,rd] of groupSessionsByDate(sess).entries())rd.sessions.forEach((session,si)=>{
       if(session.type!=='RACE'&&session.type!=='QUALIFY')return;
       const sorted=sortSessionForPerf(session,ri,si,pm,ev.points_config?.minPercentDistance??0.75);
@@ -1487,7 +1488,7 @@ const TRUESKILL_MIN_RACES=5;
 function trueSkillExperiment(){
   if(typeof GDSPTrueSkill==='undefined'||typeof GDSPTrueSkillAdapter==='undefined')return {error:'moteur TrueSkill non chargé'};
   try{
-    const courses=GDSPTrueSkillAdapter.buildCourses(events,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight});
+    const courses=GDSPTrueSkillAdapter.buildCourses(events.map(sportingEvent),{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight});
     return GDSPTrueSkill.replay(courses,{beta:TRUESKILL_BETA,minRaces:TRUESKILL_MIN_RACES,hidden:globalHidden});
   }catch(e){
     console.error('Indice TrueSkill expérimental :',e);
@@ -1536,7 +1537,7 @@ function globalLevelForScore(score){
 }
 function globalPerformanceRatings(){
   const records=[];
-  for(const ev of events){
+  for(const ev of events.map(sportingEvent)){
     const weight=eventGlobalWeight(ev);
     if(!(weight>0))continue;
     const data=ev.data||{},pm=data.penMap||{};
@@ -2350,6 +2351,17 @@ function eventReplayTab(){
 }
 
 function renderEventShell(){
+  const previousSessions=sessions,previousContext=eventContext;
+  try{
+    if(eventContext){
+      const view=sportingEvent({...eventContext,data:{...(eventContext.data||{}),sessions}});
+      sessions=view.data.sessions;
+      eventContext=view;
+    }
+    return renderEventShellContent();
+  }finally{sessions=previousSessions;eventContext=previousContext;}
+}
+function renderEventShellContent(){
   if(backendMulti&&!eventContext)return hub();
   const ev=eventContext||{slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290',kind:'championship'};
   const rs=rounds();
@@ -4551,6 +4563,7 @@ async function saveRemote(){
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
+  if(Array.isArray(baseData.eligibleCarModels))payload.eligibleCarModels=baseData.eligibleCarModels;
   if(baseData.driverPhotos)payload.driverPhotos=baseData.driverPhotos;
   if(baseData.sheetTranslations)payload.sheetTranslations=baseData.sheetTranslations;
   if(Array.isArray(baseData.carSheets)&&baseData.carSheets.length)payload.carSheets=baseData.carSheets;
@@ -4687,9 +4700,12 @@ function importSessionJson(text,fileName,opts){
     if(prev){
       const prevResById=new Map((prev.results||[]).map(r=>[r.id,r]));
       finalResults=results.map(r=>{
-        if(Number.isFinite(r.best)&&r.best>0&&r.best<99999999)return r;
-        const pr=prevResById.get(r.id);
-        return (pr&&Number.isFinite(pr.best)&&pr.best>0&&pr.best<99999999)?{...r,best:pr.best}:r;
+        const pr=prevResById.get(r.id),next={...r};
+        // Un export incomplet ne doit pas faire disparaître le modèle déjà connu :
+        // cela rendrait le filtre des voitures inefficace après une réimportation.
+        if(!next.model&&pr?.model)next.model=pr.model;
+        if(!(Number.isFinite(next.best)&&next.best>0&&next.best<99999999)&&pr&&Number.isFinite(pr.best)&&pr.best>0&&pr.best<99999999)next.best=pr.best;
+        return next;
       });
       if(!finalLaps.length&&Array.isArray(prev.laps)&&prev.laps.length)finalLaps=prev.laps;
       else if(finalLaps.length&&!finalLaps.some(l=>Array.isArray(l.sectors)&&l.sectors.length)&&Array.isArray(prev.laps)&&prev.laps.some(l=>Array.isArray(l.sectors)&&l.sectors.length)){
@@ -7135,6 +7151,28 @@ async function setArchiveOriginalKind(slug,kind){
   }catch(e){alert('Catégorie non enregistrée : '+e.message);render();}
 }
 
+function renderEligibleCarsEditor(){
+  if(!eventContext||!currentSlug)return '';
+  const data=eventContext.data||{},selected=Array.isArray(data.eligibleCarModels)?data.eligibleCarModels:[];
+  const available=new Set(selected.filter(x=>typeof x==='string'&&x.trim()));
+  let unknown=0;
+  for(const s of sessions)for(const r of (s.results||[])){
+    if(r&&typeof r.model==='string'&&r.model.trim())available.add(r.model.trim());
+    else if(r)unknown++;
+  }
+  for(const e of (Array.isArray(data.ahEntrants)?data.ahEntrants:[]))if(typeof e?.car==='string'&&e.car.trim())available.add(e.car.trim());
+  for(const c of (Array.isArray(data.modSelection?.cars)?data.modSelection.cars:[]))if(typeof c?.id==='string'&&c.id.trim())available.add(c.id.trim());
+  const norm=x=>String(x).trim().toLowerCase();
+  const models=[...available].sort((a,b)=>a.localeCompare(b));
+  const options=models.map(model=>`<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-eligible-model="${esc(model)}" ${selected.some(v=>norm(v)===norm(model))?'checked':''}> <code>${esc(model)}</code></label>`).join('');
+  return `<section class="adm-subpanel"><h3>Voitures admises aux résultats</h3><p class="note">Coche les modèles de course de cet événement. Aucun modèle coché : tous les résultats sont conservés. Les résultats d’un modèle non coché ne comptent pas dans les classements ; les données sources restent conservées. Les modèles inconnus restent comptés.</p>${options||'<p class="note">Aucun modèle détecté : importe d’abord des résultats ou sélectionne des voitures.</p>'}${unknown?`<p class="note" role="alert">⚠ ${unknown} ligne(s) de résultats sans modèle identifié restent comptées.</p>`:''}<button type="button" class="btn small" onclick="saveEligibleCars()">Enregistrer les voitures admises</button></section>`;
+}
+async function saveEligibleCars(){
+  if(!adminAuth||!currentSlug){alert('Connexion administrateur requise.');return}
+  const models=[...document.querySelectorAll('[data-eligible-model]')].filter(el=>el.checked).map(el=>el.dataset.eligibleModel).filter(Boolean);
+  try{await saveEventHomePatch(currentSlug,data=>{if(models.length)data.eligibleCarModels=models;else delete data.eligibleCarModels;},'Voitures admises enregistrées.');}
+  catch(e){alert('Enregistrement impossible : '+(e.message||e));}
+}
 function renderEventsAdmin(){
   const sheetTools=renderEventSheetTools();
   if(sheetTools&&eventSheetTab!=='settings')return sheetTools;
@@ -7262,7 +7300,7 @@ function renderEventsAdmin(){
         <button type="button" class="btn secondary" style="border-color:var(--red);color:var(--red)" onclick="deleteCurrentEvent()">Supprimer l'événement courant</button>`:''}
       </div>
     </div>
-    ${renderLocalModsPanel()}${evHomeEditor}${renderEventPointsEditor()}${renderEventVideosAdmin()}
+    ${renderLocalModsPanel()}${evHomeEditor}${renderEligibleCarsEditor()}${renderEventPointsEditor()}${renderEventVideosAdmin()}
   </div>`;
 
   return subTabs+catalogPanel+editorPanel;
@@ -8436,7 +8474,7 @@ async function ahImport(){
 // Collecte toutes les manches RACE de tous les événements chargés, groupées par date.
 function collectAllRaces(includeAll=false){
   const out=[];
-  for(const ev of events){
+  for(const ev of events.map(sportingEvent)){
     if(!includeAll&&!(eventGlobalWeight(ev)>0))continue;
     const d=ev.data||{};
     const evSessions=Array.isArray(d.sessions)?d.sessions:[];
@@ -8484,7 +8522,7 @@ function globalDriverProfile(){
     const pilot=directoryDrivers().find(x=>String(x.id)===String(id));
     if(!pilot)return `${head('global','Profil pilote','')}<div class="panel">Pilote introuvable.</div>`;
     const entries=[];
-    for(const ev of events)for(const session of (ev.data?.sessions||[])){
+    for(const ev of events.map(sportingEvent))for(const session of (ev.data?.sessions||[])){
       const result=(session.results||[]).find(x=>String(x.id)===String(id));
       if(result)entries.push(`<tr><td>${date(session.date)}</td><td>${esc(ev.name||'')}</td><td>${esc(track(session.track))}</td><td>${session.type==='RACE'?'Course':session.type==='QUALIFY'?'Qualification':esc(session.type||'Session')}</td><td>${fmt(result.best)}</td></tr>`);
     }

@@ -1,3 +1,8 @@
+function sportingEvent(ev){
+  if(typeof GDSPEventCarFilter!=='undefined')return GDSPEventCarFilter.eventView(ev);
+  if(Array.isArray(ev?.data?.eligibleCarModels)&&ev.data.eligibleCarModels.some(x=>typeof x==='string'&&x.trim()))throw new Error('Filtre des voitures indisponible.');
+  return ev;
+}
 /* Moteur de profils mobile. Les fonctions ci-dessous sont des copies exactes
  * de site.js : tests/site-boot.test.js vérifie leur parité à chaque changement.
  * GDSPGlobalRating (assets/global-rating.js) reste la source des règles Global. */
@@ -282,7 +287,7 @@ function globalLevelForScore(score){
 }
 function globalPerformanceRatings(){
   const records=[];
-  for(const ev of events){
+  for(const ev of events.map(sportingEvent)){
     const weight=eventGlobalWeight(ev);
     if(!(weight>0))continue;
     const data=ev.data||{},pm=data.penMap||{};
@@ -446,12 +451,13 @@ const internals={groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,raceCo
 root.gdspMobileProfiles={
  internals,
  event(ev){
+  ev=sportingEvent(ev);
   sessions=cloneSessions(ev.data,true);penMap=ev.data?.penMap||{};eventConfig=ev.points_config||{};
   const drivers=eventDrivers(ev),ratings=performanceRatings(),groups=groupSessionsByDate(sessions).map((rd,i)=>({...rd,roundIndex:i,penMap,eventName:ev.name,eventSlug:ev.slug}));
   return {drivers,ratings,history:id=>historyFromGroups(groups,id,true)};
  },
  global(input,hidden){
-  events=input.map(ev=>({...ev,data:{...ev.data,sessions:cloneSessions(ev.data,false)}}));globalHidden=hidden||{};
+  events=input.map(sportingEvent).map(ev=>({...ev,data:{...ev.data,sessions:cloneSessions(ev.data,false)}}));globalHidden=hidden||{};
   const ratings=globalPerformanceRatings();const groups=[];
   for(const ev of events){if(!(eventGlobalWeight(ev)>0))continue;groupSessionsByDate(ev.data.sessions).forEach((rd,i)=>groups.push({...rd,roundIndex:i,penMap:ev.data.penMap||{},eventName:ev.name,eventSlug:ev.slug}));}
   groups.sort((a,b)=>a.date.localeCompare(b.date));

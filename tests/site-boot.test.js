@@ -84,6 +84,7 @@ function makeBrowser(extraEvents = [], extraFetch = null, browserOptions = {}) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/global-rating.js'),'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/entrant-roles.js'),'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root,'assets/event-car-filter.js'),'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/trueskill-rating.js'),'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/trueskill-gdsp.js'),'utf8'), sandbox);
   vm.runInContext(siteSource, sandbox);
@@ -2240,7 +2241,7 @@ test('Import automatique AH : actualise collisions et meilleurs temps sur des se
     date:'2026-10-21T19:55:00.000Z',
     track:'mid_ohio',
     type:'RACE',
-    results:[{id:'p1',name:'Alice',team:'Red',grid:1,laps:5,best:0,time:450000},{id:'p2',name:'Bob',team:'Blue',grid:2,laps:5,best:0,time:455000}],
+    results:[{id:'p1',name:'Alice',team:'Red',model:'lola',grid:1,laps:5,best:0,time:450000},{id:'p2',name:'Bob',team:'Blue',model:'lola',grid:2,laps:5,best:0,time:455000}],
     laps:[{id:'p1',time:91200,cuts:0}],
     events:[{a:'Alice',b:'Bob',aid:'p1',bid:'p2',speed:12}]
   };
@@ -2249,6 +2250,7 @@ test('Import automatique AH : actualise collisions et meilleurs temps sur des se
     data:{
       ahServer:'https://fr2.assettohosting.com:50648',
       ahUuid:'11111111-1111-1111-1111-111111111111',
+      eligibleCarModels:['lola'],
       sessions:[existingSession],
       penMap:{'0:0:p1':{timeAdd:5000,note:'Avantage'}},
       circuitRounds:[{
@@ -2321,6 +2323,7 @@ test('Import automatique AH : actualise collisions et meilleurs temps sur des se
   const sessFetch=calls.find(c=>c.url.startsWith('/api/ah-championship-session-json'));
   assert.ok(sessFetch,'la session déjà importée est bien re-téléchargée');
   assert.equal(remote.data.sessions.length,1,'aucun doublon créé malgré le décalage horaire +02:00 vs Z');
+  assert.deepEqual(remote.data.eligibleCarModels,['lola'],'le filtre est conservé après réimportation');
   const updated=remote.data.sessions[0];
   assert.equal(updated.trackConfig,'chicane');
   assert.deepEqual(updated.events[0].WorldPosition,{X:100,Z:200});
@@ -3681,7 +3684,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=204/);
+  assert.match(indexSource, /site\.js\?v=205/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3727,7 +3730,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=204/);
+  assert.match(indexSource, /site\.js\?v=205/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4164,4 +4167,89 @@ test('Navigation événement regroupée : accueil, résultats, médias et galeri
   assert.equal(sandbox.localStorage.getItem('gdsp_circuit_round'),'2','la manche des résultats est conservée pour le circuit');
   run("localStorage.setItem('gdsp_circuit_round','1');setEventSubTab('manches')");
   assert.equal(run('round'),0,'la manche du circuit est conservée pour les résultats');
+});
+
+test('Filtre modèles : annuaire et palmarès utilisent une vue sans modifier les résultats bruts',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext(`events=[{slug:'filtre-test',kind:'open',points_config:{},data:{eligibleCarModels:['lola'],sessions:[{date:'2026-01-01',type:'RACE',track:'test',results:[{id:'sc',name:'Safety',model:'pace',laps:5,time:5000,best:1000},{id:'ok',name:'Alice',model:'lola',laps:5,time:6000,best:1200},{id:'unknown',name:'Inconnu',laps:4,time:7000,best:1300}],laps:[],events:[]}],penMap:{}}}]`,sandbox);
+  const result=JSON.parse(vm.runInContext(`JSON.stringify({names:directoryDrivers().map(d=>d.id),hall:hallOfFameData(),raw:events[0].data.sessions[0].results.map(x=>x.id)})`,sandbox));
+  assert.deepEqual(result.names.sort(),['ok','unknown']);
+  assert.deepEqual(result.raw,['sc','ok','unknown']);
+});
+
+test('Voitures admises : enregistrement, vues événement et conservation des données brutes',async()=>{
+  const slug=fixture.event.slug;
+  const raw={sessions:[{date:'2026-01-01T20:00:00Z',type:'RACE',track:'spa',results:[{id:'kent',name:'Kent Service',model:'pace',laps:5,time:500000,best:100000},{id:'alice',name:'Alice Course',model:'lola',laps:5,time:510000,best:102000},{id:'bob',name:'Bob Inconnu',laps:4,time:550000,best:110000}],laps:[{id:'kent',time:100000},{id:'alice',time:102000}],events:[]}],penMap:{},ahEntrants:[{name:'Kent Service',car:'pace'},{name:'Alice Course',car:'lola'}]};
+  let stored=JSON.parse(JSON.stringify(raw));
+  const {sandbox,calls}=makeBrowser([], (url,opts)=>{
+    if(url==='/api/events/'+slug&&(!opts.method||opts.method==='GET'))return response({slug,name:'Lola',kind:'championship',points_config:{},data:JSON.parse(JSON.stringify(stored))});
+    if(url==='/api/events/'+slug+'/data'&&opts.method==='POST'){stored=JSON.parse(opts.body);return response({ok:true});}
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext(`loadEvent('${slug}')`,sandbox);
+  vm.runInContext("adminAuth=true;adminToken=true",sandbox);
+  const editor=vm.runInContext('renderEligibleCarsEditor()',sandbox);
+  assert.match(editor,/data-eligible-model="lola"/);assert.match(editor,/data-eligible-model="pace"/);assert.match(editor,/1 ligne\(s\) de résultats sans modèle/);
+  sandbox.document.querySelectorAll=selector=>selector==='[data-eligible-model]'?[{checked:true,dataset:{eligibleModel:'lola'}},{checked:false,dataset:{eligibleModel:'pace'}}]:[];
+  await vm.runInContext('saveEligibleCars()',sandbox);
+  assert.deepEqual(stored.eligibleCarModels,['lola']);assert.equal(stored.sessions[0].results.length,3);
+  for(const page of ['pilotes','classement','manches']){
+    const html=vm.runInContext(`page='${page}';renderEventShell()`,sandbox);
+    assert.doesNotMatch(html,/Kent Service/,page);assert.match(html,/Alice Course/,page);assert.match(html,/Bob Inconnu/,page);
+  }
+  assert.equal(vm.runInContext('sessions[0].results.length',sandbox),3,'les résultats source restent complets');
+  await vm.runInContext('saveRemote()',sandbox);
+  assert.deepEqual(stored.eligibleCarModels,['lola']);assert.equal(stored.sessions[0].results.length,3,'une sauvegarde ultérieure garde tous les résultats');
+  sandbox.document.querySelectorAll=()=>[];
+  await vm.runInContext('saveEligibleCars()',sandbox);
+  assert.equal(stored.eligibleCarModels,undefined);
+  const html=vm.runInContext("page='pilotes';renderEventShell()",sandbox);
+  assert.match(html,/Kent Service/,'le filtre se désactive sans perte de données');
+  assert.ok(calls.some(c=>c.url==='/api/events/'+slug+'/data'&&c.method==='POST'));
+});
+
+test('Voitures admises : parité résultats PC/mobile et pilote présent sur une autre manche',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const race=(day,model)=>({date:`2026-01-0${day}T20:00:00Z`,type:'RACE',track:'spa',results:[{id:'kent',name:'Kent',model,laps:5,time:500000,best:100000},{id:'alice',name:'Alice',model:'lola',laps:5,time:510000,best:102000},{id:'unknown',name:'Inconnu',laps:4,time:550000,best:110000}],laps:[],events:[]});
+  const ev={slug:'test-cup',name:'Cup',kind:'cup',points_config:{globalCoef:1,doubleLongRaces:false},data:{eligibleCarModels:['lola'],sessions:[race(1,'pace'),race(2,'lola')],penMap:{}}};
+  sandbox.testEvent=ev;
+  const pc=JSON.parse(vm.runInContext(`JSON.stringify((()=>{const prev={sessions,eventContext,penMap};try{const view=sportingEvent(testEvent);sessions=view.data.sessions;penMap=view.data.penMap;eventContext={slug:view.slug,kind:view.kind,pointsConfig:view.points_config,data:view.data};return calculate().map(d=>({id:d.id,total:d.total,rounds:d.rounds})).sort((a,b)=>a.id.localeCompare(b.id));}finally{sessions=prev.sessions;eventContext=prev.eventContext;penMap=prev.penMap;}})())`,sandbox));
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  vm.runInContext(fs.readFileSync(path.join(root,'assets/event-car-filter.js'),'utf8'),mobile);
+  vm.runInContext(fs.readFileSync(path.join(root,'mobile/results-engine.js'),'utf8'),mobile);vm.runInContext(patchSource,mobile);
+  const result=mobile.gdspMobileResults.calculate(ev);
+  const actual=JSON.parse(JSON.stringify(result.standings.map(d=>({id:d.id,total:d.total,rounds:d.rounds})).sort((a,b)=>a.id.localeCompare(b.id))));
+  assert.deepEqual(actual,pc);assert.deepEqual(Array.from(result.rounds[0].sessions[0].results,r=>r.id).sort(),['alice','unknown']);
+  assert.ok(result.rounds[1].sessions[0].results.some(r=>r.id==='kent'));
+  assert.equal(ev.data.sessions[0].results.length,3);
+});
+
+test('Voitures admises : Global mobile et PC concordent et historique ignore la voiture de service',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const base=JSON.parse(vm.runInContext('JSON.stringify({slug:eventContext.slug,name:eventContext.name,kind:eventContext.kind,points_config:eventContext.pointsConfig,data:eventContext.data})',sandbox));
+  const proto=base.data.sessions.filter(s=>s.type==='RACE'||s.type==='QUALIFY');
+  const id=proto.find(s=>s.type==='RACE'&&s.results.length).results[0].id;
+  base.data.sessions=Array.from({length:6},(_,i)=>proto.map(s=>({...s,date:`2026-${String(i+1).padStart(2,'0')}-10T${s.type==='RACE'?'21:00:00':'20:00:00'}Z`,results:s.results.map(r=>({...r,model:r.id===id&&i===0?'pace':'lola'}))}))).flat();
+  base.data.eligibleCarModels=['lola'];base.data.penMap={};
+  const before=JSON.stringify(base);sandbox.testEvents=[base];sandbox.testHidden={};
+  vm.runInContext('events=testEvents;globalHidden=testHidden',sandbox);
+  const pc=JSON.parse(vm.runInContext('JSON.stringify(globalPerformanceRatings())',sandbox));
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/event-car-filter.js','assets/global-rating.js','assets/entrant-roles.js','assets/trueskill-rating.js','assets/trueskill-gdsp.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),mobile);
+  const out=mobile.gdspMobileProfiles.global([base],{});
+  assert.deepEqual(JSON.parse(JSON.stringify(out.ratings)),pc);
+  assert.ok(pc.some(r=>r.id===id),'le pilote reste classé grâce aux autres manches');
+  const pcHistory=JSON.parse(vm.runInContext(`JSON.stringify(collectAllRaces().flatMap(rd=>rd.sessions.filter(s=>s.type==='RACE'&&s.results.some(r=>r.id===${JSON.stringify(id)})).map(s=>s.date)))`,sandbox));
+  assert.ok(pcHistory.length>0);assert.ok(pcHistory.every(d=>!d.startsWith('2026-01')));
+  assert.equal(JSON.stringify(base),before);
+});
+
+test('Réimportation : un modèle connu est conservé quand le nouvel export ne le fournit pas',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const race={Type:'RACE',Date:'2027-01-01T20:00:00Z',TrackName:'spa',Cars:[{CarId:1,Model:'lola',Driver:{Name:'Alice',Guid:'123'}}],Result:[{CarId:1,NumLaps:4,BestLap:90000,TotalTime:400000}],Laps:[],Events:[]};
+  sandbox.race=JSON.stringify(race);
+  assert.equal(vm.runInContext("importSessionJson(race,'race.json',{silent:true})",sandbox),true);
+  race.Cars[0].Model='';sandbox.race=JSON.stringify(race);
+  assert.equal(vm.runInContext("importSessionJson(race,'race.json',{silent:true})",sandbox),true);
+  assert.equal(vm.runInContext("sessions.find(s=>s.date==='2027-01-01T20:00:00Z').results[0].model",sandbox),'lola');
 });
