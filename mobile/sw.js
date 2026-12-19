@@ -1,8 +1,8 @@
 'use strict';
 // Le cache contient uniquement la coque publique. Jamais les API, sessions,
 // classements ou réponses d'administration : aucune donnée périmée hors ligne.
-const CACHE='gdsp-mobile-shell-v39';
-const SHELL=['/mobile/','/mobile/mobile.css?v=20','/mobile/mobile.js?v=32','/mobile/results-engine.js?v=9','/mobile/event-views.js?v=10','/assets/global-rating.js?v=4','/assets/entrant-roles.js?v=1','/assets/event-car-filter.js?v=2','/assets/driver-flags.js?v=2','/assets/trueskill-rating.js?v=1','/assets/trueskill-gdsp.js?v=1','/mobile/profile-engine.js?v=10','/mobile/profile-views.js?v=16','/patches-v71.js?v=98','/mobile/icons/icon-192.png','/mobile/icons/icon-512.png','/mobile/icons/icon-maskable-512.png','/mobile/manifest.webmanifest'];
+const CACHE='gdsp-mobile-shell-v40';
+const SHELL=['/mobile/','/mobile/mobile.css?v=21','/mobile/mobile.js?v=33','/mobile/results-engine.js?v=9','/mobile/event-views.js?v=10','/assets/global-rating.js?v=5','/assets/entrant-roles.js?v=1','/assets/event-car-filter.js?v=2','/assets/driver-flags.js?v=2','/assets/trueskill-rating.js?v=1','/assets/trueskill-gdsp.js?v=1','/mobile/profile-engine.js?v=11','/mobile/profile-views.js?v=17','/patches-v71.js?v=98','/mobile/icons/icon-192.png','/mobile/icons/icon-512.png','/mobile/icons/icon-maskable-512.png','/mobile/manifest.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('gdsp-mobile-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

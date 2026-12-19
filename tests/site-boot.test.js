@@ -522,6 +522,10 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   assert.match(globalProfileHtml, /Indice TrueSkill — expérimental/);
   assert.match(globalProfileHtml,/Repères en course/);
   assert.match(globalProfileHtml,/Arrivées top 5/);
+  assert.match(globalProfileHtml,/Évolution du score/);
+  assert.match(globalProfileHtml,/Reconstitution avec les données et décisions actuelles/);
+  assert.match(globalProfileHtml,/<svg class="global-trend-chart"/);
+  assert.match(globalProfileHtml,/Voir le détail des 1 point/);
   const medians=JSON.parse(vm.runInContext('JSON.stringify(GDSPGlobalRating.profileMedians(globalPerformanceRatings()))',sandbox));
   assert.match(globalProfileHtml,new RegExp(`Médiane du peloton : ${medians.regularite.value.toFixed(0)} / 100 · ${medians.regularite.count} pilotes`));
   assert.match(globalProfileHtml,/profils provisoires inclus/);
@@ -3710,7 +3714,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=212/);
+  assert.match(indexSource, /site\.js\?v=213/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3756,7 +3760,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=212/);
+  assert.match(indexSource, /site\.js\?v=213/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4437,4 +4441,34 @@ test('palmarès et rivaux Global : courses admissibles, décisions, égalités e
   assert.match(htmlMobile,/1 ex æquo/);
   const empty=JSON.parse(vm.runInContext("JSON.stringify(globalProfileHighlights('inconnu'))",sandbox));
   assert.equal(empty.firstWin,null);assert.equal(empty.firstPodium,null);assert.deepEqual(empty.rivals,[]);
+});
+
+test('courbe Global : pas de données futures du même week-end, parité mobile et score final',async()=>{
+  const makeRace=(day,time,aBest,bBest)=>({type:'RACE',date:`2026-03-0${day}T${time}:00:00Z`,track:'spa',results:[
+    {id:'a',name:'Alice',laps:10,time:100000,best:aBest},{id:'b',name:'Bob',laps:10,time:102000,best:bBest}
+  ],laps:[],events:[]});
+  const sessions=[1,2,3,4,5].map(d=>makeRace(d,'20',100000,90000));
+  sessions.push(makeRace(5,'21',80000,90000));
+  const ev={slug:'cup',name:'Coupe',kind:'cup',data:{sessions,penMap:{'4:1:a':{conduct:{version:1,reviewed:true,incidents:[{severity:'minor'}]}}}}};
+  const {sandbox}=makeBrowser([ev],url=>url==='/api/events/cup'?response(ev):null);
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  sandbox.testEv=ev;vm.runInContext('events=[testEv];globalHidden={}',sandbox);
+  const fifth=Date.parse('2026-03-05T20:00:00Z'),sixth=Date.parse('2026-03-05T21:00:00Z');
+  sandbox.cut5=fifth;sandbox.cut6=sixth;
+  assert.equal(vm.runInContext("globalPerformanceRecords(cut5,'a').find(r=>r.ts===cut5).axes.vitesse",sandbox),0);
+  assert.equal(vm.runInContext("globalPerformanceRecords(cut6,'a').find(r=>r.ts===cut5).axes.vitesse",sandbox),100,'le meilleur tour ultérieur ne vaut qu’aux dates suivantes');
+  const before=JSON.parse(vm.runInContext("JSON.stringify(GDSPGlobalRating.profileTrend('a',globalPerformanceRecords))",sandbox));
+  assert.equal(before.length,2);assert.equal(before[0].count,5);assert.equal(before[1].count,6);
+  assert.equal(before.at(-1).score,vm.runInContext("globalPerformanceRatings().find(r=>r.id==='a').score",sandbox));
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/event-car-filter.js','assets/global-rating.js','assets/entrant-roles.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),mobile);
+  mobile.testEv=ev;
+  const mobileTrend=JSON.parse(vm.runInContext("JSON.stringify(gdspMobileProfiles.global([testEv],{}).trend('a'))",mobile));
+  assert.deepEqual(mobileTrend,before);
+  vm.runInContext("testEv.data.sessions[5].results[0].best=70000",sandbox);
+  const after=JSON.parse(vm.runInContext("JSON.stringify(GDSPGlobalRating.profileTrend('a',globalPerformanceRecords))",sandbox));
+  assert.deepEqual(after[0],before[0],'modifier une course future ne modifie pas le point précédent');
+  vm.runInContext("testEv.data.sessions.push({type:'QUALIFY',date:'2026-03-05T22:00:00Z',track:'spa',results:[{id:'a',name:'Alice',laps:4,best:60000},{id:'b',name:'Bob',laps:4,best:90000}],laps:[]})",sandbox);
+  const last=vm.runInContext("GDSPGlobalRating.profileTrend('a',globalPerformanceRecords).at(-1).score",sandbox);
+  assert.equal(last,after.at(-1).score,'une qualification postérieure ne modifie pas la courbe reconstituée');
 });

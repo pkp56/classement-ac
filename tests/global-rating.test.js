@@ -142,3 +142,25 @@ test('médiane des axes Global : valeurs impaires, paires, provisoires et donné
   assert.deepEqual(missing.proprete,{value:null,count:0});
   assert.deepEqual(rows[0].details,{regularite:20,proprete:90,vitesse:0,resultats:10},'calcul non destructif');
 });
+
+test('courbe Global : dates chronologiques, seuil, doublons, jokers et poids identiques au classement',()=>{
+  const {profileTrend,profileTrendMarkup}=require('../assets/global-rating');
+  const records=Array.from({length:45},(_,i)=>record(i,{ts:i+1,date:new Date((i+1)*86400000).toISOString(),weight:i%2?0.5:1,score:i*2,label:i===44?'<script>Course</script>':'Course '+i}));
+  const duplicate={...records[5],axes:{...records[5].axes,resultats:2}};
+  const all=[...records,duplicate,{...record(99),key:'excluded',ts:50,weight:0}];
+  const recordsAt=(ts,id)=>all.filter(x=>x.id===id&&x.ts<=ts);
+  const points=profileTrend('pilot',recordsAt);
+  assert.equal(points.length,41);assert.equal(points[0].count,5);assert.equal(points.at(-1).count,45);
+  assert.deepEqual(points.map(p=>p.ts),Array.from({length:41},(_,i)=>i+5));
+  for(const p of points){const expected=aggregate(recordsAt(p.ts,'pilot'),{minRaces:5})[0];assert.equal(p.score,expected.score);assert.equal(p.provisional,expected.provisional);}
+  assert.equal(aggregate(recordsAt(40,'pilot'),{minRaces:5})[0].jokers.length,3);
+  assert.deepEqual(profileTrend('pilot',recordsAt,{hidden:{pilot:true}}),[]);
+  assert.deepEqual(profileTrend('pilot',(ts,id)=>recordsAt(ts,id).slice(0,4)),[]);
+  const html=profileTrendMarkup(points);
+  assert.match(html,/global-trend-chart/);assert.match(html,/Voir le détail des 41 point/);
+  assert.match(html,/&lt;script&gt;Course&lt;\/script&gt;/);assert.doesNotMatch(html,/<script>/);
+  assert.match(profileTrendMarkup([]),/Pas assez de courses/);
+  const same=[...records.slice(0,4),{...records[4],ts:6},{...records[5],ts:6}];
+  const grouped=profileTrend('pilot',(ts,id)=>same.filter(x=>x.id===id&&x.ts<=ts));
+  assert.equal(grouped.length,1);assert.equal(grouped[0].sameTime,2);assert.equal(grouped[0].count,6);
+});

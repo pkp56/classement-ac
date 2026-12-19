@@ -1535,7 +1535,7 @@ function globalLevelForScore(score){
   const displayedScore=Math.round(score);
   return displayedScore>=81?1:displayedScore>=61?2:displayedScore>=41?3:4;
 }
-function globalPerformanceRatings(){
+function globalPerformanceRecords(cutoff=Infinity,onlyId=null){
   const records=[];
   for(const ev of events.map(sportingEvent)){
     const weight=eventGlobalWeight(ev);
@@ -1544,11 +1544,17 @@ function globalPerformanceRatings(){
     const evSessions=Array.isArray(data.sessions)?data.sessions:[];
     const minPct=ev.points_config?.minPercentDistance??0.75;
     for(const [ri,rd] of groupSessionsByDate(evSessions).entries()){
-      const best=weekendBestLaps(rd,ri,pm);
+      // Conserver les indices de sessions pour les décisions Commission ; les
+      // sessions postérieures ne doivent pas influencer le meilleur tour passé.
+      const available=cutoff===Infinity?rd:{...rd,sessions:rd.sessions.map(s=>s&&Number.isFinite(Date.parse(s.date))&&Date.parse(s.date)<=cutoff?s:null)};
+      if(onlyId&&!available.sessions.some(s=>s&&s.type==='RACE'&&(s.results||[]).some(r=>r&&r.id===onlyId)))continue;
+      const best=weekendBestLaps(available,ri,pm);
       let raceNumber=0;
       rd.sessions.forEach((session,si)=>{
         if(session.type!=='RACE')return;
         raceNumber++;
+        if(cutoff!==Infinity&&(!Number.isFinite(Date.parse(session.date))||Date.parse(session.date)>cutoff))return;
+        if(onlyId&&!(session.results||[]).some(r=>r&&r.id===onlyId))return;
         const sorted=sortSessionForPerf(session,ri,si,pm,minPct);
         const participants=sorted.filter(r=>!r.comDNS&&((r.laps||0)>0||(session.laps||[]).some(l=>l.id===r.id)));
         // Propreté Global : Commission d'abord ; sinon détection automatique GDSP.
@@ -1559,6 +1565,7 @@ function globalPerformanceRatings(){
         const consistency=GDSPGlobalRating.percentile(entries,'consistency');
         const speed=GDSPGlobalRating.percentile(entries,'best');
         participants.forEach((r,i)=>{
+          if(onlyId&&r.id!==onlyId)return;
           const review=GDSPGlobalRating.conduct(pm[`${ri}:${si}:${r.id}`],GDSPGlobalRating.autoConduct(foulDetails.get(r.id)));
           const label=`${ev.name||ev.slug} · M${ri+1} C${raceNumber}`;
           records.push({id:r.id,name:r.name,team:r.team,key:`${ev.slug}:${session.date}:${session.track}:${session.type}`,
@@ -1569,7 +1576,10 @@ function globalPerformanceRatings(){
       });
     }
   }
-  const list=GDSPGlobalRating.aggregate(records,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
+  return records;
+}
+function globalPerformanceRatings(){
+  const list=GDSPGlobalRating.aggregate(globalPerformanceRecords(),{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
   list.forEach(r=>r.level=globalLevelForScore(r.score));
   return list;
 }
@@ -8735,6 +8745,7 @@ function globalDriverProfile(){
     <div class="drv-kpis">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
     <div class="section-head"><div><div class="eyebrow">Évaluation GLOBALE</div><h2>Profil de performance &amp; rythme</h2></div></div>
     <div class="drv-perf-grid"><div class="panel"><div class="eyebrow">Quatre critères · un niveau</div><h2>Niveau et profil</h2>${bars}<p class="global-median-note">Trait vertical : médiane des pilotes classés Global, pilote affiché et profils provisoires inclus. La moitié des valeurs se situe à ce niveau ou en dessous, et l’autre à ce niveau ou au-dessus. Les axes sans données utilisent la valeur neutre 50. Aucun effet sur le score.</p>${globalProfileRaceStatsHtml(r,id)}</div>${rythmeHtml}</div>
+    <section class="panel global-trend">${GDSPGlobalRating.profileTrendMarkup(GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}))}</section>
     <div class="section-head"><div><div class="eyebrow">Analyse</div><h2>Portrait inter-événements</h2></div></div>
     <div class="drv-portrait-grid">${portrait(positives,true)}${portrait(weaknesses,false)}</div>
     ${globalProfileHighlightsHtml(id,ratings)}

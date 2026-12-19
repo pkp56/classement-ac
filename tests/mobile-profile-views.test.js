@@ -76,3 +76,14 @@ test('fiche globale mobile : médianes visibles, indisponibilité et aucune méd
  const event=views.profile(rating,rating,history,{global:false,slug:'cup',eventName:'Cup',medians});
  assert.doesNotMatch(event,/Médiane du peloton|global-median-marker|profils provisoires inclus/);
 });
+
+test('fiche mobile : courbe Global et tableau détaillé, absents de la fiche événement',()=>{
+ const {profileTrendMarkup}=require('../assets/global-rating');
+ const trendHtml=profileTrendMarkup([{ts:Date.parse('2026-01-01'),date:'2026-01-01',label:'Course <Cup>',sameTime:1,score:62.7,count:5,provisional:true}]);
+ const html=views.profile(rating,rating,history,{global:true,trendHtml});
+ assert.match(html,/Évolution du score/);assert.match(html,/global-trend-chart/);
+ assert.match(html,/Course &lt;Cup&gt;/);assert.doesNotMatch(html,/Course <Cup>/);
+ assert.match(html,/62\.7 \/ 100/);assert.match(html,/Provisoire \/ partiel/);assert.match(html,/Voir le détail des 1 point/);
+ const event=views.profile(rating,rating,history,{global:false,slug:'cup',trendHtml});
+ assert.doesNotMatch(event,/global-trend-chart|Évolution du score/);
+});

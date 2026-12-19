@@ -285,7 +285,7 @@ function globalLevelForScore(score){
   const displayedScore=Math.round(score);
   return displayedScore>=81?1:displayedScore>=61?2:displayedScore>=41?3:4;
 }
-function globalPerformanceRatings(){
+function globalPerformanceRecords(cutoff=Infinity,onlyId=null){
   const records=[];
   for(const ev of events.map(sportingEvent)){
     const weight=eventGlobalWeight(ev);
@@ -294,11 +294,17 @@ function globalPerformanceRatings(){
     const evSessions=Array.isArray(data.sessions)?data.sessions:[];
     const minPct=ev.points_config?.minPercentDistance??0.75;
     for(const [ri,rd] of groupSessionsByDate(evSessions).entries()){
-      const best=weekendBestLaps(rd,ri,pm);
+      // Conserver les indices de sessions pour les décisions Commission ; les
+      // sessions postérieures ne doivent pas influencer le meilleur tour passé.
+      const available=cutoff===Infinity?rd:{...rd,sessions:rd.sessions.map(s=>s&&Number.isFinite(Date.parse(s.date))&&Date.parse(s.date)<=cutoff?s:null)};
+      if(onlyId&&!available.sessions.some(s=>s&&s.type==='RACE'&&(s.results||[]).some(r=>r&&r.id===onlyId)))continue;
+      const best=weekendBestLaps(available,ri,pm);
       let raceNumber=0;
       rd.sessions.forEach((session,si)=>{
         if(session.type!=='RACE')return;
         raceNumber++;
+        if(cutoff!==Infinity&&(!Number.isFinite(Date.parse(session.date))||Date.parse(session.date)>cutoff))return;
+        if(onlyId&&!(session.results||[]).some(r=>r&&r.id===onlyId))return;
         const sorted=sortSessionForPerf(session,ri,si,pm,minPct);
         const participants=sorted.filter(r=>!r.comDNS&&((r.laps||0)>0||(session.laps||[]).some(l=>l.id===r.id)));
         // Propreté Global : Commission d'abord ; sinon détection automatique GDSP.
@@ -309,6 +315,7 @@ function globalPerformanceRatings(){
         const consistency=GDSPGlobalRating.percentile(entries,'consistency');
         const speed=GDSPGlobalRating.percentile(entries,'best');
         participants.forEach((r,i)=>{
+          if(onlyId&&r.id!==onlyId)return;
           const review=GDSPGlobalRating.conduct(pm[`${ri}:${si}:${r.id}`],GDSPGlobalRating.autoConduct(foulDetails.get(r.id)));
           const label=`${ev.name||ev.slug} · M${ri+1} C${raceNumber}`;
           records.push({id:r.id,name:r.name,team:r.team,key:`${ev.slug}:${session.date}:${session.track}:${session.type}`,
@@ -319,7 +326,10 @@ function globalPerformanceRatings(){
       });
     }
   }
-  const list=GDSPGlobalRating.aggregate(records,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
+  return records;
+}
+function globalPerformanceRatings(){
+  const list=GDSPGlobalRating.aggregate(globalPerformanceRecords(),{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
   list.forEach(r=>r.level=globalLevelForScore(r.score));
   return list;
 }
@@ -461,7 +471,7 @@ root.gdspMobileProfiles={
   const ratings=globalPerformanceRatings();const groups=[];
   for(const ev of events){if(!(eventGlobalWeight(ev)>0))continue;groupSessionsByDate(ev.data.sessions).forEach((rd,i)=>groups.push({...rd,roundIndex:i,penMap:ev.data.penMap||{},eventName:ev.name,eventSlug:ev.slug}));}
   groups.sort((a,b)=>a.date.localeCompare(b.date));
-  return {ratings,history:id=>historyFromGroups(groups,id,false),highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trueskill:trueSkillExperiment()};
+  return {ratings,history:id=>historyFromGroups(groups,id,false),highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trend:id=>GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}),trueskill:trueSkillExperiment()};
  }
 };
 })(typeof window!=='undefined'?window:globalThis);
