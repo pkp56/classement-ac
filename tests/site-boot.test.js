@@ -3684,7 +3684,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=206/);
+  assert.match(indexSource, /site\.js\?v=207/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3730,7 +3730,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=206/);
+  assert.match(indexSource, /site\.js\?v=207/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4300,4 +4300,59 @@ test('Participants : le rôle ne concerne que son événement et reste cohérent
   const history=JSON.parse(vm.runInContext(`JSON.stringify(collectAllRaces().flatMap(rd=>rd.sessions.filter(s=>s.type==='RACE'&&s.results.some(r=>r.id===${JSON.stringify(id)})).map(s=>s.date)))`,sandbox));
   assert.ok(history.length>0);assert.ok(history.every(d=>d.startsWith('2026-')));
   assert.equal(JSON.stringify(input),before);
+});
+
+test('Règlement structuré : sauvegarde atomique, lignes libres et barème réellement appliqué',async()=>{
+  const slug='structured-cup';let remote={slug,name:'Coupe',kind:'cup',points_config:{pointsScale:[41,38],polePoints:1,fastestLapPoints:0,doubleLongRaces:false,jokerCount:3,globalCoef:0.75},data:{sessions:[{date:'2026-01-01',type:'RACE',results:[],laps:[]}],penMap:{},participantRoles:{abc:'staff'},eventInfo:{briefing:'Texte conservé',sportingRules:[{label:'Voiture',value:'Ancienne Lola'},{label:'Départ',value:'Lancé'}]}}};
+  const {sandbox,getElementById,calls}=makeBrowser([remote],(url,opts)=>{
+    if(url==='/api/events/'+slug&&(!opts.method||opts.method==='GET'))return response(JSON.parse(JSON.stringify(remote)));
+    if(url==='/api/events/'+slug&&opts.method==='PUT'){const body=JSON.parse(opts.body);remote={...remote,kind:body.kind,points_config:body.pointsConfig,data:body.data};return response({event:{slug,kind:remote.kind,points_config:remote.points_config}});}
+  });
+  await new Promise(resolve=>setImmediate(resolve));await vm.runInContext(`loadEvent('${slug}')`,sandbox);
+  vm.runInContext("adminAuth=true;adminToken=true;adminTab='events';page='admin'",sandbox);
+  const editor=vm.runInContext('renderStructuredSportingEditor(eventContext)',sandbox);
+  assert.match(editor,/Événement &amp; voiture/);assert.match(editor,/Ancienne Lola/);assert.match(editor,/value="Départ"/,'les lignes personnalisées historiques sont proposées');assert.match(editor,/Ajouter un 04 libre/);assert.match(editor,/Aperçu public/);
+  const set=(id,v)=>{getElementById(id).value=v;};
+  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'Lola T290','sr-standard':'2 × 25 minutes','sr-long':'custom','sr-long-custom':'1 × 75 minutes','sr-scale':'13, 11, 9','sr-pole':'2','sr-fast':'1','sr-joker':'on','sr-extra-count':'1','sr-extra-label-0':'Départ','sr-extra-value-0':'Lancé','sr-free-title':'Conditions','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Variable'}))set(id,v);
+  getElementById('sr-double').checked=true;getElementById('sr-free-area').hidden=false;
+  await vm.runInContext('saveStructuredSportingRules()',sandbox);
+  const puts=calls.filter(c=>c.url==='/api/events/'+slug&&c.method==='PUT');assert.equal(puts.length,1,'les métadonnées et données sont envoyées ensemble');
+  assert.deepEqual(remote.points_config.pointsScale,[13,11,9]);assert.equal(remote.points_config.polePoints,2);assert.equal(remote.points_config.fastestLapPoints,1);assert.equal(remote.points_config.doubleLongRaces,true);
+  assert.deepEqual(remote.data.participantRoles,{abc:'staff'});assert.equal(remote.data.sessions.length,1);assert.equal(remote.data.eventInfo.briefing,'Texte conservé');assert.equal(remote.data.eventInfo.sportingRules[1].value,'Lancé','les anciennes lignes restent sauvegardées');
+  assert.equal(remote.data.eventInfo.sportingStructured.long,'1 × 75 minutes');assert.equal(remote.data.eventInfo.sportingStructured.free.rows[0].value,'Variable');
+  const rows=JSON.parse(vm.runInContext('JSON.stringify(eventSportingRules(eventContext,getEventInfo(eventContext),pointsConfig()))',sandbox));
+  assert.ok(rows.some(r=>r.label==='Manche'&&r.value.includes('1 × 75 minutes')));assert.ok(rows.some(r=>r.label==='Conditions · Météo'&&r.value==='Variable'));
+  assert.equal(vm.runInContext('sportingRulesMismatch(eventContext,pointsConfig())',sandbox),'');
+  const mobile=require('../mobile/mobile');const html=mobile.eventDetail(remote);
+  assert.match(html,/Conditions · Météo/);assert.match(html,/Variable/);assert.match(html,/13 - 11 - 9/);assert.match(html,/\+2 point/);
+  set('sr-scale','-1, 3');const before=calls.filter(c=>c.method==='PUT').length;await vm.runInContext('saveStructuredSportingRules()',sandbox);assert.equal(calls.filter(c=>c.method==='PUT').length,before,'un barème invalide n’est pas sauvegardé');
+});
+
+test('Règlement structuré : ancienne présentation sauvegardée sans supprimer la rubrique structurée',async()=>{
+  const {sandbox,getElementById,calls}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=true;eventContext.data.eventInfo={briefing:'Avant',sportingStructured:{standard:'2 × 25 minutes',extra:[{label:'Départ',value:'Lancé'}],free:{title:'Divers',rows:[{label:'Météo',value:'Variable'}]}},sportingRules:[{label:'Ancien',value:'Conservé'}]}",sandbox);
+  // Le faux GET renvoie les données par défaut ; le formulaire réinjecte néanmoins les données déjà ouvertes.
+  getElementById('evinfo-briefing').value='Après';getElementById('evinfo-rules-count').value='0';
+  await vm.runInContext('saveEventInfoForm()',sandbox);
+  const post=calls.filter(c=>c.method==='POST'&&c.url==='/api/events/'+fixture.event.slug+'/data').at(-1);
+  assert.equal(post.body.eventInfo.sportingStructured.free.rows[0].value,'Variable');
+});
+
+test('Règlement structuré : aperçu actualisé, suppression du 04 et échec sans modification locale',async()=>{
+  const slug='fail-cup';const ev={slug,name:'Coupe',kind:'cup',points_config:{pointsScale:[25,18],polePoints:1,fastestLapPoints:0,doubleLongRaces:false},data:{sessions:[],penMap:{},eventInfo:{briefing:'Existant'}}};
+  const {sandbox,getElementById,calls}=makeBrowser([ev],(url,opts)=>{
+    if(url==='/api/events/'+slug&&(!opts.method||opts.method==='GET'))return response(ev);
+    if(url==='/api/events/'+slug&&opts.method==='PUT')return response({error:'Indisponible'},500);
+  });
+  await new Promise(resolve=>setImmediate(resolve));await vm.runInContext(`loadEvent('${slug}')`,sandbox);vm.runInContext('adminAuth=true;adminToken=true',sandbox);
+  const set=(id,value)=>{getElementById(id).value=value;};
+  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'<Lola>','sr-standard':'custom','sr-standard-custom':'3 × 15 min','sr-long':'Aucune','sr-scale':'25,18','sr-pole':'1','sr-fast':'0','sr-joker':'off','sr-extra-count':'1','sr-extra-label-0':'Pénalité','sr-extra-value-0':'Aucune','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Pluie','sr-free-title':'Conditions'}))set(id,v);
+  getElementById('sr-double').checked=false;getElementById('sr-free-area').hidden=false;
+  vm.runInContext('updateStructuredPreview()',sandbox);const preview=getElementById('sr-preview-rows').innerHTML;
+  assert.match(preview,/&lt;Lola&gt;/);assert.match(preview,/3 × 15 min/);assert.match(preview,/Conditions · Météo/);
+  vm.runInContext('toggleStructuredFree(false)',sandbox);assert.doesNotMatch(getElementById('sr-preview-rows').innerHTML,/Conditions · Météo/);
+  await vm.runInContext('saveStructuredSportingRules()',sandbox);
+  assert.match(getElementById('sr-status').textContent,/Non enregistré.*Indisponible/);
+  assert.equal(vm.runInContext("eventContext.data.eventInfo.sportingStructured",sandbox),undefined);
+  assert.equal(calls.filter(c=>c.url==='/api/events/'+slug&&c.method==='PUT').length,1);
 });

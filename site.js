@@ -2011,8 +2011,9 @@ function defaultSportingRules(ev,infoObj,cfg){
 }
 function eventSportingRules(ev,infoObj,cfg){
   const saved=ev&&ev.data&&ev.data.eventInfo&&ev.data.eventInfo.sportingRules;
-  const source=Array.isArray(saved)?saved:defaultSportingRules(ev,infoObj,cfg);
-  return source.slice(0,12).filter(row=>row&&typeof row==='object').map(row=>({
+  const structured=structuredRulesRows(ev,infoObj,cfg);
+  const source=structured||(Array.isArray(saved)?saved:defaultSportingRules(ev,infoObj,cfg));
+  return source.slice(0,40).filter(row=>row&&typeof row==='object').map(row=>({
     label:String(row.label||'').trim().slice(0,100),
     value:String(row.value||'').trim().slice(0,500)
   })).filter(row=>row.label||row.value);
@@ -2076,7 +2077,7 @@ function eventHome(){
     +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span class="ev-link-main"><i class="ev-link-ico ${l.tint||''}">${gdspIcon(l.icon)}</i><span>${esc(l.label)}</span></span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div>`:'')
     +`</div>`
     +`<div class="panel"><div class="eyebrow">Règlement sportif</div><h2 style="margin-top:4px">Format &amp; Barème</h2>`
-    +`<p class="note">${renderEventRichText(infoObj.formatText)}</p>`
+    +(ev.data?.eventInfo?.sportingStructured?'':`<p class="note">${renderEventRichText(infoObj.formatText)}</p>`)
     +(sportingRows.length?`<ul class="ev-spec-list">${sportingRows.map(row=>`<li><span>${esc(row.label)}</span><b>${renderEventRichText(row.value)}</b></li>`).join('')}</ul>`:`<p class="note">Aucune ligne de règlement sportif configurée.</p>`)
     +`</div></div>`;
 
@@ -6419,6 +6420,91 @@ async function saveEventHomePatch(slug,mutator,okMessage){
   }
 }
 
+// Éditeur structuré : les anciennes lignes restent stockées tant qu'on ne les modifie pas.
+function structuredRuleExtras(info){
+  const rows=Array.isArray(info?.sportingRules)?info.sportingRules:[];
+  return rows.filter(r=>r&&!/^(catégorie|categorie|voiture|distribution des points|course longue \(1h\)|bonus pole qualif|meilleur temps en course|règle joker|regle joker)$/i.test(String(r.label||'').trim())).slice(0,12);
+}
+function structuredRulesRows(ev,info,cfg){
+  const st=ev?.data?.eventInfo?.sportingStructured;if(!st||typeof st!=='object')return null;
+  const raw=ev.data.eventInfo, format=[st.standard,st.long&&st.long!=='Aucune'?'Longue : '+st.long:''].filter(Boolean).join(' · ');
+  const rows=[{label:'Événement',value:eventKindMeta(ev.kind).label},{label:'Voiture',value:raw.car||info.car}];
+  if(format)rows.push({label:'Manche',value:format});
+  rows.push({label:'Distribution des points',value:(cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(' - ')},{label:'Manche à course unique',value:cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:cfg.polePoints?'+'+cfg.polePoints+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:cfg.fastestLapPoints?'+'+cfg.fastestLapPoints+' point(s)':'Aucun'});
+  const isLola=['lola-t290-gdsp-championnat-2026','lola-t290-2026'].includes(ev.slug);
+  rows.push({label:'Règle Joker',value:!jokerEnabledFor(ev,cfg)?'Sans Joker':isLola?'1 pire manche décomptée':Number(cfg.jokerCount)>0?cfg.jokerCount+' meilleures manches':'Toutes les manches'});
+  const clean=arr=>(Array.isArray(arr)?arr:[]).slice(0,12).filter(r=>r&&typeof r==='object').map(r=>({label:String(r.label||'').trim().slice(0,100),value:String(r.value||'').trim().slice(0,500)})).filter(r=>r.label||r.value);
+  rows.push(...clean(st.extra));
+  if(st.free&&typeof st.free==='object')for(const r of clean(st.free.rows))rows.push({label:(String(st.free.title||'Rubrique libre').trim()+' · '+r.label).slice(0,150),value:r.value});
+  return rows;
+}
+function renderStructuredFreeRows(group,rows){
+  const list=Array.isArray(rows)?rows.slice(0,12):[];
+  return `<input type="hidden" id="sr-${group}-count" value="${list.length}">`+list.map((r,i)=>`<div class="admin-rule-row"><label>Intitulé<input id="sr-${group}-label-${i}" maxlength="100" value="${esc(r.label||'')}" placeholder="Intitulé libre"></label><label>Valeur<input id="sr-${group}-value-${i}" maxlength="500" value="${esc(r.value||'')}" placeholder="Texte ou lien"></label><button type="button" class="btn secondary small" onclick="removeStructuredRule('${group}',${i})">Retirer</button></div>`).join('');
+}
+function readStructuredFreeRows(group){
+  const field=id=>document.getElementById(id),count=Number(field(`sr-${group}-count`)?.value||0);
+  return Array.from({length:Math.min(12,Math.max(0,count))},(_,i)=>({label:String(field(`sr-${group}-label-${i}`)?.value||'').trim().slice(0,100),value:String(field(`sr-${group}-value-${i}`)?.value||'').trim().slice(0,500)}));
+}
+function addStructuredRule(group){const rows=readStructuredFreeRows(group);if(rows.length>=12)return alert('Maximum 12 lignes par rubrique.');rows.push({label:'',value:''});document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
+function removeStructuredRule(group,index){const rows=readStructuredFreeRows(group);rows.splice(index,1);document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
+function toggleStructuredFree(show){const area=document.getElementById('sr-free-area'),add=document.getElementById('sr-add-free');if(area)area.hidden=!show;if(add)add.hidden=show;updateStructuredPreview();}
+function toggleStructuredFormat(group){const field=document.getElementById('sr-'+group+'-custom-wrap'),sel=document.getElementById('sr-'+group);if(field&&sel)field.hidden=sel.value!=='custom';updateStructuredPreview();}
+function structuredFormatField(group,label,value,options){
+  const known=!value||options.includes(value),selection=known?(value||''):'custom';
+  return `<label>${label}<select id="sr-${group}" onchange="toggleStructuredFormat('${group}')"><option value="">À renseigner</option>${options.map(v=>`<option value="${esc(v)}" ${selection===v?'selected':''}>${esc(v)}</option>`).join('')}<option value="custom" ${selection==='custom'?'selected':''}>Personnalisé…</option></select></label><label id="sr-${group}-custom-wrap" ${selection==='custom'?'':'hidden'}>Format personnalisé<input id="sr-${group}-custom" maxlength="100" value="${selection==='custom'?esc(value):''}"></label>`;
+}
+function updateStructuredPreview(){
+  const el=document.getElementById('sr-preview-rows');if(!el)return;
+  const value=id=>String(document.getElementById(id)?.value||'').trim(),kind=value('sr-kind');
+  const fmt=id=>value('sr-'+id)==='custom'?value('sr-'+id+'-custom'):value('sr-'+id);
+  const standard=fmt('standard'),long=fmt('long');
+  const rows=[{label:'Événement',value:eventKindMeta(kind).label},{label:'Voiture',value:value('sr-car')||'À renseigner'}];
+  const format=[standard,long&&long!=='Aucune'?'Longue : '+long:''].filter(Boolean).join(' · ');if(format)rows.push({label:'Manche',value:format});
+  rows.push({label:'Barème',value:value('sr-scale').replace(/[,;]+/g,' - ')||'À renseigner'},{label:'Manche à course unique',value:document.getElementById('sr-double')?.checked?'Points doublés ×2':'Barème standard'},{label:'Qualification',value:Number(value('sr-pole'))?'+'+value('sr-pole')+' point(s)':'Aucun bonus'},{label:'Meilleur tour',value:Number(value('sr-fast'))?'+'+value('sr-fast')+' point(s)':'Aucun bonus'},{label:'Joker',value:value('sr-joker')==='on'?'Activé':'Désactivé'});
+  rows.push(...readStructuredFreeRows('extra').filter(r=>r.label||r.value));
+  const free=document.getElementById('sr-free-area');if(free&&!free.hidden)for(const r of readStructuredFreeRows('free').filter(r=>r.label||r.value))rows.push({label:(value('sr-free-title')||'Rubrique libre')+' · '+r.label,value:r.value});
+  el.innerHTML=rows.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('');
+}
+function renderStructuredSportingEditor(ev){
+  const info=ev?.data?.eventInfo||{},st=info.sportingStructured||{},cfg=pointsConfig(),free=st.free&&typeof st.free==='object'?st.free:null;
+  const oldCar=(Array.isArray(info.sportingRules)?info.sportingRules:[]).find(r=>/^(voiture|catégorie|categorie)$/i.test(String(r?.label||'').trim()));
+  const car=info.car||oldCar?.value||getEventInfo(ev).car;
+  const extra=Array.isArray(st.extra)?st.extra:structuredRuleExtras(info);
+  const lola=ev.slug===ACTIVE_LOLA_SLUG;
+  const initial=structuredRulesRows({...ev,data:{...(ev.data||{}),eventInfo:{...info,car,sportingStructured:{...st,extra,free}}}},getEventInfo(ev),cfg)||[];
+  return `<div class="sporting-layout"><div class="sporting-editor" oninput="updateStructuredPreview()" onchange="updateStructuredPreview()"><div class="sporting-editor-head"><div class="eyebrow">Configuration</div><h3>Règlement sportif</h3><p class="note">Les points enregistrés ici sont appliqués aux classements. Les formats et lignes libres sont descriptifs.</p></div>
+    <div class="sporting-section"><h4><span>01</span> Événement &amp; voiture</h4><div class="admin-evhome-grid"><label>Type d’événement<select id="sr-kind">${EVENT_KINDS.map(k=>`<option value="${k.id}" ${ev.kind===k.id?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><label>Voiture / catégorie<input id="sr-car" maxlength="200" value="${esc(car)}"></label></div></div>
+    <div class="sporting-section"><h4><span>02</span> Format des manches</h4><div class="admin-evhome-grid">${structuredFormatField('standard','Manche classique',st.standard||'',['2 × 25 minutes','1 × 25 minutes','2 × 20 minutes','2 × 30 minutes','1 × 45 minutes','1 × 60 minutes'])}${structuredFormatField('long','Manche longue',st.long||'',['1 × 1 heure','1 × 90 minutes','1 × 2 heures','Aucune'])}</div></div>
+    <div class="sporting-section"><h4><span>03</span> Distribution des points</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Barème · de la 1re à la dernière place<input id="sr-scale" value="${esc((cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(', '))}"></label><label>Points qualification · pole<input id="sr-pole" type="number" min="0" max="20" step="1" value="${Number(cfg.polePoints)||0}"></label><label>Points meilleur tour en course<input id="sr-fast" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label><label>Joker<select id="sr-joker"><option value="on" ${jokerEnabledFor(ev,cfg)?'selected':''}>Activé${lola?' · 1 pire manche décomptée':''}</option><option value="off" ${!jokerEnabledFor(ev,cfg)?'selected':''}>Désactivé</option></select><small>Le nombre de manches retenues reste réglable dans le barème ci-dessous.</small></label><label style="flex-direction:row;align-items:center"><input id="sr-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} ${lola?'disabled':''}> Points doublés ×2 pour une manche à course unique</label></div>${lola?'<p class="note">Le double barème est imposé pour ce championnat Lola historique.</p>':''}<div id="sr-extra-rows" class="admin-sporting-rules">${renderStructuredFreeRows('extra',extra)}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('extra')">+ Ajouter une ligne libre</button></div>
+    <div class="sporting-section" id="sr-free-area" ${free?'':'hidden'}><h4><span>04</span> Rubrique libre</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Titre de la rubrique<input id="sr-free-title" maxlength="100" value="${esc(free?.title||'')}"></label></div><div id="sr-free-rows" class="admin-sporting-rules">${renderStructuredFreeRows('free',free?.rows||[])}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('free')">+ Ajouter une ligne libre</button> <button type="button" class="btn secondary small" onclick="toggleStructuredFree(false)">Retirer le 04</button></div><button type="button" id="sr-add-free" class="btn secondary small" ${free?'hidden':''} onclick="toggleStructuredFree(true)">+ Ajouter un 04 libre</button>
+    <div style="margin-top:16px"><button type="button" class="btn small" onclick="saveStructuredSportingRules()">Enregistrer le règlement</button> <span id="sr-status" class="note" role="status"></span></div></div><aside class="sporting-preview"><div class="sporting-preview-head"><div class="eyebrow">Aperçu public</div><h3>Règlement sportif</h3></div><div id="sr-preview-rows">${initial.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div><p class="note">Aperçu indicatif avant enregistrement.</p></aside></div>`;
+}
+async function saveStructuredSportingRules(){
+  if(!adminAuth||!currentSlug)return alert('Session administrateur requise.');
+  const get=id=>document.getElementById(id),value=id=>String(get(id)?.value||'').trim(),kind=value('sr-kind');
+  const scaleText=value('sr-scale'),parts=scaleText.split(/[,;\s–-]+/).filter(Boolean);
+  if(!EVENT_KIND_MAP[kind]||/(^|[,;])\s*[-–]\s*\d/.test(scaleText)||!parts.length||parts.length>28||parts.some(x=>!/^\d+$/.test(x)||Number(x)>10000)){alert('Vérifie le type et le barème : 1 à 28 nombres positifs ou nuls.');return;}
+  const pole=value('sr-pole'),fast=value('sr-fast');if(!/^\d+$/.test(pole)||!/^\d+$/.test(fast)||Number(pole)>20||Number(fast)>20){alert('Les bonus doivent être des nombres entiers entre 0 et 20.');return;}
+  const getFormat=id=>(value('sr-'+id)==='custom'?value('sr-'+id+'-custom'):value('sr-'+id)).slice(0,100);
+  const freeArea=get('sr-free-area'),free=freeArea&&!freeArea.hidden?{title:value('sr-free-title').slice(0,100)||'Rubrique libre',rows:readStructuredFreeRows('free').filter(r=>r.label||r.value)}:null;
+  const st={standard:getFormat('standard'),long:getFormat('long'),extra:readStructuredFreeRows('extra').filter(r=>r.label||r.value),free};
+  const slug=currentSlug,car=value('sr-car').slice(0,200),isLola=slug===ACTIVE_LOLA_SLUG;
+  try{
+    const r=await apiGet('/api/events/'+encodeURIComponent(slug));if(!r.ok)throw Error('Chargement de l’événement impossible.');
+    const remote=await r.json();if(!remote||remote.slug!==slug)throw Error('Événement invalide.');
+    const cfg={...DEFAULT_POINTS,...(remote.points_config||{}),pointsScale:parts.map(Number),polePoints:Number(pole),fastestLapPoints:Number(fast),jokerEnabled:value('sr-joker')==='on',doubleLongRaces:isLola?true:!!get('sr-double')?.checked};
+    if(cfg.bestLapPoints!==undefined)cfg.bestLapPoints=cfg.fastestLapPoints;
+    if(kind!==remote.kind&&kind!=='archive')cfg.globalCoef=eventKindMeta(kind).coef;
+    const data={...(remote.data||{}),eventInfo:{...(remote.data?.eventInfo||{}),car,sportingStructured:st}};
+    const resp=await apiPut('/api/events/'+encodeURIComponent(slug),{kind,pointsConfig:cfg,data});const out=await resp.json().catch(()=>({}));if(!resp.ok)throw Error(out.error||('HTTP '+resp.status));
+    const finalCfg=out.event?.points_config||cfg;
+    if(eventContext&&currentSlug===slug)eventContext={...eventContext,kind,pointsConfig:finalCfg,data};
+    const listed=events.find(e=>e.slug===slug);if(listed){listed.kind=kind;listed.points_config=finalCfg;listed.data=data;}
+    render();const status=get('sr-status');if(status)status.textContent='✓ Règlement et barème enregistrés.';
+  }catch(err){const status=get('sr-status');if(status){status.textContent='✗ Non enregistré : '+(err.message||err);status.style.color='#9c3021';}else alert('Non enregistré : '+(err.message||err));}
+}
+
 function renderEventSportingRuleRows(rows){
   const rules=Array.isArray(rows)?rows.slice(0,12):[];
   return `<input type="hidden" id="evinfo-rules-count" value="${rules.length}">`
@@ -6520,6 +6606,7 @@ async function saveEventInfoForm(){
   }
   const noCommEl=document.getElementById('evinfo-no-commission');
   const info={
+    ...(eventContext?.data?.eventInfo||{}),
     car:val('evinfo-car'),
     schedule:val('evinfo-schedule'),
     briefing:val('evinfo-briefing'),
@@ -6530,6 +6617,7 @@ async function saveEventInfoForm(){
     discordUrl:val('evinfo-discord'),
     ...(noCommEl&&noCommEl.checked?{noCommission:true}:{})
   };
+  if(!noCommEl||!noCommEl.checked)delete info.noCommission;
   const ruleDraft=readEventSportingRulesEditor();
   const oldRules=eventContext?.data?.eventInfo?.sportingRules;
   const defaultRules=defaultSportingRules(eventContext,{...getEventInfo(eventContext),car:info.car||getEventInfo(eventContext).car},pointsConfig());
@@ -6551,7 +6639,7 @@ async function saveEventInfoForm(){
     // Le règlement saisi décrit un autre barème que celui appliqué aux classements :
     // proposer de l'appliquer (distribution, pole, meilleur tour…) plutôt que de laisser
     // la page publique afficher une règle qui n'est pas calculée.
-    const divergence=sportingRulesMismatch(eventContext,pointsConfig());
+    const divergence=info.sportingStructured?'':sportingRulesMismatch(eventContext,pointsConfig());
     const parsed=divergence?parseSportingRulesToPoints(info.sportingRules,pointsConfig()):null;
     if(parsed&&confirm('Le règlement sportif enregistré décrit un barème différent de celui appliqué aux classements :\n\n'+parsed.changes.join(' · ')+'\n\nAppliquer ces règles au barème des classements (Général, Joker, équipes, mobile, fiches Discord) ? OK = oui')){
       const applied=await applySportingRulesToPoints(info.sportingRules,{rerender:true});
@@ -7290,7 +7378,7 @@ function renderEventsAdmin(){
       <p class="note" style="grid-column:1 / -1;margin:0">Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
       <div class="ev-link-insert" style="grid-column:1 / -1"><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
       <label style="grid-column:1 / -1">Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
-      <div style="grid-column:1 / -1"><div class="eyebrow">Lignes du règlement sportif</div><p class="note" style="margin:4px 0 8px">Modifie les intitulés et valeurs affichés dans l’encadré public. Une URL dans la valeur devient cliquable. Jusqu’à 12 lignes.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></div>
+      <div style="grid-column:1 / -1">${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
       <label>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
       <label>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
       <label>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>
@@ -7368,6 +7456,7 @@ function renderEventPointsEditor(){
 // Compare les lignes du règlement sportif affichées sur la page publique avec le barème
 // réellement appliqué : signale une distribution des points ou un bonus divergent.
 function sportingRulesMismatch(ev,cfg){
+  if(ev?.data?.eventInfo?.sportingStructured)return '';
   const rows=Array.isArray(ev&&ev.data&&ev.data.eventInfo&&ev.data.eventInfo.sportingRules)?ev.data.eventInfo.sportingRules:[];
   if(!rows.length)return '';
   const scale=Array.isArray(cfg&&cfg.pointsScale)?cfg.pointsScale:DEFAULT_POINTS.pointsScale;
