@@ -133,20 +133,39 @@
       }
     }
     const ordered=[...races.values()].sort((a,b)=>a.ts-b.ts||String(b.key).localeCompare(String(a.key)));
-    const rivals=new Map(),cars=new Map(),tracks=new Map();let unknownCars=0,unknownTracks=0;
-    const countUsage=(map,id,name)=>{const key=id.trim().toLowerCase();const old=map.get(key);if(old){old.count++;if(old.name===old.id&&name)old.name=name;}else map.set(key,{id:id.trim(),name:name||id.trim(),count:1});};
+    const rivals=new Map(),cars=new Map(),tracks=new Map();let unknownCars=0,unknownTracks=0,inferredCars=0;
+    const countUsage=(map,id,name,inferred=false)=>{const key=id.trim().toLowerCase();const old=map.get(key);if(old){old.count++;if(inferred)old.inferred=(old.inferred||0)+1;if(old.name===old.id&&name)old.name=name;}else map.set(key,{id:id.trim(),name:name||id.trim(),count:1,...(inferred?{inferred:1}:{})});};
+    // Une inscription peut avoir changé après la course : on l'utilise seulement
+    // comme indication, si l'identité et le modèle ne sont pas contradictoires.
+    const entrantCache=new WeakMap(),norm=v=>typeof v==='string'?v.trim().toLocaleLowerCase('fr'):'';
+    function entrantModel(data,driver){
+      let cache=entrantCache.get(data);if(!cache){cache=new Map();entrantCache.set(data,cache);}
+      const cacheKey=String(driver.id)+'\0'+norm(driver.name)+'\0'+norm(driver.team);
+      if(cache.has(cacheKey))return cache.get(cacheKey);
+      const name=norm(driver.name),entries=(Array.isArray(data.ahEntrants)?data.ahEntrants:[]).filter(e=>e&&norm(e.name)===name);
+      const identities=new Set(),models=new Set();
+      for(const session of (Array.isArray(data.sessions)?data.sessions:[]))for(const row of (Array.isArray(session?.results)?session.results:[])){
+        if(!row)continue;
+        if(name&&norm(row.name)===name&&row.id!=null)identities.add(String(row.id));
+        if(String(row.id)===String(driver.id)&&norm(row.model))models.add(norm(row.model));
+      }
+      const entry=entries[0],model=typeof entry?.car==='string'?entry.car.trim():'';
+      const safe=name&&entries.length===1&&identities.size===1&&identities.has(String(driver.id))&&model&&(!norm(driver.team)||!norm(entry.team)||norm(driver.team)===norm(entry.team))&&[...models].every(m=>m===norm(model));
+      const result=safe?model:'';cache.set(cacheKey,result);return result;
+    }
     let firstWin=null,firstPodium=null,podiumStreak=0,topStreak=0,bestPodium=0,bestTop=0;
     const finished=x=>x&&!x._dq&&!x.comDQ&&!x.comDNS&&!x.comDNF&&!x.disqualified;
     for(const race of ordered){
       const own=race.participants[race.index],ok=finished(own),position=race.index+1;
-      // Les départs enregistrés comptent aussi en cas d'abandon ; pas d'estimation
-      // à partir des engagés actuels pour les anciens résultats sans modèle.
-      const model=typeof own.model==='string'?own.model.trim():'';
+      // Les départs enregistrés comptent aussi en cas d'abandon.
+      const recorded=typeof own.model==='string'?own.model.trim():'';
+      const model=recorded||entrantModel(race.data,own),inferred=!!model&&!recorded;
+      if(inferred)inferredCars++;
       const trackId=typeof race.track==='string'?race.track.trim():'';
       if(model){
         const sheet=(Array.isArray(race.data.carSheets)?race.data.carSheets:[]).find(c=>String(c?.id||'').toLowerCase()===model.toLowerCase());
         const selection=(Array.isArray(race.data.modSelection?.cars)?race.data.modSelection.cars:[]).find(c=>String(c?.id||'').toLowerCase()===model.toLowerCase());
-        countUsage(cars,model,String(sheet?.name||selection?.name||model));
+        countUsage(cars,model,String(sheet?.name||selection?.name||model),inferred);
       }else unknownCars++;
       if(trackId){
         const circuit=(Array.isArray(race.data.circuitRounds)?race.data.circuitRounds:[]).find(c=>[c?.trackId,c?.localTrackId,c?.driverFolder].some(v=>String(v||'').toLowerCase()===trackId.toLowerCase()));
@@ -169,7 +188,7 @@
       });
     }
     const usage=(map,unknown)=>({total:map.size,unknown,top:[...map.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'fr')||a.id.localeCompare(b.id)).slice(0,3)});
-    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,cars:usage(cars,unknownCars),tracks:usage(tracks,unknownTracks),rivals:[...rivals.values()].sort((a,b)=>b.close-a.close||b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
+    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,cars:{...usage(cars,unknownCars),inferred:inferredCars},tracks:usage(tracks,unknownTracks),rivals:[...rivals.values()].sort((a,b)=>b.close-a.close||b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
   }
   // Médiane descriptive des scores Global déjà calculés, sans recalcul ni pondération.
   function profileMedians(ratings){
