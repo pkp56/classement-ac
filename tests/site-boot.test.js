@@ -577,6 +577,14 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   const heroStyles=fs.readFileSync(path.join(root,'index.html'),'utf8');
   assert.match(heroStyles,/\.drv-global-stamp\{[^}]*background:#f5efdf;[^}]*color:#102b32/);
   assert.match(heroStyles,/@media\(max-width:600px\)\{\.drv-global-stamp\{/);
+  const kpiAt=globalProfileHtml.indexOf('class="drv-kpis drv-kpis-global"');
+  const highlightsAt=globalProfileHtml.indexOf('Palmarès &amp; rivaux');
+  const performanceAt=globalProfileHtml.indexOf('Profil de performance &amp; rythme');
+  assert.ok(kpiAt>=0&&highlightsAt>kpiAt&&performanceAt>highlightsAt,'palmarès et rivaux suivent les indicateurs');
+  assert.equal((globalProfileHtml.slice(kpiAt,highlightsAt).match(/class="drv-kpi /g)||[]).length,5);
+  assert.match(heroStyles,/\.drv-kpis\.drv-kpis-global\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+  assert.match(heroStyles,/\.drv-kpis,\.drv-kpis\.drv-kpis-global\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(heroStyles,/\.drv-kpis,\.drv-kpis\.drv-kpis-global\{grid-template-columns:1fr/);
   assert.match(globalProfileHtml, /class="lvl-badge"[^>]*width="180"/);
   assert.doesNotMatch(globalProfileHtml, /Voiture engagée/);
   assert.match(globalProfileHtml, /Choisir un pilote Global/);
@@ -3739,7 +3747,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=218/);
+  assert.match(indexSource, /site\.js\?v=219/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3785,7 +3793,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=218/);
+  assert.match(indexSource, /site\.js\?v=219/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
