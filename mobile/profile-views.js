@@ -100,6 +100,13 @@
     const server=data.ahEntrantsServer||data.ahServer;
     return server&&valid(model)&&valid(skin)?'/api/ah-skin-preview?'+new URLSearchParams({server,model,skin}):'';
   }
+  function highlightsPanel(data,ratedIds){
+    if(!data)return '';
+    const rated=new Set(ratedIds||[]);
+    const achievement=(label,item)=>`<div><dt>${esc(label)}</dt><dd>${item?`${esc(date(item.date))} · ${esc(item.label)}${item.position?' · P'+esc(item.position):''}`:'Pas encore enregistrée'}</dd></div>`;
+    const rivals=data.rivals.slice(0,5).map(x=>`<div class="global-rival-mobile"><div>${rated.has(x.id)?`<a href="${esc(globalUrl(x.id))}">${esc(x.name)}</a>`:`<b>${esc(x.name)}</b>`}<small>${x.common} course(s) terminée(s) ensemble</small></div><span><b>${x.ahead}</b> devant · <b>${x.behind}</b> derrière${x.ties?' · '+x.ties+' ex æquo':''}</span></div>`).join('');
+    return `<div class="section-title"><h2>Palmarès &amp; rivaux</h2></div><section class="panel"><div class="eyebrow">Courses enregistrées</div><h2>Palmarès personnel</h2><dl class="spec-list">${achievement('Première victoire enregistrée',data.firstWin)}${achievement('Premier podium enregistré',data.firstPodium)}<div><dt>Meilleure série podiums</dt><dd>${data.bestPodium} course(s) consécutive(s)</dd></div><div><dt>Meilleure série top 5</dt><dd>${data.bestTop} course(s) consécutive(s)</dd></div></dl></section><section class="panel"><div class="eyebrow">Face-à-face</div><h2>Rivaux les plus rencontrés</h2><p class="muted">Courses terminées par les deux pilotes, résultats après décisions Commission. Les cinq plus rencontrés.</p>${rivals||'<p class="muted">Pas encore de course terminée avec un autre pilote.</p>'}</section><p class="muted">Courses Global admissibles enregistrées, toutes périodes ; un abandon ou une disqualification interrompt la série. Ces repères ne modifient pas le classement.</p>`;
+  }
   function profile(d,r,rows,options){
     const global=!!options.global,back=global?'#global':'#pilots='+encodeURIComponent(options.slug),context=global?'Profil inter-événements':options.eventName;
     const level=r?(global?`Niveau ${r.level} · ${levels[r.level]||''} · ${r.score.toFixed(0)} / 100${r.provisional?' · Provisoire / partiel':''}`:`Niveau ${r.level} / 4 · ${r.score.toFixed(1)} / 100 · indicatif`):'Niveau à déterminer';
@@ -107,7 +114,7 @@
     const photo=safePhoto?`<img class="profile-photo" data-profile-image src="${esc(src)}" alt="Aperçu de la voiture de ${esc(d.name)}"><p data-image-missing hidden>Aperçu de livrée indisponible.</p>`:'';
     const trueskill=global&&options.trueskill?trueskillPilotPanel(r,options.trueskill):'';
     const country=global?flags.normalize(globalDrivers[d.id]&&globalDrivers[d.id].nationality):nationality(options.event,d.id),countryName=country?flags.label(country):'';
-    return `<a class="back" href="${back}">← ${global?'Classement global':'Tous les pilotes'}</a><div class="profile-hero"><div class="eyebrow">${esc(context)}</div><h1 class="page-title">${flags.img(country,{large:true})}${esc(d.name)}</h1><p>${esc([countryName,d.team||'Pilote indépendant'].filter(Boolean).join(' · '))}</p><div class="profile-level">${global&&r?levelBadge(r.level,true):''}<span class="pill">${esc(level)}</span></div>${photo}</div>${stats(rows)}${gauges(r,global)}${portrait(rows,r,global)}${history(rows,global)}${global&&r?audit(r):''}${trueskill}`;
+    return `<a class="back" href="${back}">← ${global?'Classement global':'Tous les pilotes'}</a><div class="profile-hero"><div class="eyebrow">${esc(context)}</div><h1 class="page-title">${flags.img(country,{large:true})}${esc(d.name)}</h1><p>${esc([countryName,d.team||'Pilote indépendant'].filter(Boolean).join(' · '))}</p><div class="profile-level">${global&&r?levelBadge(r.level,true):''}<span class="pill">${esc(level)}</span></div>${photo}</div>${stats(rows)}${gauges(r,global)}${portrait(rows,r,global)}${global?highlightsPanel(options.highlights,options.ratedIds):''}${history(rows,global)}${global&&r?audit(r):''}${trueskill}`;
   }
   function setGlobalDrivers(registry){globalDrivers=flags.sanitizeRegistry(registry);}
   return {eventList,globalList,profile,driverImage,url,globalUrl,setGlobalDrivers};
