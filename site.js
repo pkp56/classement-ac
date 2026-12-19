@@ -6681,24 +6681,31 @@ function triggerEventGalleryUpload(){
   if(typeof inp.click==='function')inp.click();
 }
 async function handleEventGalleryFile(ev){
-  const file=ev&&ev.target&&ev.target.files&&ev.target.files[0];
+  const files=Array.from(ev&&ev.target&&ev.target.files||[]);
   const slug=currentSlug||LEGACY_DEFAULT_SLUG;
-  if(!file||!slug)return;
+  if(!files.length||!slug)return;
   const capEl=document.getElementById('evgal-caption');
   const caption=capEl&&typeof capEl.value==='string'?capEl.value.trim():'';
   const statusEl=document.getElementById('event-poster-status');
-  if(statusEl){statusEl.style.color='#132d35';statusEl.textContent='⏳ Ajout de l’image à la galerie de l’événement…';}
+  if(statusEl){statusEl.style.color='#132d35';statusEl.textContent='⏳ Préparation des images (0 / '+files.length+')…';}
   try{
-    const dataUrl=await compressPosterImage(file);
+    // Traitement séquentiel pour limiter la mémoire, puis enregistrement unique :
+    // si un fichier échoue aucune image du lot ne sera enregistrée partiellement.
+    const images=[];
+    for(const file of files){
+      const dataUrl=await compressPosterImage(file);
+      images.push({src:dataUrl,caption});
+      if(statusEl)statusEl.textContent='⏳ Préparation des images ('+images.length+' / '+files.length+')…';
+    }
     await saveEventHomePatch(slug,d=>{
-      const cur=Array.isArray(d.galleryImages)?d.galleryImages.filter(g=>g&&isSafePosterSrc(g.src)):[];
-      if(cur.length>=6)throw new Error('Maximum 6 images dans la galerie par événement.');
-      cur.push({src:dataUrl,caption});
-      d.galleryImages=cur;
-    },'✓ Image ajoutée à la galerie de l’Accueil événement.');
+      const cur=Array.isArray(d.galleryImages)?d.galleryImages.slice():[];
+      d.galleryImages=cur.concat(images);
+    },'✓ '+images.length+' image'+(images.length>1?'s ajoutées':' ajoutée')+' à la galerie.');
   }catch(e){
-    if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
-    else alert('Erreur : '+(e.message||e));
+    const message=e&&e.message?e.message:String(e);
+    const detail=/HTTP 413|payload too large|entity too large/i.test(message)?'Les données de l’événement dépassent la taille acceptée par le serveur.':message;
+    if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ Import non enregistré : '+detail;}
+    else alert('Import non enregistré : '+detail);
   }
 }
 async function removeEventGalleryImage(idx){
@@ -7308,7 +7315,7 @@ function renderEventsAdmin(){
   const sheetTools=renderEventSheetTools();
   if(sheetTools&&eventSheetTab!=='settings')return sheetTools;
 
-  const fileInput=`<input type="file" id="event-poster-input" accept="image/*" style="display:none" onchange="handleEventPosterFile(event)"><input type="file" id="event-gallery-input" accept="image/*" style="display:none" onchange="handleEventGalleryFile(event)">`;
+  const fileInput=`<input type="file" id="event-poster-input" accept="image/*" style="display:none" onchange="handleEventPosterFile(event)"><input type="file" id="event-gallery-input" accept="image/*" multiple style="display:none" onchange="handleEventGalleryFile(event)">`;
   const activeEv=currentSlug&&eventContext?eventContext:null;
   const safeCurrentSlug=activeEv?String(activeEv.slug||currentSlug||'').replace(/'/g,"\\'"):'';
   const isCatalog=eventsSubTab!=='editor';
@@ -7412,10 +7419,10 @@ function renderEventsAdmin(){
     </div>
     ${renderEventLayoutEditor()}
     <div style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
-      <div class="eyebrow">Autres images · Galerie (${gallery.length} / 6)</div>
+      <div class="eyebrow">Autres images · Galerie (${gallery.length})</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
-        <input id="evgal-caption" type="text" class="admin-input" placeholder="Légende optionnelle de la photo…" style="min-width:240px">
-        <button type="button" class="btn secondary small" onclick="triggerEventGalleryUpload()">📷 Ajouter une image à la galerie</button>
+        <input id="evgal-caption" type="text" class="admin-input" placeholder="Légende optionnelle pour les images sélectionnées…" style="min-width:240px">
+        <button type="button" class="btn secondary small" onclick="triggerEventGalleryUpload()">📷 Ajouter des images à la galerie</button>
       </div>
       ${gallery.length?`<div class="admin-gal-thumbs">${gallery.map((g,idx)=>`<div class="admin-gal-thumb"><button type="button" class="admin-gal-del" title="Retirer" onclick="removeEventGalleryImage(${idx})">✕</button><img src="${esc(g.src)}" alt="${esc(g.caption||'Photo')}"><div class="muted" style="font-size:10px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(g.caption||'Sans légende')}</div></div>`).join('')}</div>`:''}
     </div>
