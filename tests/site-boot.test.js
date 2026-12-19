@@ -572,6 +572,11 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   for (const cls of ['drv-hero', 'drv-roundel', 'drv-global-level', 'drv-kpis', 'drv-perf-grid', 'drv-portrait-grid']) {
     assert.ok(globalProfileHtml.includes(cls), `Global profile includes ${cls}`);
   }
+  assert.match(globalProfileHtml, /class="drv-global-stamp"><strong>\d+<\/strong><span>courses<br>enregistrées<\/span>/);
+  assert.match(globalProfileHtml, /class="drv-global-stamp"><strong>(Élite|Confirmé|Intermédiaire|Débutant)<\/strong><span class="drv-global-stamp-score">\d+ \/ 100<\/span>/);
+  const heroStyles=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  assert.match(heroStyles,/\.drv-global-stamp\{[^}]*background:#f5efdf;[^}]*color:#102b32/);
+  assert.match(heroStyles,/@media\(max-width:600px\)\{\.drv-global-stamp\{/);
   assert.match(globalProfileHtml, /class="lvl-badge"[^>]*width="180"/);
   assert.doesNotMatch(globalProfileHtml, /Voiture engagée/);
   assert.match(globalProfileHtml, /Choisir un pilote Global/);
@@ -3734,7 +3739,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=217/);
+  assert.match(indexSource, /site\.js\?v=218/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3780,7 +3785,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=217/);
+  assert.match(indexSource, /site\.js\?v=218/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
