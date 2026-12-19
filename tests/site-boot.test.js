@@ -3714,7 +3714,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=214/);
+  assert.match(indexSource, /site\.js\?v=215/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3760,7 +3760,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=214/);
+  assert.match(indexSource, /site\.js\?v=215/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4495,4 +4495,34 @@ test('Race consistency : huit résultats visibles puis défilement sans perdre d
   assert.equal(properties['--rythme-scroll-height'],'461px','le recalcul tient compte des libellés à la largeur courante');
   scrollTop=100;eighthBottom=460;vm.runInContext('updateRythmeScrollHeights()',sandbox);
   assert.equal(properties['--rythme-scroll-height'],'461px','la hauteur reste stable lorsque le tableau est déjà défilé');
+});
+
+test('fiches pilotes : Race consistency et historique triés du plus récent au plus ancien',async()=>{
+  const race=(dt,track)=>({type:'RACE',date:dt,track,results:[{id:'a',name:'Alice',laps:10,time:900000,best:90000},{id:'b',name:'Bob',laps:10,time:905000,best:91000}],laps:[{id:'a',time:95000},{id:'a',time:90000},{id:'a',time:91000}],events:[]});
+  const a1=race('2026-01-01T20:00:00Z','circuitancien'),a2=race('2026-03-01T18:00:00Z','circuitmatin'),a3=race('2026-03-01T21:00:00Z','circuitsoir');
+  const b1=race('2026-02-01T20:00:00Z','circuitfevrier'),b2=race('2026-03-01T19:00:00Z','circuitentredeux');
+  const eventA={slug:'event-a',name:'Compétition A',kind:'cup',data:{sessions:[a2,a1,a3],penMap:{}}};
+  const eventB={slug:'event-b',name:'Compétition B',kind:'cup',data:{sessions:[b2,b1],penMap:{}}};
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  sandbox.ea=eventA;sandbox.eb=eventB;
+  vm.runInContext("events=[ea,eb];globalHidden={};globalDriverId='a';sessions=ea.data.sessions;penMap={};backendMulti=false;eventContext={slug:'event-a',name:'Compétition A',data:ea.data};driverId='a'",sandbox);
+  const ratingsBefore=vm.runInContext('JSON.stringify(globalPerformanceRatings())',sandbox);
+  const global=vm.runInContext('globalDriverProfile()',sandbox);
+  const hist=global.split('Historique toutes compétitions')[1].split('Calcul du Global')[0];
+  const order=['circuitsoir','circuitentredeux','circuitmatin','circuitfevrier','circuitancien'].map(name=>hist.indexOf(name));
+  assert.ok(order.every(x=>x>=0),JSON.stringify(order));assert.deepEqual(order,[...order].sort((x,y)=>x-y),'l’historique Global suit aussi les heures pour deux courses le même jour');
+  const event=vm.runInContext('drivers()',sandbox).split('Historique en course')[1];
+  const eventOrder=['circuitsoir','circuitmatin','circuitancien'].map(name=>event.indexOf(name));
+  assert.ok(eventOrder.every(x=>x>=0),JSON.stringify(eventOrder));assert.deepEqual(eventOrder,[...eventOrder].sort((x,y)=>x-y),'l’historique événement est trié sans dépendre de l’ordre importé');
+  assert.equal(vm.runInContext('JSON.stringify(globalPerformanceRatings())',sandbox),ratingsBefore,'le classement et ses scores ne sont pas modifiés');
+  const rounds=[{eventName:'Ancienne manche',date:'2026-01-01',track:'ancien',sessions:[a1]},
+    {eventName:'Dernière manche',date:'2026-03-01',track:'recent',sessions:[a3]},
+    {eventName:'Manche du milieu',date:'2026-02-01',track:'milieu',sessions:[b1]}];
+  sandbox.testRounds=rounds;
+  const before=JSON.stringify(rounds);
+  const table=vm.runInContext("buildRythmeCard('a',testRounds,{showEvent:true})",sandbox);
+  assert.ok(table.indexOf('Dernière manche')<table.indexOf('Manche du milieu'));
+  assert.ok(table.indexOf('Manche du milieu')<table.indexOf('Ancienne manche'));
+  assert.equal(JSON.stringify(rounds),before,'les données en entrée ne sont pas modifiées');
+  assert.equal(vm.runInContext("newestFirst('invalide','2026-01-01')",sandbox),1,'les dates inconnues suivent les dates valides');
 });
