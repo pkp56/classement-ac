@@ -855,8 +855,17 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
 
   const galDataUrl = 'data:image/jpeg;base64,Z2FsbGVyeWltZw==';
   getElementById('evgal-caption').value = 'Départ à Riverside';
-  sandbox.__galFileEvent = { target: { files: [{ dataUrl: galDataUrl }] } };
+  assert.match(getElementById('app').innerHTML, /id="event-gallery-input"[^>]*\bmultiple\b/);
+  sandbox.__galFileEvent = { target: { files: Array.from({length:9}, (_,i) => ({ dataUrl: galDataUrl, name: `photo-${i}.jpg` })) } };
   await vm.runInContext('handleEventGalleryFile(__galFileEvent)', sandbox);
+  assert.equal(storedLolaData.galleryImages.length, 9);
+  assert.ok(storedLolaData.galleryImages.every(g => g.caption === 'Départ à Riverside' && g.src === galDataUrl));
+  assert.match(getElementById('app').innerHTML, /Galerie \(9\)/);
+  const beforeFailedImport=JSON.stringify(storedLolaData.galleryImages);
+  sandbox.__badGalleryEvent={target:{files:[{dataUrl:galDataUrl},{dataUrl:'data:text/html;base64,AAAA'}]}};
+  await vm.runInContext('handleEventGalleryFile(__badGalleryEvent)',sandbox);
+  assert.equal(JSON.stringify(storedLolaData.galleryImages),beforeFailedImport,'un fichier invalide ne doit pas enregistrer une partie du lot');
+  assert.match(getElementById('event-poster-status').textContent,/Import non enregistré/);
 
   vm.runInContext("customCalendar={'2026-11-25':{track:'road_atlanta'}}", sandbox);
   await vm.runInContext('saveRemote()', sandbox);
@@ -867,7 +876,7 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
     {label:'Distance minimale',value:'75 % pour marquer'},
     {label:'Règlement particulier',value:'[Lire le règlement](https://example.com/reglement-sportif)'}
   ]);
-  assert.equal(lastPost.body.galleryImages.length, 1);
+  assert.equal(lastPost.body.galleryImages.length, 9);
   assert.equal(lastPost.body.galleryImages[0].caption, 'Départ à Riverside');
 
   await vm.runInContext("go('event')", sandbox);
@@ -907,7 +916,7 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   assert.equal(vm.runInContext('page', sandbox), 'manches');
   assert.equal(vm.runInContext('round', sandbox), 1);
 
-  await vm.runInContext('removeEventGalleryImage(0)', sandbox);
+  for(let i=0;i<9;i++)await vm.runInContext('removeEventGalleryImage(0)', sandbox);
   assert.equal(storedLolaData.galleryImages, undefined);
 
   await vm.runInContext("switchEvent('alfa-gta-2026')", sandbox);
@@ -3725,7 +3734,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=215/);
+  assert.match(indexSource, /site\.js\?v=216/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3771,7 +3780,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=215/);
+  assert.match(indexSource, /site\.js\?v=216/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
