@@ -231,3 +231,14 @@ test('fiches pilotes : l’annuaire global des nationalités est chargé une seu
   await tick();c.sandbox.location.hash='#pilots=cup';await c.listeners.hashchange();
   assert.match(c.content.innerHTML,/<strong>Alice<\/strong>/);assert.doesNotMatch(c.content.innerHTML,/driver-flag/);assert.doesNotMatch(c.content.innerHTML,/Chargement…/);
 });
+
+test('fiche pilote mobile : raccourcis tactiles sans changer de page ni exposer de sélecteur libre',async()=>{
+ const b=browser(async()=>reply({events:[]}));await tick();let scroll=0,focus=0;
+ const original=b.sandbox.document.getElementById;
+ b.sandbox.document.getElementById=id=>id==='mobile-profile-rythme'?{scrollIntoView:()=>scroll++,focus:()=>focus++}:original(id);
+ const button={dataset:{profileJump:'mobile-profile-rythme'}};
+ await b.listeners['content:click']({target:{closest:s=>s==='[data-profile-jump]'?button:null}});
+ assert.equal(scroll,1);assert.equal(focus,1);assert.equal(b.sandbox.location.hash,'#home');
+ button.dataset.profileJump='../../unsafe';await b.listeners['content:click']({target:{closest:s=>s==='[data-profile-jump]'?button:null}});
+ assert.equal(scroll,1,'une cible étrangère à la fiche est refusée');
+});

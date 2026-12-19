@@ -95,6 +95,28 @@
     }
     return [...entries.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.label.localeCompare(b.label));
   }
+  // Même classement temporel que l’accueil du site complet.
+  function classifyHomeEvents(list,now=Date.now()){
+    const today=new Date(now).toISOString().slice(0,10),recent=new Date(now-30*864e5).toISOString().slice(0,10),re=/^\d{4}-\d\d-\d\d$/;
+    const result={started:[],upcoming:[],finished:[]};
+    for(const ev of Array.isArray(list)?list:[]){
+      if(!ev||!['championship','endurance','cup','annual','open','fiesta','trackday'].includes(ev.kind))continue;
+      let start=String(ev.start_date||'').slice(0,10),end=String(ev.end_date||'').slice(0,10);
+      if(!re.test(start)){
+        const last=String(ev.event_date||'').slice(0,10);
+        if(re.test(last))start=end=last;
+        else {const days=[...(Array.isArray(ev.data?.sessions)?ev.data.sessions:[]).map(x=>String(x?.date||'').slice(0,10)),...Object.keys(ev.data?.customCalendar&&typeof ev.data.customCalendar==='object'?ev.data.customCalendar:{})].filter(d=>re.test(d)).sort();start=days[0]||'';end=days[days.length-1]||'';}
+      }else if(!re.test(end))end=start;
+      if(!start||start>today)result.upcoming.push(ev);
+      else if(end>=today||end>=recent||!!ev.updated_at&&new Date(ev.updated_at).getTime()>now-30*864e5)result.started.push(ev);
+      else result.finished.push(ev);
+    }
+    return result;
+  }
+  function homeEventGroups(events){
+    const categories=['championship','endurance','cup','annual','open','fiesta','trackday'].filter(kind=>events.some(x=>x.kind===kind));
+    return categories.map(kind=>`<div class="home-kind"><div class="eyebrow">${esc(kindLabel(kind))}</div><div class="cards">${events.filter(x=>x.kind===kind).map(eventCard).join('')}</div></div>`).join('');
+  }
   function eventOccurredDay(ev){
     if(!ev||typeof ev!=='object')return '';
     const direct=String(ev.event_date||ev.eventDate||'').slice(0,10);
@@ -236,7 +258,7 @@
     const cards=cars.map(c=>`<section class="panel"><h2>${esc(c.car||'Voiture')}</h2><p class="muted">${esc([c.track,c.trackConfig,c.driverName].filter(Boolean).join(' · '))}</p><dl class="spec-list">${[['Tours',c.laps],['Meilleur tour',window.gdspMobileEventViews.formatTime(c.bestLapMs)],['Tour médian',window.gdspMobileEventViews.formatTime(c.medianLapMs)],['Carburant par tour',c.fuelPerLap==null?'—':c.fuelPerLap+' L'],['Usure par tour',c.tyreWearPerLap==null?'—':c.tyreWearPerLap+' %'],['Vitesse maximale',c.speedMaxKmh==null?'—':c.speedMaxKmh+' km/h']].map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v??'—')}</dd></div>`).join('')}</dl></section>`).join('');
     return `<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Télémétrie</h1><p>${esc(summary?.rows??0)} tours mesurés · synthèse globale</p>${cards||'<section class="panel"><p>Aucun tour enregistré.</p></section>'}<p class="muted">Filtres, export et modification des séances restent sur le site complet.</p><a class="more-link" href="/telemetry" target="_blank" rel="noopener noreferrer">Ouvrir la télémétrie complète ↗</a>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml};
+  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};
@@ -389,7 +411,7 @@
         if(globalDriver!==null){
           if(!globalDriver||globalDriver.length>500)throw new Error('Pilote invalide.');
           const rating=computed.ratings.find(r=>r.id===globalDriver);if(!rating)throw new Error('Pilote introuvable ou pas assez de courses pour figurer au classement global.');
-          html=views.profile(rating,rating,computed.history(globalDriver),{global:true,trueskill:computed.trueskill,highlights:computed.highlights(globalDriver),ratedIds:computed.ratings.map(x=>x.id),medians:window.GDSPGlobalRating.profileMedians(computed.ratings),trendHtml:window.GDSPGlobalRating.profileTrendMarkup(computed.trend(globalDriver))});
+          html=views.profile(rating,rating,computed.history(globalDriver),{global:true,trueskill:computed.trueskill,highlights:computed.highlights(globalDriver),ratedIds:computed.ratings.map(x=>x.id),medians:window.GDSPGlobalRating.profileMedians(computed.ratings),trendHtml:window.GDSPGlobalRating.profileTrendMarkup(computed.trend(globalDriver)),rhythm:computed.rhythm?.(globalDriver)||[],reperes:computed.reperes?.(globalDriver)||null});
         }else html=views.globalList(computed);
       }else if(driverRoute||view&&view[1]==='pilots'){
         const slug=driverRoute?driverSlug:view[2];if(!validSlug(slug)||driverRoute&&(!driverId||driverId.length>500))throw new Error('Pilote ou événement invalide.');
@@ -398,7 +420,7 @@
         const engine=window.gdspMobileProfiles,views=window.gdspMobileProfileViews;if(!engine||!views)throw new Error('Moteur de profils indisponible. Recharge l’application.');
         const computed=engine.event(ev);
         if(driverRoute){const driver=computed.drivers.find(d=>d.id===driverId);if(!driver)throw new Error('Pilote introuvable dans cet événement.');
-          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,event:ev,photo:views.driverImage(ev,driver,computed.drivers)});
+          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,event:ev,photo:views.driverImage(ev,driver,computed.drivers),rhythm:computed.rhythm?.(driverId)||[]});
         }else html=views.eventList(ev,computed);
       }else if(view&&['detail','car','circuit','replay'].includes(view[1])){
         const slug=view[2];if(!validSlug(slug))throw new Error('Événement invalide.');
@@ -465,7 +487,8 @@
         }
         const cards=events.map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>';
         const archived=archivesSectionHtml(rawArchives);
-        html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentleman Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#events">Voir les événements</a><a class="btn secondary" href="#live">Suivre le direct</a></div></section><div class="section-title"><h2>À la une</h2><a href="#events">Tout voir →</a></div><div class="cards">${events.slice(0,3).map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>'}</div>`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
+        const home=classifyHomeEvents(events);
+        html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentleman Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#global">Classement pilotes</a><a class="btn secondary" href="#events">Voir les événements</a></div></section><div class="section-title"><h2>En cours</h2><a href="#events">Tout voir →</a></div>${home.started.length?homeEventGroups(home.started):'<div class="panel">Aucun événement en cours.</div>'}<div class="section-title"><h2>À venir</h2><span class="muted">${home.upcoming.length} événement(s)</span></div>${home.upcoming.length?homeEventGroups(home.upcoming):'<div class="panel">Aucun événement à venir.</div>'}${home.finished.length?`<details class="panel home-finished"><summary>Saisons terminées · ${home.finished.length}</summary>${homeEventGroups(home.finished)}</details>`:''}`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
       }else if(tab==='live'){
         const source=liveSource(),cfg=await request('/api/live/config').catch(()=>null);
         const data=await request(liveUrl('/api/live/status',source));
@@ -481,6 +504,8 @@
   window.addEventListener('hashchange',show);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;if(location.hash==='#more')show();});
   content.addEventListener('click',async event=>{
+    const profileJump=event.target.closest('[data-profile-jump]');
+    if(profileJump){const id=profileJump.dataset.profileJump;if(!/^mobile-profile-(scores|rythme|evolution|palmares|historique)$/.test(id))return;const target=document.getElementById(id);if(target){target.scrollIntoView({block:'start'});try{target.focus({preventScroll:true});}catch(_){}}return;}
     const preflightButton=event.target.closest('[data-mobile-cm-preflight]');
     if(preflightButton){mobileCmPreflight(preflightButton);return;}
     if(event.target.closest('[data-mobile-cm-load]')){loadMobileCmPreset();return;}

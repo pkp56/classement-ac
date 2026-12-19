@@ -104,3 +104,27 @@ test('historique mobile : plus récent d’abord même si les événements sont 
  }
  assert.equal(JSON.stringify(rows),before);
 });
+
+test('fiche mobile lisible : accès rapides, repères Global, rythme défilant et historique replié',()=>{
+ const rhythm=Array.from({length:10},(_,i)=>({eventName:'Cup <A>',track:'spa',bestMs:90000,avgMs:92000,gapSec:1.5,tag:'Q',valid:true,laps:12,pits:1}));
+ const reperes={count:10,top5:7,gained:4,gridKnown:8,bestStreak:3,auto:8,cleanAuto:6};
+ const html=views.profile(rating,rating,history,{global:true,rhythm,reperes,highlights:{rivals:[],bestPodium:0,bestTop:0}});
+ assert.match(html,/aria-label="Sections de la fiche pilote"/);
+ for(const target of ['scores','rythme','palmares','historique']){
+  assert.match(html,new RegExp(`data-profile-jump="mobile-profile-${target}"`));assert.match(html,new RegExp(`id="mobile-profile-${target}"`));
+ }
+ assert.match(html,/Repères en course/);assert.match(html,/7 \/ 10/);assert.match(html,/grille connue · 50 %/);
+ assert.match(html,/Courses sans incident détecté/);assert.match(html,/6 \/ 8 · 75 %/);
+ assert.match(html,/Race consistency/);assert.match(html,/10 manches · fais défiler/);
+ assert.match(html,/class="profile-rhythm-scroll is-scrollable" role="region"[^>]+tabindex="0"/);
+ assert.equal((html.match(/class="profile-rhythm-row"/g)||[]).length,10);
+ assert.match(html,/Cup &lt;A&gt;/);assert.doesNotMatch(html,/Cup <A>/);
+ assert.match(html,/Moy\. 1:32\.000/);assert.match(html,/Δ rythme \+1\.50 s/);
+ assert.match(html,/<section class="panel race-card profile-race-card"><details><summary>/);
+ assert.match(html,/Comprendre la propreté/);
+ const fewer=views.profile(rating,rating,history,{global:true,rhythm:rhythm.slice(0,8)});
+ assert.doesNotMatch(fewer,/profile-rhythm-scroll is-scrollable|fais défiler pour voir la suite/);
+ assert.doesNotMatch(fewer,/Repères en course/,'aucune statistique inventée sans données');
+ const event=views.profile(rating,rating,history,{global:false,slug:'cup',rhythm,reperes});
+ assert.doesNotMatch(event,/Repères en course/,'les repères Global ne s’appliquent pas aux fiches événement');
+});
