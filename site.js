@@ -902,7 +902,7 @@ function hub(){
       <div class="hub-where">
         <h3 class="hub-side-h">📍 &nbsp; Où nous trouver</h3>
         <p>Inscriptions, livrées, plaintes et annonces se passent sur le Discord.</p>
-        <a class="hub-discord-btn" href="https://discord.gg/kDZXwRgRS" target="_blank" rel="noopener">discord.gg/kDZXwRgRS</a>
+        <a class="hub-discord-btn" href="https://discord.gg/esbscS5GVA" target="_blank" rel="noopener">discord.gg/esbscS5GVA</a>
       </div>
     </div>
   </div>

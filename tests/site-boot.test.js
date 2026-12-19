@@ -3702,7 +3702,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=208/);
+  assert.match(indexSource, /site\.js\?v=209/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3748,7 +3748,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=208/);
+  assert.match(indexSource, /site\.js\?v=209/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4139,6 +4139,8 @@ test('Accueil : texte validé, nouvelle photo et voiles éclaircis sur PC et mob
   const html=vm.runInContext('hub()',sandbox);
   assert.match(html,/La passion<br>en piste\.<br><em>De belles courses, entre gentlemen\.<\/em>/);
   assert.match(html,/Bienvenue chez GDSP, une communauté de pilotes/);
+  assert.match(html,/<a class="hub-discord-btn" href="https:\/\/discord\.gg\/esbscS5GVA" target="_blank" rel="noopener">discord\.gg\/esbscS5GVA<\/a>/);
+  assert.equal(vm.runInContext('getEventInfo({data:{}}).discordUrl',sandbox),'https://discord.gg/kDZXwRgRS','le lien par défaut des événements reste inchangé');
   assert.match(html,/rouler avec respect et prendre du plaisir ensemble/);
   assert.match(html,/À bientôt sur la piste/);
   assert.match(html,/hero-gdsp\.webp\?v=3/);
