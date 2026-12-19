@@ -145,13 +145,14 @@
       race.participants.forEach((other,i)=>{
         if(i===race.index||!other.id||hidden[other.id]||!finished(other))return;
         let rival=rivals.get(other.id);
-        if(!rival){rival={id:other.id,name:other.name||'Pilote',common:0,ahead:0,behind:0,ties:0};rivals.set(other.id,rival);}
+        if(!rival){rival={id:other.id,name:other.name||'Pilote',common:0,close:0,ahead:0,behind:0,ties:0};rivals.set(other.id,rival);}
         rival.name=other.name||rival.name;rival.common++;
+        if(Math.abs(race.index-i)<=2)rival.close++;
         if(own.laps===other.laps&&Number.isFinite(own._t)&&own._t===other._t)rival.ties++;
         else if(race.index<i)rival.ahead++;else rival.behind++;
       });
     }
-    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,rivals:[...rivals.values()].sort((a,b)=>b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
+    return {firstWin,firstPodium,bestPodium,bestTop,races:ordered.length,rivals:[...rivals.values()].sort((a,b)=>b.close-a.close||b.common-a.common||a.name.localeCompare(b.name,'fr')||String(a.id).localeCompare(String(b.id)))};
   }
   // Médiane descriptive des scores Global déjà calculés, sans recalcul ni pondération.
   function profileMedians(ratings){
