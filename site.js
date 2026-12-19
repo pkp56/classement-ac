@@ -2370,7 +2370,7 @@ function renderEventShell(){
   }
 
   const activeSub=['classement','manches','pilotes','circuit','voiture','replay','galerie'].includes(page)?page:'event';
-  const activeGroup=['circuit','manches'].includes(activeSub)?'manches':['replay','galerie'].includes(activeSub)?'media':'accueil';
+  const activeGroup=['classement','manches'].includes(activeSub)?'resultats':['replay','galerie'].includes(activeSub)?'media':'accueil';
   const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():activeSub==='replay'?eventReplayTab():activeSub==='galerie'?eventGalleryTab():eventHome();
 
   return `<div class="ev-shell">`
@@ -2378,15 +2378,15 @@ function renderEventShell(){
     +`</div>`
     +`<div class="ev-subtabs ev-primary-tabs" aria-label="Rubriques de l’événement">`
     +`<button type="button" class="ev-subtab ${activeGroup==='accueil'?'active':''}" onclick="setEventSubTab('event')">Accueil <span class="ev-subtab-badge">Affiche &amp; Infos</span></button>`
-    +`<button type="button" class="ev-subtab ${activeGroup==='manches'?'active':''}" onclick="setEventSubTab('circuit')">Manches <span class="ev-subtab-badge">${rs.length} M.</span></button>`
+    +`<button type="button" class="ev-subtab ${activeGroup==='resultats'?'active':''}" onclick="setEventSubTab('classement')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
     +`<button type="button" class="ev-subtab ${activeGroup==='media'?'active':''}" onclick="setEventSubTab('replay')">Médias <span class="ev-subtab-badge">Replay &amp; Galerie</span></button>`
     +commTabHtml
     +`</div>`
-    +`<div class="ev-subtabs ev-secondary-tabs" aria-label="Sous-rubriques ${activeGroup==='manches'?'Manches':activeGroup==='media'?'Médias':'Accueil'}">`
+    +`<div class="ev-subtabs ev-secondary-tabs" aria-label="Sous-rubriques ${activeGroup==='resultats'?'Résultats':activeGroup==='media'?'Médias':'Accueil'}">`
     +(activeGroup==='accueil'
-      ?`<span class="ev-secondary-label">Accueil</span><button type="button" class="ev-subtab ${activeSub==='event'?'active':''}" onclick="setEventSubTab('event')">Accueil</button><button type="button" class="ev-subtab ${activeSub==='classement'?'active':''}" onclick="setEventSubTab('classement')">Classements <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button>`
-      :activeGroup==='manches'
-        ?`<span class="ev-secondary-label">Manches</span><button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button><button type="button" class="ev-subtab ${activeSub==='manches'?'active':''}" onclick="setEventSubTab('manches')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
+      ?`<span class="ev-secondary-label">Accueil</span><button type="button" class="ev-subtab ${activeSub==='event'?'active':''}" onclick="setEventSubTab('event')">Accueil</button><button type="button" class="ev-subtab ${activeSub==='pilotes'?'active':''}" onclick="setEventSubTab('pilotes')">Pilotes <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='voiture'?'active':''}" onclick="setEventSubTab('voiture')">Voiture <span class="ev-subtab-badge">${esc(carTabBadge())}</span></button><button type="button" class="ev-subtab ${activeSub==='circuit'?'active':''}" onclick="setEventSubTab('circuit')">Circuit <span class="ev-subtab-badge">${esc(circuitBadgeLabel())}</span></button>`
+      :activeGroup==='resultats'
+        ?`<span class="ev-secondary-label">Résultats</span><button type="button" class="ev-subtab ${activeSub==='classement'?'active':''}" onclick="setEventSubTab('classement')">Classements <span class="ev-subtab-badge">${ds.length||0}</span></button><button type="button" class="ev-subtab ${activeSub==='manches'?'active':''}" onclick="setEventSubTab('manches')">Résultats <span class="ev-subtab-badge">${rs.length} M.</span></button>`
         :`<span class="ev-secondary-label">Médias</span><button type="button" class="ev-subtab ${activeSub==='replay'?'active':''}" onclick="setEventSubTab('replay')">Replay <span class="ev-subtab-badge">${eventReplayBadge()}</span></button><button type="button" class="ev-subtab ${activeSub==='galerie'?'active':''}" onclick="setEventSubTab('galerie')">Galerie <span class="ev-subtab-badge">${getEventGallery(ev).length}</span></button>`)
     +`</div></div>`
     +`<div class="ev-subcontent">${subBody}</div>`;
