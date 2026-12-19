@@ -8608,6 +8608,53 @@ function collectAllRaces(includeAll=false){
   return out;
 }
 
+// Repères descriptifs : même fenêtre et mêmes résultats corrigés que le Global.
+// Les jokers sont inclus : ils restent des courses réellement disputées.
+function globalProfileRaceFacts(id){
+  const facts=new Map();
+  for(const ev of events.map(sportingEvent)){
+    if(!(eventGlobalWeight(ev)>0))continue;
+    const data=ev.data||{},pm=data.penMap||{},minPct=ev.points_config?.minPercentDistance??0.75;
+    for(const [ri,rd] of groupSessionsByDate(Array.isArray(data.sessions)?data.sessions:[]).entries()){
+      rd.sessions.forEach((session,si)=>{
+        if(session.type!=='RACE')return;
+        const participants=sortSessionForPerf(session,ri,si,pm,minPct).filter(x=>!x.comDNS&&((x.laps||0)>0||(session.laps||[]).some(l=>l.id===x.id)));
+        const index=participants.findIndex(x=>x.id===id);if(index<0)return;
+        const result=participants[index];
+        const finished=!(result._dq||result.comDQ||result.comDNF||result.disqualified);
+        const key=`${ev.slug}:${session.date}:${session.track}:${session.type}`;
+        facts.set(key,{position:index+1,grid:result.grid,finished});
+      });
+    }
+  }
+  return facts;
+}
+function summarizeGlobalProfileRaces(window,facts){
+  let top5=0,gridKnown=0,gained=0,streak=0,bestStreak=0,auto=0,cleanAuto=0;
+  for(const race of window){
+    const fact=facts.get(race.key);
+    const isTop=!!(fact&&fact.finished&&fact.position<=5);
+    if(isTop){top5++;streak++;bestStreak=Math.max(bestStreak,streak);}else streak=0;
+    if(fact&&fact.finished&&Number.isInteger(fact.grid)&&fact.grid>0){gridKnown++;if(fact.position<fact.grid)gained++;}
+    const c=race.conduct||{};
+    if(c.auto){auto++;if(!c.cuts&&!c.incidents)cleanAuto++;}
+  }
+  return {count:window.length,top5,gridKnown,gained,bestStreak,auto,cleanAuto};
+}
+function globalProfileRaceStatsHtml(r,id){
+  const s=summarizeGlobalProfileRaces(r.window,globalProfileRaceFacts(id));
+  const pct=(n,d)=>d?`${Math.round(100*n/d)} %`:'—';
+  const tip=(text)=>gdspTip(text,'gdsp-tip-left');
+  return `<div class="global-race-reperes"><div class="global-race-reperes-head"><div><div class="eyebrow">En complément</div><h3>Repères en course</h3></div><span>${s.count} dernières courses admissibles</span></div>
+    <div class="global-race-reperes-grid">
+      <div><b>Arrivées top 5 ${tip('Courses de la fenêtre terminées dans les cinq premiers après décisions sportives ; abandons et disqualifications exclus.')}</b><strong>${s.top5} <small>/ ${s.count} courses</small></strong><small>${pct(s.top5,s.count)} des courses</small></div>
+      <div><b>Places gagnées ${tip('Courses terminées où la position d’arrivée est meilleure que la grille ; seules les grilles connues et arrivées exploitables sont retenues.')}</b><strong>${s.gained} <small>/ ${s.gridKnown} courses</small></strong><small>sur grille connue · ${pct(s.gained,s.gridKnown)}</small></div>
+      <div><b>Meilleure série top 5 ${tip('Plus grand nombre de courses consécutives terminées dans le top 5 au sein de la fenêtre.')}</b><strong>${s.bestStreak} <small>courses</small></strong><small>consécutives dans la fenêtre</small></div>
+      <div><b>Analyses Commission ${tip('Courses de la fenêtre dont la propreté a été qualifiée par la Commission. Les autres courses ne sont pas nécessairement examinées.')}</b><strong>${r.conductReviewed} <small>/ ${s.count} courses</small></strong><small>${s.auto} détection(s) auto · ${r.conductPending} à qualifier</small></div>
+    </div><div class="global-race-clean"><div class="eyebrow">Détection automatique uniquement</div><div class="global-race-clean-head"><b>Courses sans incident détecté ${tip('Parmi les courses traitées automatiquement : aucune coupe ni collision détectée. Cela ne prouve pas l’absence de faute. Hors examens Commission et décisions à qualifier.')}</b><strong>${s.cleanAuto} <small>/ ${s.auto}</small></strong></div><div class="bar"><i style="width:${s.auto?100*s.cleanAuto/s.auto:0}%"></i></div><p>${pct(s.cleanAuto,s.auto)} des courses analysées automatiquement · hors examens Commission et décisions à qualifier.</p></div>
+    <p class="global-race-note">Ces repères sont descriptifs : ils ne modifient ni les quatre jauges ni le score Global. Les dénominateurs indiquent les données disponibles.</p></div>`;
+}
+
 // Fiche pilote GLOBALE (tous championnats/opens confondus)
 function globalDriverProfile(){
   const id=globalDriverId;
@@ -8676,7 +8723,7 @@ function globalDriverProfile(){
     <div class="drv-hero-car drv-global-level"><div class="drv-car-head"><span class="label">Niveau GLOBAL ${gdspTip(PROFILE_TIPS.niveauGlobal,'gdsp-tip-left')}</span><span class="drv-car-num">${esc(levelLabels[r.level]||'')}</span></div><div class="drv-car-stage">${levelBadge(r.level,180)}</div><div class="drv-car-foot"><span>Score <b>${r.score.toFixed(0)} / 100</b></span><span>Arrivée moy. ${gdspTip(PROFILE_TIPS.avgPos,'gdsp-tip-right')} <b>P${avgPos.toFixed(1)}</b></span></div></div></div>
     <div class="drv-kpis">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
     <div class="section-head"><div><div class="eyebrow">Évaluation GLOBALE</div><h2>Profil de performance &amp; rythme</h2></div></div>
-    <div class="drv-perf-grid"><div class="panel"><div class="eyebrow">Quatre critères · un niveau</div><h2>Niveau et profil</h2>${bars}</div>${rythmeHtml}</div>
+    <div class="drv-perf-grid"><div class="panel"><div class="eyebrow">Quatre critères · un niveau</div><h2>Niveau et profil</h2>${bars}${globalProfileRaceStatsHtml(r,id)}</div>${rythmeHtml}</div>
     <div class="section-head"><div><div class="eyebrow">Analyse</div><h2>Portrait inter-événements</h2></div></div>
     <div class="drv-portrait-grid">${portrait(positives,true)}${portrait(weaknesses,false)}</div>
     <div class="section-head"><div><div class="eyebrow">Carnet de route</div><h2>Historique toutes compétitions</h2></div><span class="muted">${races.length} départ(s)</span></div>

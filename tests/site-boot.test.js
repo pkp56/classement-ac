@@ -520,6 +520,10 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   await vm.runInContext("globalDriverId='d1';go('gpilote')", sandbox);
   const globalProfileHtml = getElementById('app').innerHTML;
   assert.match(globalProfileHtml, /Indice TrueSkill — expérimental/);
+  assert.match(globalProfileHtml,/Repères en course/);
+  assert.match(globalProfileHtml,/Arrivées top 5/);
+  assert.match(globalProfileHtml,/Courses sans incident détecté/);
+  assert.equal(vm.runInContext("globalPerformanceRatings().find(x=>x.id==='d1').window.every(x=>globalProfileRaceFacts('d1').has(x.key))",sandbox),true,'chaque course de la fenêtre correspond à un résultat corrigé');
   const historyIndex=globalProfileHtml.indexOf('Historique toutes compétitions');
   const auditIndex=globalProfileHtml.indexOf('<summary>Calcul du Global · 40 courses + 3 jokers</summary>');
   const skillIndex=globalProfileHtml.indexOf('<summary>Indice TrueSkill — expérimental</summary>');
@@ -3702,7 +3706,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=209/);
+  assert.match(indexSource, /site\.js\?v=210/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3748,7 +3752,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=209/);
+  assert.match(indexSource, /site\.js\?v=210/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4375,4 +4379,24 @@ test('Règlement structuré : aperçu actualisé, suppression du 04 et échec sa
   assert.match(getElementById('sr-status').textContent,/Non enregistré.*Indisponible/);
   assert.equal(vm.runInContext("eventContext.data.eventInfo.sportingStructured",sandbox),undefined);
   assert.equal(calls.filter(c=>c.url==='/api/events/'+slug&&c.method==='PUT').length,1);
+});
+
+
+test('Global profile race landmarks use the rating window and valid finish/grid and conduct data', () => {
+  const {sandbox}=makeBrowser();
+  const result=JSON.parse(vm.runInContext(`JSON.stringify(summarizeGlobalProfileRaces([
+    {key:'a',conduct:{auto:true,cuts:0,incidents:0}},
+    {key:'b',conduct:{auto:true,cuts:1,incidents:0}},
+    {key:'c',conduct:{reviewed:true}},
+    {key:'d',conduct:{pending:true}},
+    {key:'e',conduct:{auto:true,cuts:0,incidents:1}},
+    {key:'f',conduct:{auto:true,cuts:0,incidents:0}}
+  ],new Map([
+    ['a',{position:2,grid:5,finished:true}],['b',{position:4,grid:0,finished:true}],
+    ['c',{position:3,grid:8,finished:false}],['d',{position:1,grid:3,finished:true}],
+    ['e',{position:5,grid:4,finished:true}],['f',{position:6,grid:7,finished:true}]
+  ])))`,sandbox));
+  assert.deepEqual(result,{count:6,top5:4,gridKnown:4,gained:3,bestStreak:2,auto:4,cleanAuto:2});
+  const empty=JSON.parse(vm.runInContext('JSON.stringify(summarizeGlobalProfileRaces([],new Map()))',sandbox));
+  assert.deepEqual(empty,{count:0,top5:0,gridKnown:0,gained:0,bestStreak:0,auto:0,cleanAuto:0});
 });
