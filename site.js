@@ -1476,9 +1476,11 @@ function buildRythmeCard(targetDriverId,roundsList,opts={}){
     const tagHtml=x.tag?`<span style="${x.tag==='Q'?qStyle:rStyle}">${x.tag}</span>`:'';
     return `<tr><td>${x.label}${x.pos?` <span class="muted">· P${x.pos}</span>`:''}</td><td>${x.bestMs!=null?fmt(x.bestMs)+tagHtml:'—'}</td><td>${x.avgMs!=null?fmt(x.avgMs):'—'}</td><td><b>${x.gapSec!=null?'+'+x.gapSec.toFixed(2)+' s':'—'}</b></td><td>${x.laps} t.</td><td>${x.pits}</td></tr>`;
   }).join('');
+  const tableHtml=`<table class="rythme-table"><thead><tr><th>Manche</th><th>Meilleur WE ${gdspTip(PROFILE_TIPS.meilleurWE)}</th><th>Moy. course</th><th>Δ rythme ${gdspTip(PROFILE_TIPS.sigma)}</th><th>Tours</th><th>Pit/exclu ${gdspTip(PROFILE_TIPS.pitExclu,'gdsp-tip-right')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const tableSection=list.length>8?`<div class="rythme-table-scroll" role="region" aria-label="Tableau Race consistency, défilement pour voir tous les résultats" tabindex="0">${tableHtml}</div><p class="rythme-scroll-note">${list.length} résultats · faites défiler le tableau pour voir la suite.</p>`:tableHtml;
   return `<div class="panel rythme-wrap" style="margin-top:16px"><div class="eyebrow">Analyse du rythme</div><h2>Race consistency &amp; meilleur tour week-end</h2>`
     +`<p class="note">Meilleur tour du week-end (qualification <span style="${qStyle}">Q</span> ou course <span style="${rStyle}">R</span>). Δ rythme = écart moyen au meilleur tour en course (1<sup>er</sup> tour et tours aux stands &gt; +21 s exclus).</p>`
-    +`<table class="rythme-table"><thead><tr><th>Manche</th><th>Meilleur WE ${gdspTip(PROFILE_TIPS.meilleurWE)}</th><th>Moy. course</th><th>Δ rythme ${gdspTip(PROFILE_TIPS.sigma)}</th><th>Tours</th><th>Pit/exclu ${gdspTip(PROFILE_TIPS.pitExclu,'gdsp-tip-right')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    +tableSection+'</div>';
 }
 
 // Indice TrueSkill expérimental (voir GDSP-GLOBAL-TRUESKILL.md). Parallèle au Global v2 :
@@ -8755,8 +8757,20 @@ function globalDriverProfile(){
 
 // ---------- INDICATION DES TABLEAUX DÉFILANTS SUR MOBILE ----------
 const MOBILE_TABLE_SCROLL_LABEL='Tableau défilant horizontalement. Faites glisser pour consulter toutes les colonnes.';
+// Huit lignes réelles, même si leurs libellés occupent plusieurs lignes ou que
+// la fenêtre change de largeur. Les lignes suivantes restent dans le tableau.
+function updateRythmeScrollHeights(){
+  if(!document.querySelectorAll)return;
+  for(const wrap of document.querySelectorAll('#app .rythme-table-scroll')){
+    const eighth=wrap.querySelector('tbody tr:nth-child(8)');
+    if(!eighth||!wrap.getBoundingClientRect||!eighth.getBoundingClientRect)continue;
+    const height=eighth.getBoundingClientRect().bottom-wrap.getBoundingClientRect().top+(wrap.scrollTop||0);
+    if(Number.isFinite(height)&&height>0)wrap.style.setProperty('--rythme-scroll-height',Math.ceil(height+1)+'px');
+  }
+}
 function updateTableScrollHints(){
   if(!document.querySelectorAll)return;
+  updateRythmeScrollHeights();
   const isNarrow=typeof window.matchMedia==='function'
     ?window.matchMedia('(max-width: 800px)').matches
     :Number(window.innerWidth)<=800;
