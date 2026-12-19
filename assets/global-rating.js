@@ -161,5 +161,36 @@
       return [key,{count,value:count<2?null:count%2?values[mid]:(values[mid-1]+values[mid])/2}];
     }));
   }
-  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights,profileMedians};
+  // Les données d'aujourd'hui sont réévaluées à chaque instant, en excluant les
+  // sessions futures (y compris pour le meilleur tour de week-end).
+  function profileTrend(id,recordsAt,{minRaces=5,hidden={}}={}){
+    if(hidden[id])return [];
+    const unique=new Map();
+    for(const r of recordsAt(Infinity,id))if(r.id===id&&Number.isFinite(r.ts)&&!r.dns&&r.started!==false&&Number.isFinite(Number(r.weight??1))&&Number(r.weight??1)>0)unique.set(r.key,r);
+    const times=[...new Set([...unique.values()].map(r=>r.ts))].sort((a,b)=>a-b);
+    const points=[];let seen=0;
+    for(const ts of times){
+      const atTime=[...unique.values()].filter(r=>r.ts===ts).sort((a,b)=>String(b.key).localeCompare(String(a.key)));
+      seen+=atTime.length;if(seen<minRaces)continue;
+      const records=recordsAt(ts,id),rating=aggregate(records,{minRaces,hidden}).find(r=>r.id===id);
+      if(!rating)continue;
+      const last=atTime[atTime.length-1];
+      points.push({ts,date:last.date,label:last.label,sameTime:atTime.length,score:rating.score,count:rating.count,provisional:rating.provisional});
+    }
+    return points;
+  }
+  function profileTrendMarkup(points){
+    const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const date=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d):'Date inconnue';};
+    const valid=(Array.isArray(points)?points:[]).filter(p=>Number.isFinite(p.score)&&Number.isFinite(p.ts));
+    const note='<p class="global-trend-note">Reconstitution avec les données et décisions actuelles ; aucune session future utilisée à chaque point. Cinq courses minimum. Une session ajoutée après la dernière course peut faire différer le dernier point du score actuel.</p>';
+    if(!valid.length)return `<div class="eyebrow">Reconstitution · score Global</div><h2>Évolution du score</h2>${note}<p>Pas assez de courses admissibles pour tracer la courbe.</p>`;
+    const shown=valid.slice(-120),x=i=>shown.length===1?332:44+i*576/(shown.length-1),y=p=>16+(100-Math.max(0,Math.min(100,p.score)))*1.2;
+    const line=shown.map((p,i)=>`${x(i).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
+    const description=p=>`${date(p.date)} · ${p.label}${p.sameTime>1?' et '+(p.sameTime-1)+' autre(s) course(s) au même instant':''} · ${p.score.toFixed(1)} / 100 · ${p.count} course(s)${p.provisional?' · provisoire ou partiel':''}`;
+    const dots=shown.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p).toFixed(1)}" r="4" tabindex="0" aria-label="${escape(description(p))}"><title>${escape(description(p))}</title></circle>`).join('');
+    const rows=valid.slice().reverse().map(p=>`<tr><td>${escape(date(p.date))}</td><td>${escape(p.label)}${p.sameTime>1?' · '+(p.sameTime-1)+' autre(s) course(s) au même instant':''}</td><td>${p.score.toFixed(1)} / 100${p.provisional?' · Provisoire / partiel':''}</td><td>${p.count}</td></tr>`).join('');
+    return `<div class="eyebrow">Reconstitution · score Global</div><h2>Évolution du score</h2>${note}<p class="global-trend-note">${shown.length<valid.length?`Graphique : ${shown.length} derniers points. `:''}De gauche à droite : ordre chronologique des courses ; échelle de 0 à 100. Survole ou sélectionne un point pour le détail.</p><svg class="global-trend-chart" viewBox="0 0 640 160" role="img" aria-label="Évolution reconstituée du score Global, de 0 à 100"><g class="global-trend-grid"><line x1="44" y1="16" x2="620" y2="16"/><line x1="44" y1="76" x2="620" y2="76"/><line x1="44" y1="136" x2="620" y2="136"/><text x="5" y="20">100</text><text x="12" y="80">50</text><text x="19" y="140">0</text></g>${shown.length>1?`<polyline class="global-trend-line" points="${line}"/>`:''}<g class="global-trend-dots">${dots}</g></svg><details class="global-trend-details"><summary>Voir le détail des ${valid.length} point(s)</summary><div class="global-trend-table-wrap"><table><thead><tr><th>Date</th><th>Course</th><th>Score Global</th><th>Courses</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+  }
+  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights,profileMedians,profileTrend,profileTrendMarkup};
 });
