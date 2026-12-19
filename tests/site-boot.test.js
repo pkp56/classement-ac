@@ -309,7 +309,7 @@ test('site opens at the GDSP home, then Results renders the loaded championship 
   await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(vm.runInContext('page', sandbox), 'hub');
-  assert.match(getElementById('app').innerHTML, /La piste,<br>entre gentlemen/i);
+  assert.match(getElementById('app').innerHTML, /La passion<br>en piste\./i);
   assert.match(getElementById('app').innerHTML, /En cours/);
   assert.doesNotMatch(getElementById('app').innerHTML, /live-banner/);
   assert.doesNotMatch(getElementById('app').innerHTML, /Cups & trophées/);
@@ -1418,7 +1418,7 @@ test('Temporary events outage preserves GDSP hub, Global navigation and admin lo
   assert.equal(vm.runInContext('backendMulti',sandbox),true);
   assert.match(getElementById('nav').innerHTML,/PILOTES/);
   assert.match(getElementById('app').innerHTML,/Connexion au serveur interrompue/);
-  assert.match(getElementById('app').innerHTML,/La piste,<br>entre gentlemen/);
+  assert.match(getElementById('app').innerHTML,/La passion<br>en piste\./);
   assert.equal(calls.filter(c=>c.url==='/api/events').length,2);
   await sandbox.go('admin');
   assert.match(getElementById('app').innerHTML,/id="adminuser"/);
@@ -1438,7 +1438,7 @@ test('Cold-start events failure retries successfully without falling back to Lol
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(vm.runInContext('backendMulti',sandbox),true);
   assert.equal(vm.runInContext('backendError',sandbox),'');
-  assert.match(getElementById('app').innerHTML,/La piste,<br>entre gentlemen/);
+  assert.match(getElementById('app').innerHTML,/La passion<br>en piste\./);
 });
 
 test('Malformed events response is an outage, not a successful empty catalog or legacy detection',async()=>{
@@ -3671,7 +3671,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=201/);
+  assert.match(indexSource, /site\.js\?v=202/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3717,7 +3717,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=201/);
+  assert.match(indexSource, /site\.js\?v=202/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4100,4 +4100,23 @@ test('Classement pilotes : tableau unique, filtres et recherche cumulables sans 
   const restored=vm.runInContext('globalRankingSync()',sandbox);
   assert.match(restored,/data-level="2"[^>]*hidden/,'le filtre reste actif après un rendu');
   assert.match(restored,/class="pos">2<\/td>/,'la position reste celle du classement général');
+});
+
+test('Accueil : texte validé, nouvelle photo et voiles éclaircis sur PC et mobile',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const html=vm.runInContext('hub()',sandbox);
+  assert.match(html,/La passion<br>en piste\.<br><em>De belles courses, entre gentlemen\.<\/em>/);
+  assert.match(html,/Bienvenue chez GDSP, une communauté de pilotes/);
+  assert.match(html,/rouler avec respect et prendre du plaisir ensemble/);
+  assert.match(html,/À bientôt sur la piste/);
+  assert.match(html,/hero-gdsp\.webp\?v=3/);
+  assert.match(html,/hero-gdsp\.jpg\?v=2/);
+  assert.match(html,/rgba\(14,34,40,\.42\) 0%/);
+  assert.match(html,/rgba\(14,34,40,\.55\),rgba\(14,34,40,\.24\)/);
+  assert.match(html,/background:rgba\(14,34,40,\.50\)!important/);
+  const webp=fs.readFileSync(path.join(root,'hero-gdsp.webp'));
+  const jpg=fs.readFileSync(path.join(root,'hero-gdsp.jpg'));
+  assert.equal(webp.toString('ascii',0,4),'RIFF');assert.equal(webp.toString('ascii',8,12),'WEBP');
+  assert.equal(jpg.readUInt16BE(0),0xffd8);
 });
