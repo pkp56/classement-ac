@@ -1423,6 +1423,14 @@ function weekendBestLaps(rd,rIdx=-1,evPenMap=null){
 }
 
 // Encadré « Analyse du rythme — Race consistency & meilleur tour week-end » (utilisé dans Pilotes et Global)
+// Présentation uniquement : les dates inconnues restent à la fin et les
+// égalités conservent l'ordre d'origine ; aucun calcul ne dépend de ce tri.
+function newestFirst(a,b){
+  const ts=v=>typeof v==='number'?v:Date.parse(v);
+  const x=ts(a),y=ts(b),xn=Number.isFinite(x),yn=Number.isFinite(y);
+  if(xn!==yn)return xn?-1:1;
+  return xn?(y-x):0;
+}
 function buildRythmeCard(targetDriverId,roundsList,opts={}){
   if(!targetDriverId||!Array.isArray(roundsList)||!roundsList.length)return '';
   const list=[];
@@ -1457,21 +1465,23 @@ function buildRythmeCard(targetDriverId,roundsList,opts={}){
     });
 
     const label=(opts.showEvent&&rd.eventName?esc(rd.eventName)+' · ':'')+esc(track(rd.track||(rd.sessions[0]&&rd.sessions[0].track)||''));
+    const dates=raceSessions.filter(s=>(s.results||[]).some(r=>r&&r.id===targetDriverId)).map(s=>Date.parse(s.date)).filter(Number.isFinite);
+    const sortDate=dates.length?Math.max(...dates):Date.parse(rd.date);
     const weekendBestMs=b?b.best:null;
     const weekendTag=b?b.bestSession:null;
     const gapSec=gapCount?gapSum/gapCount:null;
     const avgRaceMs=cleanCount?cleanSumMs/cleanCount:(weekendBestMs!=null&&gapSec!=null?weekendBestMs+gapSec*1000:null);
     if(weekendBestMs==null&&gapSec==null){
-      list.push({label,valid:false,laps:totalLaps});
+      list.push({label,sortDate,valid:false,laps:totalLaps});
       return;
     }
-    list.push({label,valid:true,laps:totalLaps,bestMs:weekendBestMs,tag:weekendTag,avgMs:avgRaceMs,gapSec,pits:totalPits,pos:bestPos});
+    list.push({label,sortDate,valid:true,laps:totalLaps,bestMs:weekendBestMs,tag:weekendTag,avgMs:avgRaceMs,gapSec,pits:totalPits,pos:bestPos});
   });
   if(!list.some(x=>x.valid))return '';
   const tagStyle='display:inline-block;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;margin-left:5px;vertical-align:middle;font-family:Arial,sans-serif;line-height:1.3';
   const qStyle=tagStyle+';background:#3b6341;color:#f7ecd5';
   const rStyle=tagStyle+';background:#9c3021;color:#f7ecd5';
-  const rows=list.map(x=>{
+  const rows=list.slice().sort((a,b)=>newestFirst(a.sortDate,b.sortDate)).map(x=>{
     if(!x.valid)return `<tr><td>${x.label}</td><td colspan="5" class="muted" style="text-align:center">tours insuffisants (${x.laps})</td></tr>`;
     const tagHtml=x.tag?`<span style="${x.tag==='Q'?qStyle:rStyle}">${x.tag}</span>`:'';
     return `<tr><td>${x.label}${x.pos?` <span class="muted">· P${x.pos}</span>`:''}</td><td>${x.bestMs!=null?fmt(x.bestMs)+tagHtml:'—'}</td><td>${x.avgMs!=null?fmt(x.avgMs):'—'}</td><td><b>${x.gapSec!=null?'+'+x.gapSec.toFixed(2)+' s':'—'}</b></td><td>${x.laps} t.</td><td>${x.pits}</td></tr>`;
@@ -4418,7 +4428,7 @@ function drivers(){
       const xl=isLolaProf?livery(x.name):null;
       return `<option value="${esc(x.id)}" ${x.id===driverId?'selected':''}>${xl&&xl[2]?'#'+esc(xl[2])+' · ':''}${esc(x.name)}</option>`;
     }).join('');
-    let rows=metrics.map(m=>{
+    let rows=metrics.slice().sort((a,b)=>newestFirst(a.race.date,b.race.date)).map(m=>{
       const s=m.race,r=m.result;
       let times=(s.laps||[]).filter(x=>x.id===driverId&&x.time>0&&x.time<600000);
       const consMs=raceConsistencyMs(times);
@@ -8730,7 +8740,7 @@ function globalDriverProfile(){
   const medians=GDSPGlobalRating.profileMedians(ratings);
   const bars=Object.keys(lbl).map(k=>{const v=r.details[k],m=medians[k],known=Number.isFinite(m.value);return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span><b>${lbl[k]||k}</b>${gTips[k]?gdspTip(gTips[k],'gdsp-tip-left'):''}</span><span>${v.toFixed(0)} / 100</span></div><div class="bar global-median-bar" style="margin-top:6px"><i style="width:${v.toFixed(1)}%"></i>${known?`<span class="global-median-marker" style="left:${Math.max(0,Math.min(100,m.value))}%" aria-hidden="true"></span>`:''}</div><div class="global-median-label">${known?`Médiane du peloton : ${m.value.toFixed(0)} / 100 · ${m.count} pilotes`:'Médiane indisponible · moins de 2 pilotes'}</div></div>`;}).join('');
   const rythmeHtml=buildRythmeCard(id,allRounds,{showEvent:true});
-  const raceRows=races.map(x=>{
+  const raceRows=races.slice().sort((a,b)=>newestFirst(a.session.date,b.session.date)).map(x=>{
     const consMs=raceConsistencyMs(x.laps);
     return `<tr><td>${date(x.session.date)}</td><td>${esc(x.eventName)}</td><td>${esc(track(x.session.track))}</td><td>${x.result.grid??'—'}</td><td class="pos">${x.position}</td><td>${x.delta===null?'—':(x.delta>0?'+':'')+x.delta.toFixed(1)}</td><td>${x.collisions}</td><td>${fmt(x.result.best)}</td><td>${consMs!=null?'+'+(consMs/1000).toFixed(2)+' s':'—'}</td></tr>`;
   }).join('');

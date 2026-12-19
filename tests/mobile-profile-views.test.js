@@ -87,3 +87,20 @@ test('fiche mobile : courbe Global et tableau détaillé, absents de la fiche é
  const event=views.profile(rating,rating,history,{global:false,slug:'cup',trendHtml});
  assert.doesNotMatch(event,/global-trend-chart|Évolution du score/);
 });
+
+test('historique mobile : plus récent d’abord même si les événements sont mélangés',()=>{
+ const rows=[
+  {...history[0],date:'2026-03-01T18:00:00Z',track:'matin'},
+  {...history[0],date:'2026-01-01T20:00:00Z',track:'ancien'},
+  {...history[0],date:'2026-03-01T21:00:00Z',track:'soir'},
+  {...history[0],date:'invalide',track:'inconnu'},
+  {...history[0],date:'2026-02-01T20:00:00Z',track:'milieu'}
+ ];
+ const before=JSON.stringify(rows);
+ for(const options of [{global:true},{global:false,slug:'cup'}]){
+  const html=views.profile(rating,rating,rows,options).split('Historique en course')[1];
+  const order=['soir','matin','milieu','ancien','inconnu'].map(x=>html.indexOf('>'+x+'</h3>'));
+  assert.ok(order.every(x=>x>=0),JSON.stringify(order));assert.deepEqual(order,[...order].sort((a,b)=>a-b));
+ }
+ assert.equal(JSON.stringify(rows),before);
+});
