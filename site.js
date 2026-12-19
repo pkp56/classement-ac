@@ -2043,7 +2043,7 @@ function eventSportingRules(ev,infoObj,cfg){
 function getEventGallery(evCtx){
   const ctx=evCtx||eventContext;
   const arr=(ctx&&ctx.data&&Array.isArray(ctx.data.galleryImages))?ctx.data.galleryImages:[];
-  return arr.filter(g=>g&&isSafePosterSrc(g.src)).map(g=>({src:g.src.trim(),caption:String(g.caption||'').trim()}));
+  return arr.filter(g=>g&&isSafePosterSrc(g.src)).map(g=>({src:g.src.trim(),caption:String(g.caption||'').trim(),filename:String(g.filename||'').trim()}));
 }
 function eventHome(){
   if(backendMulti&&!eventContext)return hub();
@@ -2298,15 +2298,52 @@ function carSheet(){
   }).join('')}</div>`;
 }
 
+// Les noms sont comparés par mots entiers, sans tenir compte des accents ou séparateurs.
+function galleryNameKey(value){
+  return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+}
+function eventGalleryCircuits(ev){
+  const data=ev?.data||{}, candidates=[];
+  for(const session of (Array.isArray(data.sessions)?data.sessions:[])){
+    if(session&&session.date&&session.track)candidates.push({date:String(session.date).slice(0,10),id:String(session.track),name:track(String(session.track))});
+  }
+  for(const [date,value] of Object.entries(data.customCalendar||{})){
+    for(const entry of calendarRoundTracks(value))candidates.push({date,id:entry.trackId,name:entry.trackName||track(entry.trackId)});
+  }
+  candidates.sort((a,b)=>a.date.localeCompare(b.date));
+  const byId=new Map();
+  for(const item of candidates){
+    const key=galleryNameKey(item.id);if(!key)continue;
+    if(!byId.has(key))byId.set(key,{name:item.name,aliases:new Set()});
+    const circuit=byId.get(key);
+    for(const alias of [item.id,item.name,track(item.id)]){const normalized=galleryNameKey(alias);if(normalized&&normalized.length>=3)circuit.aliases.add(normalized);}
+  }
+  return [...byId.values()];
+}
+function galleryCircuitForFilename(filename,circuits){
+  const name=' '+galleryNameKey(String(filename||'').replace(/\.[^.]+$/, ''))+' ';
+  let best=null,bestLength=0,ambiguous=false;
+  for(const circuit of circuits){
+    for(const alias of circuit.aliases){
+      if(!name.includes(' '+alias+' '))continue;
+      if(alias.length>bestLength){best=circuit;bestLength=alias.length;ambiguous=false;}
+      else if(alias.length===bestLength&&best!==circuit)ambiguous=true;
+    }
+  }
+  return ambiguous?null:best;
+}
 // Galerie de l'événement, accessible depuis Médias.
 function eventGalleryTab(){
-  const ev=eventContext||{},gallery=getEventGallery(ev);
+  const ev=eventContext||{},gallery=getEventGallery(ev),circuits=eventGalleryCircuits(ev);
   const heading=`<div class="section-head" style="margin-top:10px"><div><div class="eyebrow">En piste &amp; dans les stands</div><h2>Galerie de l'événement</h2></div>${gallery.length?'<span class="muted">Cliquer sur une image pour agrandir</span>':''}</div>`;
   if(!gallery.length)return heading+`<div class="panel"><p class="note">Aucune image dans la galerie pour le moment.</p></div>`;
-  return heading+`<div class="ev-gallery">${gallery.map(g=>{
+  const groups=new Map(circuits.map(c=>[c,[]])),others=[];
+  for(const image of gallery){const circuit=galleryCircuitForFilename(image.filename,circuits);(circuit?groups.get(circuit):others).push(image);}
+  const renderGroup=(title,images)=>`<section><h3>${esc(title)} <span class="muted">(${images.length})</span></h3><div class="ev-gallery">${images.map(g=>{
     const cap=g.caption||ev.name||'Image événement';
     return `<div class="ev-gal-card" onclick="openPosterLightbox(this.dataset.src,this.dataset.cap)" data-src="${esc(g.src)}" data-cap="${esc(cap)}"><div class="ev-gal-img-wrap"><img src="${esc(g.src)}" alt="${esc(cap)}" loading="lazy"></div>${g.caption?`<div class="ev-gal-cap"><b>📷</b> ${esc(g.caption)}</div>`:''}</div>`;
-  }).join('')}</div>`;
+  }).join('')}</div></section>`;
+  return heading+circuits.filter(c=>groups.get(c).length).map(c=>renderGroup(c.name,groups.get(c))).join('')+(others.length?renderGroup('Autres photos',others):'');
 }
 
 // ---------- Onglet Replay : vidéos MP4, une par course ----------
@@ -6694,7 +6731,7 @@ async function handleEventGalleryFile(ev){
     const images=[];
     for(const file of files){
       const dataUrl=await compressPosterImage(file);
-      images.push({src:dataUrl,caption});
+      images.push({src:dataUrl,caption,filename:String(file.name||'').slice(0,255)});
       if(statusEl)statusEl.textContent='⏳ Préparation des images ('+images.length+' / '+files.length+')…';
     }
     await saveEventHomePatch(slug,d=>{
@@ -7419,7 +7456,7 @@ function renderEventsAdmin(){
     </div>
     ${renderEventLayoutEditor()}
     <div style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
-      <div class="eyebrow">Autres images · Galerie (${gallery.length})</div>
+      <div class="eyebrow">Autres images · Galerie (${gallery.length})</div><p class="note">Les photos sont regroupées par circuit quand le nom du fichier correspond à une manche. Les anciennes photos sans nom de fichier restent dans « Autres photos ».</p>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
         <input id="evgal-caption" type="text" class="admin-input" placeholder="Légende optionnelle pour les images sélectionnées…" style="min-width:240px">
         <button type="button" class="btn secondary small" onclick="triggerEventGalleryUpload()">📷 Ajouter des images à la galerie</button>

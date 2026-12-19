@@ -859,7 +859,7 @@ test('Unified Event tab includes Circuit and Voiture, and persists rich Accueil 
   sandbox.__galFileEvent = { target: { files: Array.from({length:9}, (_,i) => ({ dataUrl: galDataUrl, name: `photo-${i}.jpg` })) } };
   await vm.runInContext('handleEventGalleryFile(__galFileEvent)', sandbox);
   assert.equal(storedLolaData.galleryImages.length, 9);
-  assert.ok(storedLolaData.galleryImages.every(g => g.caption === 'Départ à Riverside' && g.src === galDataUrl));
+  assert.ok(storedLolaData.galleryImages.every((g,i) => g.caption === 'Départ à Riverside' && g.src === galDataUrl && g.filename === `photo-${i}.jpg`));
   assert.match(getElementById('app').innerHTML, /Galerie \(9\)/);
   const beforeFailedImport=JSON.stringify(storedLolaData.galleryImages);
   sandbox.__badGalleryEvent={target:{files:[{dataUrl:galDataUrl},{dataUrl:'data:text/html;base64,AAAA'}]}};
@@ -3734,7 +3734,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentleman Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=216/);
+  assert.match(indexSource, /site\.js\?v=217/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3780,7 +3780,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=216/);
+  assert.match(indexSource, /site\.js\?v=217/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4545,4 +4545,31 @@ test('fiches pilotes : Race consistency et historique triés du plus récent au 
   assert.ok(table.indexOf('Manche du milieu')<table.indexOf('Ancienne manche'));
   assert.equal(JSON.stringify(rounds),before,'les données en entrée ne sont pas modifiées');
   assert.equal(vm.runInContext("newestFirst('invalide','2026-01-01')",sandbox),1,'les dates inconnues suivent les dates valides');
+});
+
+test('Galerie : classement par circuit des manches à partir du nom de fichier, sans perdre les autres photos',async()=>{
+  const {sandbox,getElementById}=makeBrowser();
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  const run=src=>vm.runInContext(src,sandbox);
+  run(`eventContext.data.sessions=[{date:'2026-01-01',track:'mid_ohio',type:'RACE',results:[]},{date:'2026-02-01',track:'spa',type:'RACE',results:[]}];
+  sessions=eventContext.data.sessions;
+  eventContext.data.customCalendar={'2026-03-01':{track:'riverside',trackName:'Riverside'},'2026-04-01':{track:'spa_francorchamps',trackName:'Spa Francorchamps'}};
+  eventContext.data.galleryImages=[
+    {src:'https://example.com/1.jpg',filename:'course_MID-OHIO_01.JPG',caption:'Ohio'},
+    {src:'https://example.com/2.jpg',filename:'RIVERSIDE-02.jpg',caption:'River'},
+    {src:'https://example.com/3.jpg',filename:'spa_francorchamps_03.jpg',caption:'Francorchamps'},
+    {src:'https://example.com/4.jpg',filename:'spa_04.jpg',caption:'Spa'},
+    {src:'https://example.com/5.jpg',filename:'espace.jpg',caption:'Pas Spa'},
+    {src:'https://example.com/6.jpg',caption:'Ancienne image'},
+    {src:'javascript:alert(1)',filename:'spa.jpg',caption:'Dangereux'}];`);
+  const before=run('JSON.stringify(eventContext.data.galleryImages)');
+  const html=run('eventGalleryTab()');
+  assert.match(html,/<h3>Mid-Ohio <span class="muted">\(1\)/);
+  assert.match(html,/<h3>Riverside <span class="muted">\(1\)/);
+  assert.match(html,/<h3>Spa Francorchamps <span class="muted">\(1\)/);
+  assert.match(html,/<h3>spa <span class="muted">\(1\)/);
+  assert.match(html,/<h3>Autres photos <span class="muted">\(2\)/);
+  assert.ok(html.indexOf('Ohio')<html.indexOf('River'));assert.match(html,/Ancienne image/);assert.match(html,/Pas Spa/);
+  assert.doesNotMatch(html,/javascript:alert/);assert.equal(run('JSON.stringify(eventContext.data.galleryImages)'),before);
+  assert.equal(run("galleryCircuitForFilename('spa.jpg',eventGalleryCircuits({data:{sessions:[{date:'1',track:'spa'},{date:'2',track:'other'}],customCalendar:{'3':{track:'other',trackName:'spa'}}}}))"),null,'correspondance ambiguë non classée');
 });
