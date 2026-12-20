@@ -86,7 +86,7 @@ test('administration mobile : le panneau CM est intégré et aucun basculement v
   assert.doesNotMatch(source,/Outils complets d’administration ne sont pas encore adaptés/);
   assert.doesNotMatch(source,/href="\/admin" target="_blank"/);
   const appSource=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
-  const siteSource=fs.readFileSync(path.join(__dirname,'../site.js'),'utf8');
+  const siteSource=require('./site-source').readSiteSource();
   assert.match(appSource,/\['\/admin','\/mobile\/admin'\]/);
   assert.match(appSource,/\/mobile\/admin\.css/);
   assert.match(siteSource,/\['\/admin','\/mobile\/admin'\]\.includes\(window\.location\.pathname\)/);

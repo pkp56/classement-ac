@@ -281,7 +281,7 @@ test('Lua rollingstart.lua : rampe progressive en course, annonce chat et relâc
 });
 
 test('Administration → Serveur CM : catalogue des 3 scripts et bloc csp_extra_options.ini généré', () => {
-  const siteSrc = fs.readFileSync(path.join(root, 'site.js'), 'utf8');
+  const siteSrc = require('./site-source').readSiteSource();
   assert.match(siteSrc, /Ajouter les scripts serveur/);
   // Évalue les fonctions pures du catalogue dans un contexte isolé (origine prod simulée)
   const start = siteSrc.indexOf('const CM_SERVER_SCRIPTS=');

@@ -19,7 +19,7 @@ test('drapeaux pilotes : normalisation, nom français, chemin local et <img> sû
 });
 
 test('drapeaux pilotes : la liste des codes est identique à celle du site (eventFlagCodes) et couvre les SVG locaux',()=>{
-  const site=fs.readFileSync(path.join(__dirname,'..','site.js'),'utf8');
+  const site=require('./site-source').readSiteSource();
   const m=site.match(/const eventFlagCodes=new Set\('([A-Z ]+)'\.split\(' '\)\);/);
   assert.ok(m,'eventFlagCodes introuvable dans site.js');
   assert.deepEqual([...flags.codes].sort(),m[1].split(' ').sort(),'assets/driver-flags.js et site.js doivent partager la même liste de codes');
