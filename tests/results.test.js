@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/m2-c2.json'), 'utf8'));
 const patchSource = fs.readFileSync(path.join(root, 'patches-v71.js'), 'utf8');
-const siteSource = fs.readFileSync(path.join(root, 'site.js'), 'utf8');
+const siteSource = require('./site-source').readSiteSource();
 const mancheStart = siteSource.indexOf('function manche(){');
 const mancheEnd = siteSource.indexOf('// Performance ratings', mancheStart);
 assert.ok(mancheStart >= 0 && mancheEnd > mancheStart, 'manche() renderer must be present in site.js');
@@ -20,7 +20,8 @@ const jokerHelpersSource = siteSource.slice(jokerHelpersStart, jokerHelpersEnd);
 const flagCodesStart = siteSource.indexOf('const eventFlagCodes=');
 const flagCodesEnd = siteSource.indexOf('\n', flagCodesStart);
 const flagHelpersStart = siteSource.indexOf('function driverNationality(id){');
-const flagHelpersEnd = siteSource.indexOf('function driverNationalityDatalist(){', flagHelpersStart);
+// driverNationality(), countryLabel() et driverFlag() se suivent ; on s'arrête à la fin de driverFlag().
+const flagHelpersEnd = siteSource.indexOf('\n}\n', siteSource.indexOf('function driverFlag(id){', flagHelpersStart)) + 3;
 assert.ok(flagCodesStart >= 0 && flagCodesEnd > flagCodesStart && flagHelpersStart >= 0 && flagHelpersEnd > flagHelpersStart, 'driver flag helpers must be present in site.js');
 const flagHelpersSource = siteSource.slice(flagCodesStart, flagCodesEnd) + '\n' + siteSource.slice(flagHelpersStart, flagHelpersEnd);
 

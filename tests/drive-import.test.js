@@ -149,7 +149,7 @@ test('Les secteurs produits couvrent le tour sans trou', () => {
  * pour pouvoir les tester sous Node sans DOM.
  */
 function loadSiteFns(names, extra = {}) {
-  const src = fs.readFileSync(path.join(ROOT, 'site.js'), 'utf8');
+  const src = require('./site-source').readSiteSource();
 
   // Extracteur conscient des chaînes, templates et ${...}.
   function extractFn(name) {
