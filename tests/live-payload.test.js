@@ -17,7 +17,7 @@ test('les gros instantanés sont gzipés sans modifier leur contenu JSON', () =>
     server: { name: 'GDSP', track: 'oesterreichring1979' },
     session: { type: 'race', name: 'Course' },
     cars: Array.from({ length: 40 }, (_, carId) => ({
-      carId, name: `Pilote ${carId}`, team: 'Gentleman Drivers Project', model: 'Lola T290',
+      carId, name: `Pilote ${carId}`, team: 'Gentlemen Drivers Project', model: 'Lola T290',
       laps: 12, lastLap: '1:58.907', bestLap: '1:57.123', speedKmh: 184, position: carId + 1
     })),
     events: Array.from({ length: 60 }, (_, i) => ({

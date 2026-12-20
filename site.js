@@ -392,12 +392,12 @@ function renderEventSwitcher(){
   const tr=document.getElementById('topRight');
   if(!backendMulti){sw.innerHTML='';tr.textContent='INTERNATIONAL SERIES · LOLA T290';return}
   if(!events.length){sw.innerHTML='';tr.textContent='GDSP';return}
-  // L'événement courant est affiché ; sur la page d'accueil hub → "GENTLEMAN DRIVERS PROJECT"
+  // L'événement courant est affiché ; sur la page d'accueil hub → "GENTLEMEN DRIVERS PROJECT"
   const ev=events.find(e=>e.slug===currentSlug);
   if(['global','gpilote','annuaire','trophees'].includes(page)){
     tr.textContent=page==='trophees'?'HALL OF FAME':'PILOTES';
   }else if(page==='hub'){
-    tr.textContent='GENTLEMAN DRIVERS PROJECT';
+    tr.textContent='GENTLEMEN DRIVERS PROJECT';
   }else{
     const nameOf=x=>x&&typeof x.name==='string'?x.name:'';
     tr.textContent=ev?nameOf(ev).toUpperCase():(events[0]?nameOf(events[0]).toUpperCase():'GDSP');
@@ -855,7 +855,7 @@ function hub(){
   return `
   <div class="hero hub-hero">
     <div class="hero-text hub-hero-text">
-      <div class="hero-masthead">GENTLEMAN &nbsp; DRIVERS &nbsp; PROJECT</div>
+      <div class="hero-masthead">GENTLEMEN &nbsp; DRIVERS &nbsp; PROJECT</div>
       <h1>La passion<br>en piste.<br><em>De belles courses, entre gentlemen.</em></h1>
       <div class="hero-lede">Bienvenue chez GDSP, une communauté de pilotes réunis autour du plaisir de rouler, de se dépasser et de partager de belles batailles en piste.</div>
       <p>Sur <b>Assetto Corsa</b>, nous donnons rendez-vous aux passionnés de voitures historiques et vintage pour des championnats, des cups, des courses d’endurance et des événements ouverts à tous.</p>
@@ -3993,7 +3993,7 @@ async function renderDiscordCardPng(card,options){
   ctx.font='bold 12px Arial, sans-serif';ctx.fillStyle='#d59c43';
   ctx.fillText(trunc(card.eyebrow||'',58),titleX,44);
   ctx.font='bold 31px Impact, Arial Narrow, sans-serif';ctx.fillStyle='#ffffff';
-  ctx.fillText(trunc(String(card.title||'Gentleman Drivers Project').toUpperCase(),52),titleX,82);
+  ctx.fillText(trunc(String(card.title||'Gentlemen Drivers Project').toUpperCase(),52),titleX,82);
   ctx.font='14px Arial, sans-serif';ctx.fillStyle='#dcd2bc';
   ctx.fillText(trunc(card.subtitle||'',78),titleX,109);
 
@@ -4042,7 +4042,7 @@ async function renderDiscordCardPng(card,options){
   ctx.font='bold 20px Arial, sans-serif';ctx.fillStyle='#ffffff';
   ctx.fillText(trunc(card.footerBoxValue||'—',34),60,596);
   ctx.font='12px Arial, sans-serif';ctx.fillStyle='#cbbfa8';
-  ctx.fillText(trunc(card.footerBoxSub||'gdsp.duckdns.org · Gentleman Drivers Project',54),60,618);
+  ctx.fillText(trunc(card.footerBoxSub||'gdsp.duckdns.org · Gentlemen Drivers Project',54),60,618);
 
   // Colonne droite : Résultat complet (100 % des pilotes / équipes classés)
   const rightX=540,rightW=700;
@@ -4145,7 +4145,7 @@ function buildSessionPodiumCardData(){
       rightMuted:!(pts>0)
     };
   });
-  const eventTitle=String(eventContext?.name||'Gentleman Drivers Project');
+  const eventTitle=String(eventContext?.name||'Gentlemen Drivers Project');
   const trackLabel=String(track(s.track)||r.track||'Circuit');
   const roundLabel=`MANCHE ${r.number||round+1} · ${sessionLabel}`;
   const dateStr=date(r.date);
@@ -4163,7 +4163,7 @@ function buildSessionPodiumCardData(){
     tableHeading:'RÉSULTAT COMPLET',
     footerBoxTitle:'MEILLEUR TOUR EN PISTE',
     footerBoxValue:bestLap?`${bestLap.name}  —  ${bestLap.time}`:'Indisponible',
-    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    footerBoxSub:'gdsp.duckdns.org · Gentlemen Drivers Project',
     filename:fileSafe.replace(/[^a-z0-9._-]+/gi,'-').toLowerCase()
   };
 }
@@ -4177,7 +4177,7 @@ function downloadSessionPodiumCard(){
 function buildRankingDiscordCardData(){
   const ds=calculate(),rs=rounds();
   if(!ds.length)return null;
-  const eventTitle=String(eventContext?.name||'Gentleman Drivers Project');
+  const eventTitle=String(eventContext?.name||'Gentlemen Drivers Project');
   const tabKey=ranktab||'pilotes';
   const roundCountLabel=`${rs.length} manche${rs.length>1?'s':''} disputée${rs.length>1?'s':''}`;
   let rows=[],eyebrow='CLASSEMENT OFFICIEL',tableHeading='CLASSEMENT COMPLET',footerTitle='SITUATION DU CHAMPIONNAT',footerVal=roundCountLabel;
@@ -4255,7 +4255,7 @@ function buildRankingDiscordCardData(){
     tableHeading,
     footerBoxTitle:footerTitle,
     footerBoxValue:footerVal,
-    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    footerBoxSub:'gdsp.duckdns.org · Gentlemen Drivers Project',
     filename:fileSafe
   };
 }
@@ -4299,7 +4299,7 @@ function buildGlobalDiscordCardData(){
     tableHeading:'CLASSEMENT GLOBAL COMPLET',
     footerBoxTitle:'RÉPARTITION DES NIVEAUX',
     footerBoxValue:`N1: ${tierCounts[1]}  ·  N2: ${tierCounts[2]}  ·  N3: ${tierCounts[3]}  ·  N4: ${tierCounts[4]}`,
-    footerBoxSub:'gdsp.duckdns.org · Gentleman Drivers Project',
+    footerBoxSub:'gdsp.duckdns.org · Gentlemen Drivers Project',
     filename:`gdsp-global-${dateLabel}.png`
   };
 }
@@ -8871,7 +8871,7 @@ function renderView(){
     if(isLanding||page==='hub'||page==='accueil'){
       document.title=title;
       const description=document.querySelector('meta[name="description"]');
-      if(description)description.content=isLanding?String(eventContext.data?.eventInfo?.briefing||'Calendrier et présentation de '+eventContext.name+' — Gentleman Drivers Project.').slice(0,180):'GDSP : open et championnat Assetto Corsa, simracing historique et vintage. Retrouvez les calendriers, résultats et classements.';
+      if(description)description.content=isLanding?String(eventContext.data?.eventInfo?.briefing||'Calendrier et présentation de '+eventContext.name+' — Gentlemen Drivers Project.').slice(0,180):'GDSP : open et championnat Assetto Corsa, simracing historique et vintage. Retrouvez les calendriers, résultats et classements.';
       const canonical=document.querySelector('link[rel="canonical"]');
       if(canonical)canonical.href=new URL(isLanding?'/evenements/'+encodeURIComponent(eventContext.slug):'/',canonical.href).href;
     }

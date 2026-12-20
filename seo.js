@@ -25,10 +25,10 @@ function eventContent(ev) {
       add(date, track, false, label);
     }
   }
-  return `<article class="panel"><div class="eyebrow">Événement Assetto Corsa · GDSP</div><h1>${e(ev.name)}</h1><p>${e(info.briefing || 'Retrouvez les informations et le calendrier de cet événement Assetto Corsa organisé par Gentleman Drivers Project.')}</p>${['car','schedule','formatText'].map(k => info[k] ? `<p>${e(info[k])}</p>` : '').join('')}<h2>Calendrier des manches</h2>${entries.size ? `<ul>${[...entries.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<li><time datetime="${e(r.date)}">${e(r.date)}</time> · ${e(r.track)} · ${r.imported?'Résultats importés':'À venir'}</li>`).join('')}</ul>` : '<p>Calendrier à venir.</p>'}<p><a href="/">Tous les événements GDSP</a></p></article>`;
+  return `<article class="panel"><div class="eyebrow">Événement Assetto Corsa · GDSP</div><h1>${e(ev.name)}</h1><p>${e(info.briefing || 'Retrouvez les informations et le calendrier de cet événement Assetto Corsa organisé par Gentlemen Drivers Project.')}</p>${['car','schedule','formatText'].map(k => info[k] ? `<p>${e(info[k])}</p>` : '').join('')}<h2>Calendrier des manches</h2>${entries.size ? `<ul>${[...entries.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<li><time datetime="${e(r.date)}">${e(r.date)}</time> · ${e(r.track)} · ${r.imported?'Résultats importés':'À venir'}</li>`).join('')}</ul>` : '<p>Calendrier à venir.</p>'}<p><a href="/">Tous les événements GDSP</a></p></article>`;
 }
 function homeContent(events) {
-  return `<article class="panel"><h1>Gentleman Drivers Project — Assetto Corsa historique et vintage</h1><p>Découvrez les opens et championnats Assetto Corsa de GDSP, avec une passion pour le simracing historique et vintage. Retrouvez leurs calendriers, résultats et classements. Une communauté réunie autour de la course et de l’esprit gentleman driver.</p><h2>Championnats, opens et archives</h2><ul>${events.map(ev=>`<li><a href="${eventPath(ev.slug)}">${escapeHtml(ev.name)}</a></li>`).join('')}</ul></article>`;
+  return `<article class="panel"><h1>Gentlemen Drivers Project — Assetto Corsa historique et vintage</h1><p>Découvrez les opens et championnats Assetto Corsa de GDSP, avec une passion pour le simracing historique et vintage. Retrouvez leurs calendriers, résultats et classements. Une communauté réunie autour de la course et de l’esprit gentleman driver.</p><h2>Championnats, opens et archives</h2><ul>${events.map(ev=>`<li><a href="${eventPath(ev.slug)}">${escapeHtml(ev.name)}</a></li>`).join('')}</ul></article>`;
 }
 const DEFAULT_SITE_URL='https://gdsp.duckdns.org';
 function siteOrigin(value=DEFAULT_SITE_URL){
@@ -45,13 +45,13 @@ function renderPage(template, {title,description,content,canonical,noindex=false
     const image=new URL('/assets/logo.png',canonical).href;
     tags.push(`<link rel="canonical" href="${e(canonical)}">`,
       '<meta property="og:type" content="website">',
-      '<meta property="og:site_name" content="Gentleman Drivers Project">',
+      '<meta property="og:site_name" content="Gentlemen Drivers Project">',
       '<meta property="og:locale" content="fr_FR">',
       `<meta property="og:title" content="${e(title)}">`,
       `<meta property="og:description" content="${e(description)}">`,
       `<meta property="og:url" content="${e(canonical)}">`,
       `<meta property="og:image" content="${e(image)}">`,
-      '<meta property="og:image:alt" content="Logo Gentleman Drivers Project">',
+      '<meta property="og:image:alt" content="Logo Gentlemen Drivers Project">',
       '<meta name="twitter:card" content="summary">',
       `<meta name="twitter:title" content="${e(title)}">`,
       `<meta name="twitter:description" content="${e(description)}">`,
