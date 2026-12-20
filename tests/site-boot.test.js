@@ -7,7 +7,8 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/m2-c2.json'), 'utf8'));
 const siteSource = require('./site-source').readSiteSource();
-const indexSource = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+// index.html et sa feuille de style principale (anciennement en ligne dans la page).
+const indexSource = fs.readFileSync(path.join(root, 'index.html'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'assets', 'site.css'), 'utf8');
 const patchSource = fs.readFileSync(path.join(root, 'patches-v71.js'), 'utf8');
 
 function response(body, status = 200) {
@@ -574,7 +575,7 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
   }
   assert.match(globalProfileHtml, /class="drv-global-stamp"><strong>\d+<\/strong><span>courses<br>enregistrées<\/span>/);
   assert.match(globalProfileHtml, /class="drv-global-stamp"><strong>(Élite|Confirmé|Intermédiaire|Débutant)<\/strong><span class="drv-global-stamp-score">\d+ \/ 100<\/span>/);
-  const heroStyles=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  const heroStyles=indexSource;
   assert.match(heroStyles,/\.drv-global-stamp\{[^}]*background:#f5efdf;[^}]*color:#102b32/);
   assert.match(heroStyles,/@media\(max-width:600px\)\{\.drv-global-stamp\{/);
   const kpiAt=globalProfileHtml.indexOf('class="drv-kpis drv-kpis-global"');
@@ -3003,7 +3004,7 @@ test('Accueil événement : « Pilotes engagés » montre la photo dédiée du p
   assert.match(row('Chloé'),/<img class="ev-entrant-skin" src="\/api\/ah-skin-preview\?server=fr2&amp;model=alfa&amp;skin=other" alt="Livrée de Chloé"/);
   assert.match(row('Double'),new RegExp('<img class="ev-entrant-skin" src="/'+localImg+'" alt="Livrée de Double"'));
   assert.doesNotMatch(panel,/background:#fff|border:1px solid/);
-  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  const index=indexSource;
   assert.match(index,/\.ev-entrant-skin\{[^}]*mix-blend-mode:multiply\}/,'livrée sans cadre blanc, fond fondu comme les classements');
 });
 
@@ -3349,7 +3350,7 @@ test('Mise en page (Administration → Outils du paddock) : vignettes des fiches
   const booted2=makeBrowser([],(url,opts={})=>url==='/api/layout-settings'&&(!opts.method||opts.method==='GET')?response({site:{rankingThumbW:500,entrantsThumbW:9999}}):null);
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(layoutSettings.site)',booted2.sandbox)),{sheetCarW:500,rankingThumbW:500,entrantsThumbW:128},'miniature des classements acceptée jusqu’à 500 px');
-  const css=fs.readFileSync(path.join(root,'assets/pilot-grid.css'),'utf8'),index=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  const css=fs.readFileSync(path.join(root,'assets/pilot-grid.css'),'utf8'),index=indexSource;
   assert.match(css,/repeat\(var\(--pilot-cols,5\),minmax\(0,1fr\)\)/);assert.match(css,/aspect-ratio:var\(--pilot-ratio,2\.4\)/);assert.match(css,/padding:var\(--pilot-pad,14px\)/);
   assert.match(index,/pilot-grid\.css\?v=2/);
   // Les trois vignettes du site sont pilotées par les variables CSS posées sur <html> (valeurs actuelles en repli).
@@ -3747,7 +3748,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=227/);
+  assert.match(indexSource, /site\.js\?v=228/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3793,7 +3794,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=227/);
+  assert.match(indexSource, /site\.js\?v=228/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

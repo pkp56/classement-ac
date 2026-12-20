@@ -2141,10 +2141,18 @@ function tryParse(s){try{return JSON.parse(s)}catch(e){return s}}
 
 // Point d'entrée HTML
 const INDEX_PATH = path.join(ROOT, 'index.html');
+// Gardée en mémoire et relue seulement si index.html change (mise à jour du
+// site sans redémarrage) : plus de lecture disque à chaque visite.
+let indexCache={mtimeMs:-1,size:-1,html:''};
 function getIndex() {
-  return fs.readFileSync(INDEX_PATH, 'utf8')
-    .replace(/window\.GDSP_API_URL\s*=\s*window\.GDSP_API_URL\s*\|\|\s*"[^"]*"/g,
-             `window.GDSP_API_URL=window.GDSP_API_URL||""`);
+  const stat=fs.statSync(INDEX_PATH);
+  if(stat.mtimeMs!==indexCache.mtimeMs||stat.size!==indexCache.size){
+    const html=fs.readFileSync(INDEX_PATH, 'utf8')
+      .replace(/window\.GDSP_API_URL\s*=\s*window\.GDSP_API_URL\s*\|\|\s*"[^"]*"/g,
+               `window.GDSP_API_URL=window.GDSP_API_URL||""`);
+    indexCache={mtimeMs:stat.mtimeMs,size:stat.size,html};
+  }
+  return indexCache.html;
 }
 const seo = require('./seo');
 // Production origin; PUBLIC_SITE_URL can override it when migrating to a custom domain.
