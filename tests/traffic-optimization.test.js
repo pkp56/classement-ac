@@ -62,8 +62,14 @@ test('Les réponses texte sont compressées et le flux SSE compressé reste imm�
   assert.equal(htmlResponse.headers['content-encoding'], 'gzip');
   assert.match(htmlResponse.headers.vary || '', /Accept-Encoding/i);
   const html = gunzipSync(htmlResponse.body).toString('utf8');
-  assert.match(html, /--intro-image/);
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/site\.css\?v=\d+">/);
   assert.ok(htmlResponse.body.length < Buffer.byteLength(html));
+  // La feuille de style principale est un fichier à part, compressé et mis en cache.
+  const cssResponse = await request(port, '/assets/site.css?v=1', { 'accept-encoding': 'gzip' });
+  assert.equal(cssResponse.status, 200);
+  assert.equal(cssResponse.headers['content-encoding'], 'gzip');
+  assert.match(cssResponse.headers['cache-control'] || '', /max-age=3600/);
+  assert.match(gunzipSync(cssResponse.body).toString('utf8'), /--intro-image/);
 
   const dataResponse = await request(port, '/data/data.json', { 'accept-encoding': 'gzip' });
   assert.equal(dataResponse.status, 200);

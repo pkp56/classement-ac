@@ -3259,11 +3259,6 @@ const AH_CURRENT_SERVERS=[
   {url:'https://fr2.assettohosting.com:50648',label:'GDSP #1 (fr2:50648)',short:'GDSP #1'},
   {url:'https://fr5.assettohosting.com:50145',label:'GDSP #2 (fr5:50145)',short:'GDSP #2'}
 ];
-function ahCurrentServerLabel(serverUrl){
-  const norm=String(serverUrl||'').replace(/\/+$/,'');
-  const found=AH_CURRENT_SERVERS.find(s=>s.url===norm);
-  return found?found.label:(norm.replace(/^https?:\/\//,'')||'AssettoHosting');
-}
 function ahCurrentServerShort(serverUrl){
   const norm=String(serverUrl||'').replace(/\/+$/,'');
   const found=AH_CURRENT_SERVERS.find(s=>s.url===norm);

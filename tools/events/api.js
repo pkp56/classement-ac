@@ -231,45 +231,29 @@ class EventStore {
     return this;
   }
   async list() {
+    // Dates calculées une seule fois par événement (sous-requête LATERAL) :
+    // sessions importées d'abord, sinon calendrier personnalisé.
     const { rows } = await this.pool.query(
       `SELECT slug, name, kind, points_config, updated_at,
-              COALESCE(
-                (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
-                   FROM jsonb_array_elements(
-                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
-                   ) AS s
-                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
-                (SELECT MAX(k)
-                   FROM jsonb_object_keys(
-                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
-                   ) AS k
-                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-              ) AS event_date,
-              COALESCE(
-                (SELECT MIN(SUBSTRING(s->>'date' FROM 1 FOR 10))
-                   FROM jsonb_array_elements(
-                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
-                   ) AS s
-                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
-                (SELECT MIN(k)
-                   FROM jsonb_object_keys(
-                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
-                   ) AS k
-                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-              ) AS start_date,
-              COALESCE(
-                (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
-                   FROM jsonb_array_elements(
-                     CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
-                   ) AS s
-                  WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
-                (SELECT MAX(k)
-                   FROM jsonb_object_keys(
-                     CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
-                   ) AS k
-                  WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-              ) AS end_date
+              dates.last_day AS event_date,
+              dates.first_day AS start_date,
+              dates.last_day AS end_date
          FROM gdsp_events
+        CROSS JOIN LATERAL (
+          SELECT COALESCE(sessions.first_day, calendar.first_day) AS first_day,
+                 COALESCE(sessions.last_day, calendar.last_day) AS last_day
+            FROM (SELECT MIN(day) AS first_day, MAX(day) AS last_day
+                    FROM (SELECT SUBSTRING(s->>'date' FROM 1 FOR 10) AS day
+                            FROM jsonb_array_elements(
+                              CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                            ) AS s) AS session_days
+                   WHERE day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') AS sessions,
+                 (SELECT MIN(k) AS first_day, MAX(k) AS last_day
+                    FROM jsonb_object_keys(
+                      CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
+                    ) AS k
+                   WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') AS calendar
+        ) AS dates
         ORDER BY CASE kind
           WHEN 'championship' THEN 1
           WHEN 'endurance' THEN 2
@@ -279,19 +263,7 @@ class EventStore {
           WHEN 'trackday' THEN 6
           ELSE 7
         END,
-        CASE WHEN kind = 'archive' THEN COALESCE(
-          (SELECT MAX(SUBSTRING(s->>'date' FROM 1 FOR 10))
-             FROM jsonb_array_elements(
-               CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
-             ) AS s
-            WHERE SUBSTRING(s->>'date' FROM 1 FOR 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
-          (SELECT MAX(k)
-             FROM jsonb_object_keys(
-               CASE WHEN jsonb_typeof(data->'customCalendar') = 'object' THEN data->'customCalendar' ELSE '{}'::jsonb END
-             ) AS k
-            WHERE k ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
-          ''
-        ) END DESC,
+        CASE WHEN kind = 'archive' THEN COALESCE(dates.last_day, '') END DESC,
         updated_at DESC`
     );
     return rows;

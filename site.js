@@ -172,12 +172,6 @@ function raceFastestLapHolder(s){
 // ---------- Helpers génériques ----------
 const labelsLegacy={accueil:'Accueil',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
 const labelsHub={accueil:'Accueil',global:'Pilotes',classement:'Classements',manches:'Résultats',pilotes:'Pilotes',admin:'Administration'};
-function pageKey(){
-  if(!backendMulti)return page;
-  // 'accueil' et 'hub' désignent tous les deux la page d'accueil du championnat courant
-  if(page==='accueil'||page==='hub')return 'accueil';
-  return page;
-}
 function labels(){return backendMulti?labelsHub:labelsLegacy}
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -1524,86 +1518,6 @@ function globalRatingAudit(r){
   return `<details class="panel drv-global-detail" style="margin:16px 0"><summary>Calcul du Global · 40 courses + 3 jokers</summary><p class="note">${esc(globalRatingStatus(r))}. ${r.jokers?.length?'Jokers sportifs : '+r.jokers.map(j=>esc(j.label)).join(', ')+'. Leur propreté reste comptée.':'Aucun joker avant 40 courses.'} Propreté : examen Commission en priorité ; sinon détection automatique GDSP — chaque cut +2 (pénalité serveur à partir de 3 cuts en double course / 5 en format 1 h), choc arrière à fort delta de vitesse avec ≥ 1,5 s perdue pour la victime : retrait = secondes perdues ÷ 2, côte à côte non comptabilisée. Une rentrée dangereuse de la voiture heurtée après une sortie n’est pas détectable automatiquement : la Commission tranche à l’examen. Une décision non qualifiée est indisponible, pas une faute nulle. Aucun incident détecté ni examen : 100, aucun retrait connu. Un axe sans données utilise 50 (neutre). Real Penalty : journaux non importés, DT / Stop & Go non évalués.</p><p class="note">${r.returned} restitution(s) / attente(s) validée(s) dans la fenêtre. Les qualificatifs de niveau restent indicatifs tant que les données sont partielles.</p>${table(['Course','Date','Retenue','Propreté / 100','Examen'],r.window.map(x=>`<tr><td>${esc(x.label)}</td><td>${date(x.date)}</td><td>${x.joker?'Joker sportif':'Oui'}</td><td>${Number.isFinite(x.axes.proprete)?x.axes.proprete.toFixed(1):'Indisponible'}</td><td>${x.conduct.pending?'Décision à qualifier':x.conduct.reviewed?'Examinée : '+esc(x.conduct.reason||''):x.conduct.auto?'Détection auto'+(x.conduct.cuts?' · '+x.conduct.cuts+' cut(s)':'')+(x.conduct.incidents?' · '+x.conduct.incidents+' choc(s)':'')+(!x.conduct.cuts&&!x.conduct.incidents?' · aucun incident':''):'Détection auto (100)'}</td></tr>`))}</details>`;
 }
 
-// Compute standings for an event without touching global sessions/penMap
-function computeEventStandings(sArr,penMapArg,cfg){
-  const sess=sArr.map(s=>({...s,results:s.results.map(r=>({...r}))}));
-  // Group rounds by date
-  const rMap={};sess.filter(s=>s&&s.date).forEach(s=>(rMap[s.date.slice(0,10)]??=[]).push(s));
-  const rs=Object.entries(rMap).sort().map(([d,s],i)=>({date:d,sessions:s,track:s[0].track,number:i+1}));
-  const scale=cfg.pointsScale||DEFAULT_POINTS.pointsScale;
-  const minPct=cfg.minPercentDistance??0.75;
-  const doubleLong=cfg.doubleLongRaces!==false;
-  const longMin=cfg.longRaceMinutes||60;
-  const pole=cfg.polePoints||0;
-  const map=new Map();
-  for(const s of sess)for(const r of s.results){if(!map.has(r.id))map.set(r.id,{id:r.id,name:r.name,team:r.team||'',eventTotal:0,wins:0,podiums:0,rounds:[]})}
-  // Apply penalties
-  function applyPens(sessObj,rIdx,sIdx){
-    sessObj.results.forEach(y=>{y.comTimeAdd=0;y.comDQ=false});
-    for(const k in penMapArg){
-      const [rj,sj,did]=k.split(':');
-      if(+rj!==rIdx||+sj!==sIdx)continue;
-      const y=sessObj.results.find(x=>x.id===did);if(!y)continue;
-      const adj=penMapArg[k];
-      if(adj.dq)y.comDQ=true;
-      else if(typeof adj.timeAdd==='number'&&adj.timeAdd!==0)y.comTimeAdd=(y.comTimeAdd||0)+adj.timeAdd*1000;
-    }
-  }
-  for(let j=0;j<rs.length;j++){
-    const r=rs[j];
-    const races=r.sessions.filter(s=>s.type==='RACE');
-    // Heuristic: 1 race = endurance/double points
-    const isLong=races.length===1&&doubleLong;
-    const mult=isLong?2:1;
-    let poleId=null;
-    for(let si=0;si<r.sessions.length;si++){
-      const s=r.sessions[si];
-      applyPens(s,j,si);
-      if(s.type==='QUALIFY'){
-        const qPole=s.results.filter(p=>!p.disqualified&&!p.comDQ&&(p.laps||0)>=2&&Number.isFinite(p.best)&&p.best>0)
-          .sort((a,b)=>(a.best+(a.comTimeAdd||0))-(b.best+(b.comTimeAdd||0)))[0];
-        poleId=qPole?qPole.id:null;
-      }
-      if(s.type==='RACE'){
-        // Sort
-        const arr=s.results.map(x=>{
-          let base=Number.isFinite(x.time)?x.time:10**18;
-          let sn=Number(x.penaltyTime)||0;let et=base+sn/1e6;
-          if(x.lapPenalty)et=10**18;
-          return {...x,_eff:et};
-        });
-        arr.forEach(x=>{x._t=x._eff+(x.comTimeAdd||0);x._dq=x.disqualified||x.comDQ});
-        arr.sort((a,b)=>(a._dq?1:0)-(b._dq?1:0)||b.laps-a.laps||a._t-b._t);
-        const win=arr.find(p=>!p._dq&&Number.isFinite(p._t));
-        let cls=0;
-        arr.forEach((p,i)=>{
-          const d=map.get(p.id);if(!d)return;
-          let pts=0;
-          const finished=!p._dq&&win&&Number.isFinite(p._t)&&p._t>=win._t&&p.laps>=win.laps*minPct;
-          if(finished){
-            cls++;
-            pts=(scale[cls-1]||0)*mult;
-            if(cls===1)d.wins++;
-            if(cls<=3)d.podiums++;
-          }
-          d.eventTotal+=pts;
-          if(d.rounds.length<=j)d.rounds.push(0);
-          d.rounds[j]+=pts;
-        });
-      }
-    }
-    if(poleId&&pole){
-      const d=map.get(poleId);
-      if(d){d.eventTotal+=pole*mult;if(d.rounds.length<=j)d.rounds.push(0);d.rounds[j]+=pole*mult;}
-    }
-  }
-  const ptsAdj=championshipPointsMap(penMapArg);
-  ptsAdj.forEach((delta,did)=>{
-    const d=map.get(did);
-    if(d)d.eventTotal+=delta;
-  });
-  return [...map.values()];
-}
 
 // Home for legacy mode OR when an event is loaded (becomes that event's "home")
 function home(){
@@ -1647,11 +1561,6 @@ function carModel(name){
 }
 function number(name){let l=livery(name);return l&&l[2]?`<span class="race-number">${esc(l[2])}</span>`:'—'}
 
-// Per-event points helper using current pointsConfig()
-function baseFull(place,multiplier){
-  const sc=pointsConfig().pointsScale||DEFAULT_POINTS.pointsScale;
-  return (sc[place-1]||0)*multiplier;
-}
 
 function championshipPointsMap(pm){
   if(typeof window!=='undefined'&&typeof window.championshipPointsAdjustments==='function'){
@@ -2616,9 +2525,6 @@ function circuitSessionGroupHasResults(group){
 function circuitRoundResultsGroup(r,circuitList,sessionRounds){
   return circuitRoundSessions(r,circuitList,sessionRounds).find(circuitSessionGroupHasResults)||null;
 }
-function circuitRoundHasResults(r,circuitList,sessionRounds){
-  return !!circuitRoundResultsGroup(r,circuitList,sessionRounds);
-}
 /** Retrouve l'index de la manche importée correspondant à une fiche circuit. */
 function circuitRoundIndex(r){
   if(!r)return -1;
@@ -2630,9 +2536,6 @@ function circuitRoundIndex(r){
   }
   const aliases=circuitTrackAliases(r);
   return rs.findIndex(x=>aliases.includes(normalizeCircuitTrackName(x.track)));
-}
-function circuitCountryCode(country){
-  return ({ 'Autriche': 'AUT', 'Canada': 'CAN', 'U.S.A.': 'USA', 'USA': 'USA', 'Mexique': 'MEX' })[country] || '—';
 }
 /** Entier formaté à la française (séparateur d'espace insécable). */
 const nb = (v, d = 0) => (v == null || !Number.isFinite(Number(v))) ? '—' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -4222,7 +4125,6 @@ function ratingCard(id){
       }).join('');
   return `<div class="panel drv-rating-card"><div class="drv-rating-head"><div><div class="eyebrow">Évaluation de performance · provisoire</div><h2>Niveau ${r.level} <span style="font-family:Arial;font-size:13px;color:#6d726c">/ 4</span> ${gdspTip(PROFILE_TIPS.scoreEvent,'gdsp-tip-left')}</h2><p class="note" style="margin:4px 0 0">${r.count} course(s) exploitables · ${ratings.length} pilotes évalués</p></div><div class="drv-score-badge"><strong>${r.score.toFixed(1)}</strong><span>Score / 100</span></div></div>${bars}<div class="drv-gauge-legend"><span><i class="dot dot-hi"></i>≥ 70 Point fort</span><span><i class="dot dot-mid"></i>45–69 Solide</span><span><i class="dot dot-lo"></i>&lt; 45 À travailler</span><span>┆ Repère 50</span></div></div>`;
 }
-function plotHistory(metrics,mode){if(!metrics.length)return '<p class="note">Aucune course disponible.</p>';let w=700,h=190,left=42,right=20,top=16,bottom=42,vals=metrics.map(m=>mode==='position'?m.position:m.collisions),max=Math.max(mode==='position'?5:1,...vals),x=i=>left+(metrics.length===1?(w-left-right)/2:i*(w-left-right)/(metrics.length-1)),y=v=>mode==='position'?top+(v-1)*(h-top-bottom)/Math.max(max-1,1):top+(max-v)*(h-top-bottom)/max;let line=vals.map((v,i)=>`${x(i)},${y(v)}`).join(' '),ticks=[1,Math.ceil(max/2),max].filter((v,i,a)=>a.indexOf(v)===i);let grid=ticks.map(t=>`<line x1="${left}" y1="${y(t)}" x2="${w-right}" y2="${y(t)}" stroke="#d8cdbb"/><text x="${left-8}" y="${y(t)+4}" text-anchor="end" font-size="11" fill="#69756e">${t}</text>`).join('');let points=vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="#9c3021"><title>${esc(track(metrics[i].race.track))} — ${date(metrics[i].race.date)} : ${v}</title></circle><text x="${x(i)}" y="${h-17}" text-anchor="middle" font-size="10" fill="#69756e">C${i+1}</text>`).join('');return `<svg viewBox="0 0 ${w} ${h}" role="img" style="width:100%;height:auto;display:block">${grid}<polyline fill="none" stroke="#a83729" stroke-width="2.5" points="${line}"/>${points}</svg><p class="note">${metrics.map((m,i)=>`C${i+1} : ${esc(track(m.race.track))} · ${date(m.race.date)}`).join(' &nbsp; / &nbsp; ')}</p>`}
 function drivers(){
   if(backendMulti&&!eventContext)return hub();
   let ds=eventDrivers();
@@ -4388,32 +4290,6 @@ async function saveRemote(){
 }
 
 
-async function copyCmMissingContentIni(){
-  const ta=document.getElementById('cm-missing-content-ini');
-  if(!ta)return;
-  ta.focus();ta.select();
-  try{
-    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(ta.value);
-    else if(document.execCommand)document.execCommand('copy');
-  }catch(_){/* ignore */}
-}
-function injectCmMissingContentDraft(){
-  const ini=String(cmMissingContentState?.cspContentIni||document.getElementById('cm-missing-content-ini')?.value||'').trim();
-  const cspInput=document.querySelector('#cm-server-result [data-cm-csp], #cm-server-result [data-cm-csp-draft]');
-  if(!ini)return alert('Publie d’abord les archives ZIP pour obtenir le bloc [CONTENT].');
-  if(!cspInput)return alert('Clique d’abord sur « Consulter » ci-dessus pour ouvrir le brouillon du serveur, ou colle directement le bloc dans csp_extra_options.ini.');
-  const existing=String(cspInput.value||'').replace(/\r\n?/g,'\n');
-  const kept=[];let skip=false;
-  for(const line of existing.split('\n')){
-    if(/^;\s*---\s*Install missing content/i.test(line))continue;
-    const m=line.match(/^\s*\[([^\]]+)\]\s*$/);
-    if(m)skip=m[1].trim().toUpperCase()==='CONTENT';
-    if(!skip)kept.push(line);
-  }
-  const prefix=kept.join('\n').trim();
-  cspInput.value=(prefix?prefix+'\n\n':'')+ini+'\n';
-  alert(cspInput.hasAttribute('data-cm-csp-draft')?'Bloc [CONTENT] préparé dans la zone CSP locale. Copie-le ensuite dans Content Manager.':'Bloc [CONTENT] inséré dans le brouillon Extra options CSP (pense à vérifier et enregistrer le brouillon).');
-}
 // Onglets atteignables par un lien direct /admin?tool=… (mêmes entrées que le
 // menu Administration) : les liens partagés n'ouvrent que ces écrans connus.
 const ADMIN_LINK_TOOLS=['desk','general','telemetry','servers','race-control'];
@@ -5040,7 +4916,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=28','/assets/site-admin.js?v=1'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=28','/assets/site-admin.js?v=2'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
