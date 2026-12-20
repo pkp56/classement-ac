@@ -1,8 +1,8 @@
 'use strict';
 // Le cache contient uniquement la coque publique. Jamais les API, sessions,
 // classements ou réponses d'administration : aucune donnée périmée hors ligne.
-const CACHE='gdsp-mobile-shell-v49';
-const SHELL=['/mobile/','/mobile/mobile.css?v=23','/mobile/mobile.js?v=37','/mobile/results-engine.js?v=9','/mobile/event-views.js?v=10','/assets/global-rating.js?v=9','/assets/entrant-roles.js?v=1','/assets/event-car-filter.js?v=2','/assets/driver-flags.js?v=2','/assets/icons/server.svg','/assets/icons/stopwatch.svg','/assets/icons/ticket.svg','/assets/icons/car.svg','/assets/icons/flag.svg','/assets/icons/download.svg','/assets/icons/chat.svg','/assets/icons/link.svg','/assets/trueskill-rating.js?v=1','/assets/trueskill-gdsp.js?v=1','/mobile/profile-engine.js?v=12','/mobile/profile-views.js?v=23','/patches-v71.js?v=98','/mobile/icons/icon-192.png','/mobile/icons/icon-512.png','/mobile/icons/icon-maskable-512.png','/mobile/manifest.webmanifest'];
+const CACHE='gdsp-mobile-shell-v50';
+const SHELL=['/mobile/','/mobile/mobile.css?v=23','/mobile/mobile.js?v=37','/mobile/results-engine.js?v=9','/mobile/event-views.js?v=10','/assets/global-rating.js?v=9','/assets/entrant-roles.js?v=1','/assets/event-car-filter.js?v=2','/assets/driver-flags.js?v=2','/assets/icons/server.svg','/assets/icons/stopwatch.svg','/assets/icons/ticket.svg','/assets/icons/car.svg','/assets/icons/flag.svg','/assets/icons/download.svg','/assets/icons/chat.svg','/assets/icons/link.svg','/assets/trueskill-rating.js?v=1','/assets/trueskill-gdsp.js?v=1','/mobile/profile-engine.js?v=12','/mobile/profile-views.js?v=24','/patches-v71.js?v=98','/mobile/icons/icon-192.png','/mobile/icons/icon-512.png','/mobile/icons/icon-maskable-512.png','/mobile/manifest.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('gdsp-mobile-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

@@ -20,7 +20,7 @@
   function levelBadge(level,large=false){
     const names={1:'lvl1-elite',2:'lvl2-confirme',3:'lvl3-inter',4:'lvl4-debut'},name=names[level];
     if(!name||!Number.isInteger(level))return '';
-    return `<picture class="global-level-badge${large?' large':''}"><source type="image/webp" srcset="/assets/${name}.webp?v=27"><img src="/assets/${name}.png?v=26" alt="${esc('Niveau '+level+' · '+levels[level])}" width="${large?72:40}" height="${large?72:40}" loading="lazy"></picture>`;
+    return `<picture class="global-level-badge${large?' large':''}"><source type="image/webp" srcset="/assets/${name}.webp?v=28"><img src="/assets/${name}.jpg?v=28" alt="${esc('Niveau '+level+' · '+levels[level])}" width="${large?72:40}" height="${large?72:40}" loading="lazy"></picture>`;
   }
   const readable=s=>String(s||'Circuit inconnu').replace(/[_-]+/g,' ');
   function gauges(r,global,medians){
