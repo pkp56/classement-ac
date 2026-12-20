@@ -26,7 +26,6 @@ const http = require('http');
 const https = require('https');
 const { EventEmitter } = require('events');
 const { parsePacket, encode, SESSION_TYPE } = require('./acsp');
-const path = require('node:path');
 const {loadPitGeometry, updatePit} = require('./pit-detection');
 
 const STALE_AFTER_MS = 8000;      // plus de paquet depuis 8 s → liaison perdue
@@ -185,11 +184,9 @@ class LiveTimingCollector extends EventEmitter {
     const key=JSON.stringify([track,layout||'']);
     if(this.pitGeometryKey===key)return;
     this.pitGeometryKey=key; this.pitGeometry=null;
-    const serverRoot=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-    const content=String(process.env.GDSP_AC_CONTENT_ROOT||(serverRoot&&path.join(serverRoot,'..','content'))||'').trim();
-    const extra=String(process.env.GDSP_AC_EXTRA_CONTENT_ROOT||'').trim();
-    if(!content && !extra)return;
-    loadPitGeometry([content,extra],track,layout||'').then(geometry=>{
+    const roots=require('../lib/content-roots').trackContentRoots();
+    if(!roots.length)return;
+    loadPitGeometry(roots,track,layout||'').then(geometry=>{
       if(this.pitGeometryKey===key)this.pitGeometry=geometry;
     }).catch(()=>{});
   }

@@ -9,6 +9,9 @@
 //   configuration active des serveurs CM (`SERVER_00` / `SERVER_01`) et publiés
 //   explicitement par un administrateur peuvent être servis.
 // - Aucun lien symbolique/jonction n'est traversé dans un dossier de mod.
+// - `cm_content/content.json` n'est écrit ou supprimé que dans le dossier du
+//   préréglage visé, après sauvegarde de la version précédente dans le dossier
+//   privé. L'appelant vérifie avant que CM est fermé et le serveur arrêté.
 
 const fs = require('node:fs/promises');
 const fssync = require('node:fs');
@@ -281,6 +284,31 @@ function readRequiredFromConfig(configText) {
   };
 }
 
+const MAX_CM_JSON_BYTES = 1024 * 1024;
+function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
+}
+// Copie la version actuelle de `content.json` (si elle existe) dans le dossier
+// privé de sauvegarde, avant toute écriture ou suppression. Renvoie le nom du
+// fichier de sauvegarde, sans chemin, ou null s'il n'y avait rien à sauvegarder.
+async function backupCmContentJson({ backupRoot, publicRoot, label, file }) {
+  const st = await fs.lstat(file).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!st) return null;
+  if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_CM_JSON_BYTES) throw new Error('Fichier cm_content/content.json non sûr : vérifie-le dans Content Manager.');
+  if (typeof backupRoot !== 'string' || !path.isAbsolute(backupRoot)) throw new Error('Dossier de sauvegarde non configuré.');
+  await fs.mkdir(backupRoot, { recursive: true, mode: 0o700 });
+  const root = await fs.realpath(backupRoot);
+  if (publicRoot && isInside(await fs.realpath(publicRoot), root)) throw new Error('Dossier de sauvegarde non sûr.');
+  const data = await fs.readFile(file);
+  const name = `${label}-cm-content-${Date.now()}-${crypto.randomUUID()}.json`;
+  const handle = await fs.open(path.join(root, name), 'wx', 0o600);
+  try { await handle.writeFile(data); await handle.sync(); } finally { await handle.close(); }
+  const copy = await fs.readFile(path.join(root, name));
+  if (!copy.equals(data)) throw new Error('Sauvegarde de cm_content/content.json non vérifiée.');
+  return name;
+}
+
 function defaultCacheDir(rootDir) {
   return path.join(rootDir, 'data', 'cm-missing-content');
 }
@@ -431,8 +459,9 @@ async function inspectServerMods({ serverRoot, contentRoots, cacheDir, serverId,
  * écrit `data/cm-missing-content/<serverId>-manifest.json`, et optionnellement
  * dépose `cm_content/content.json` dans le dossier du préréglage CM si `writeCmContentJson` est vrai.
  */
-async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId, publicSiteUrl, writeCmContentJson = false }) {
+async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId, publicSiteUrl, writeCmContentJson = false, backupRoot = '', publicRoot = '' }) {
   if (!['local1', 'local2'].includes(serverId)) throw new Error('Serveur inconnu.');
+  if (writeCmContentJson && (typeof backupRoot !== 'string' || !path.isAbsolute(backupRoot))) throw new Error('Dossier de sauvegarde non configuré.');
   const { config } = await readFiles(serverRoot, serverId);
   const reqMods = readRequiredFromConfig(config);
   const serverCacheDir = path.join(cacheDir, serverId);
@@ -493,30 +522,25 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
   const realServer = await fs.realpath(serverRoot);
   const presetDir = path.join(realServer, 'presets', presetName);
   let cmContentWritten = false;
-  let cmCfgContentWritten = false;
+  let cmContentBackup = null;
   if (writeCmContentJson) {
+    // Un seul fichier, propre au préréglage : CM le lit dans le dossier du
+    // préréglage qu'il lance. `server/cfg` est commun aux deux serveurs, il
+    // n'y est plus rien écrit (sinon CM 2 écraserait le fichier de CM 1).
     const cmContentDir = path.join(presetDir, 'cm_content');
-    await fs.mkdir(cmContentDir, { recursive: true });
+    const dirStat = await fs.lstat(cmContentDir).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+    if (dirStat && (!dirStat.isDirectory() || dirStat.isSymbolicLink())) throw new Error('Dossier cm_content non sûr : vérifie-le dans Content Manager.');
+    if (!dirStat) await fs.mkdir(cmContentDir);
     const targetJson = path.join(cmContentDir, 'content.json');
+    cmContentBackup = await backupCmContentJson({ backupRoot, publicRoot, label: serverId, file: targetJson });
     const tmpJson = `${targetJson}.${crypto.randomUUID()}.tmp`;
-    await fs.writeFile(tmpJson, JSON.stringify(formats.contentJson, null, 2), 'utf8');
-    await fs.rename(tmpJson, targetJson);
-    cmContentWritten = true;
-
-    // Écrire également dans server/cfg/cm_content/content.json si server/cfg existe (support AssettoServer / ac-server-wrapper)
-    const cfgDir = path.join(realServer, 'cfg');
+    const body = JSON.stringify(formats.contentJson, null, 2);
     try {
-      const cfgStat = await fs.lstat(cfgDir);
-      if (cfgStat.isDirectory() && !cfgStat.isSymbolicLink()) {
-        const cfgCmDir = path.join(cfgDir, 'cm_content');
-        await fs.mkdir(cfgCmDir, { recursive: true });
-        const cfgTargetJson = path.join(cfgCmDir, 'content.json');
-        const cfgTmpJson = `${cfgTargetJson}.${crypto.randomUUID()}.tmp`;
-        await fs.writeFile(cfgTmpJson, JSON.stringify(formats.contentJson, null, 2), 'utf8');
-        await fs.rename(cfgTmpJson, cfgTargetJson);
-        cmCfgContentWritten = true;
-      }
-    } catch (_) { /* pas de dossier server/cfg */ }
+      await fs.writeFile(tmpJson, body, { encoding: 'utf8', flag: 'wx' });
+      await fs.rename(tmpJson, targetJson);
+    } finally { await fs.rm(tmpJson, { force: true }).catch(() => {}); }
+    if (await fs.readFile(targetJson, 'utf8') !== body) throw new Error('Vérification de cm_content/content.json après écriture échouée.');
+    cmContentWritten = true;
   }
 
   return {
@@ -524,7 +548,7 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
     updatedAt: manifest.updatedAt,
     items: builtItems,
     cmContentWritten,
-    cmCfgContentWritten,
+    cmContentBackup: Boolean(cmContentBackup),
     cmDetails: inspectServerDetailsState(config, presetDir),
     cspContentIni: formats.cspContentIni,
     contentJson: formats.contentJson
@@ -574,9 +598,22 @@ async function resolvePublishedModZip({ serverRoot, cacheDir, serverId, kind, id
  * deux serveurs si `serverId === 'all'`), et supprime optionnellement `cm_content/content.json`.
  * Ne touche JAMAIS aux dossiers `content/cars` ou `content/tracks` d'Assetto Corsa.
  */
-async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all', removeCmContentJson = false }) {
+async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all', removeCmContentJson = false, backupRoot = '', publicRoot = '' }) {
   const targets = serverId === 'all' ? ['local1', 'local2'] : (['local1', 'local2'].includes(serverId) ? [serverId] : []);
   if (!targets.length) throw new Error('Serveur inconnu.');
+  // Fichiers content.json à retirer : sauvegardés tous avant la première suppression.
+  const cmJsonTargets = [];
+  if (removeCmContentJson) {
+    if (typeof backupRoot !== 'string' || !path.isAbsolute(backupRoot)) throw new Error('Dossier de sauvegarde non configuré.');
+    if (!serverRoot || !path.isAbsolute(serverRoot)) throw new Error('Lecture des serveurs non configurée.');
+    const realServer = await fs.realpath(serverRoot);
+    for (const sid of targets) {
+      cmJsonTargets.push({ label: sid, file: path.join(realServer, 'presets', sid === 'local1' ? 'SERVER_00' : 'SERVER_01', 'cm_content', 'content.json') });
+    }
+    // Ancien fichier commun écrit par les versions précédentes : retiré seulement pour les deux serveurs.
+    if (serverId === 'all') cmJsonTargets.push({ label: 'cfg', file: path.join(realServer, 'cfg', 'cm_content', 'content.json') });
+    for (const item of cmJsonTargets) item.backup = await backupCmContentJson({ backupRoot, publicRoot, label: item.label, file: item.file });
+  }
 
   let deletedFiles = 0;
   let freedBytes = 0;
@@ -599,21 +636,11 @@ async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all'
       await fs.rm(manifestFile, { force: true }).catch(() => {});
       deletedFiles++;
     }
-    if (removeCmContentJson && serverRoot && path.isAbsolute(serverRoot)) {
-      try {
-        const presetName = sid === 'local1' ? 'SERVER_00' : 'SERVER_01';
-        const realServer = await fs.realpath(serverRoot);
-        const candidates = [path.join(realServer, 'presets', presetName, 'cm_content', 'content.json')];
-        if (serverId === 'all') candidates.push(path.join(realServer, 'cfg', 'cm_content', 'content.json'));
-        for (const targetJson of candidates) {
-          const st = await fs.lstat(targetJson).catch(() => null);
-          if (st && st.isFile() && !st.isSymbolicLink()) {
-            await fs.rm(targetJson, { force: true });
-            cmJsonRemoved++;
-          }
-        }
-      } catch (_) { /* ignore */ }
-    }
+  }
+  for (const item of cmJsonTargets) {
+    if (!item.backup) continue; // rien à supprimer
+    await fs.rm(item.file, { force: true });
+    cmJsonRemoved++;
   }
 
   return { ok: true, clearedServers: targets, deletedFiles, freedBytes, cmJsonRemoved };

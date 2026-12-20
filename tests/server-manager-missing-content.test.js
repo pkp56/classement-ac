@@ -91,9 +91,10 @@ test('Empaquetage ZIP et filtrage Kunos : crée une archive extractible dans con
 
   const published = await missingContent.publishServerMods({
     serverRoot, contentRoots: [contentRoot], cacheDir, serverId: 'local1',
-    publicSiteUrl: 'https://gdsp.duckdns.org', writeCmContentJson: true
+    publicSiteUrl: 'https://gdsp.duckdns.org', writeCmContentJson: true, backupRoot: path.join(dir, 'backups')
   });
   assert.equal(published.cmContentWritten, true);
+  assert.equal(published.cmContentBackup, false, 'aucun fichier précédent à sauvegarder');
   assert.match(published.cspContentIni, /\[CONTENT\]/);
   assert.match(published.cspContentIni, /CAR_oneweek_porsche_912_r = https:\/\/gdsp\.duckdns\.org\/api\/public\/cm-mods\/local1\/cars\/oneweek_porsche_912_r\.zip/);
   assert.match(published.cspContentIni, /TRACK = https:\/\/gdsp\.duckdns\.org\/api\/public\/cm-mods\/local1\/tracks\/sugo_sportsland\.zip/);
@@ -227,7 +228,8 @@ test('Routes HTTP missing-content : auth admin pour publier, téléchargement ZI
       PUBLIC_SITE_URL: `http://127.0.0.1:${port}`,
       GDSP_AC_SERVER_ROOT: serverRoot,
       GDSP_AC_CONTENT_ROOT: contentRoot,
-      GDSP_CM_MODS_CACHE_DIR: cacheDir
+      GDSP_CM_MODS_CACHE_DIR: cacheDir,
+      GDSP_CM_WRITES_ENABLED: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -258,6 +260,26 @@ test('Routes HTTP missing-content : auth admin pour publier, téléchargement ZI
   });
   assert.equal(pubRes.status, 200);
   const pubData = await pubRes.json();
+  assert.equal(pubData.cmContentWritten, false);
+  // Écriture de content.json demandée : mêmes conditions que les INI (Windows, CM fermé…).
+  if (process.platform !== 'win32') {
+    const refused = await fetch(`${base}/api/server-manager/presets/local1/missing-content/publish`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ writeCmContentJson: true })
+    });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /uniquement sous Windows/);
+    await assert.rejects(fs.access(path.join(serverRoot, 'presets', 'SERVER_00', 'cm_content', 'content.json')));
+    // Sans valeur explicite, rien n'est écrit même avec l'interrupteur actif.
+    const implicit = await fetch(`${base}/api/server-manager/presets/local1/missing-content/publish`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert.equal(implicit.status, 200);
+    assert.equal((await implicit.json()).cmContentWritten, false);
+  }
   assert.match(pubData.cspContentIni, /CAR_lola_t290/);
 
   // Un pilote (sans auth !) avec Content Manager peut maintenant télécharger directement le ZIP
@@ -487,7 +509,7 @@ test('Voitures et skins avec points ou espaces, suppression/remplacement des pla
   assert.equal(capturedPayload.entryChanges.filter(c => c.operation === 'add').length, 3);
 });
 
-test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte Via ID in name (x:...) et écrit aussi dans server/cfg/cm_content', async t => {
+test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte Via ID in name (x:...) et n’écrit que dans le préréglage, après sauvegarde', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-details-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
 
@@ -506,6 +528,10 @@ test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte 
     '[CAR_0]\nMODEL=b16v_renault_11_turbo_gr.a\nSKIN=01\n'
   );
 
+  const backupRoot = path.join(dir, 'backups');
+  await fs.mkdir(path.join(serverRoot, 'presets', 'SERVER_01', 'cm_content'), { recursive: true });
+  await fs.writeFile(path.join(serverRoot, 'presets', 'SERVER_01', 'cm_content', 'content.json'), '{"ancien":true}');
+
   // Voiture sans champ "version" dans ui_car.json
   const carDir = path.join(contentRoot, 'cars', 'b16v_renault_11_turbo_gr.a', 'ui');
   await fs.mkdir(carDir, { recursive: true });
@@ -522,17 +548,23 @@ test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte 
     cacheDir,
     serverId: 'local2',
     publicSiteUrl: 'https://gdsp.duckdns.org',
-    writeCmContentJson: true
+    writeCmContentJson: true,
+    backupRoot
   });
 
   assert.equal(published.cmContentWritten, true);
-  assert.equal(published.cmCfgContentWritten, true);
+  assert.equal(published.cmContentBackup, true);
+  assert.equal(Object.hasOwn(published, 'cmCfgContentWritten'), false);
   assert.equal(published.cmDetails.detailsActiveInServerName, true);
   assert.equal(published.cmDetails.mode, 'name-id');
 
   const presetJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'presets', 'SERVER_01', 'cm_content', 'content.json'), 'utf8'));
-  const cfgJson = JSON.parse(await fs.readFile(path.join(serverRoot, 'cfg', 'cm_content', 'content.json'), 'utf8'));
-  assert.deepEqual(presetJson, cfgJson);
+  // server/cfg est commun aux deux serveurs : rien n'y est écrit.
+  await assert.rejects(fs.access(path.join(serverRoot, 'cfg', 'cm_content', 'content.json')));
+  // L'ancienne version du préréglage est sauvegardée à l'identique dans le dossier privé.
+  const saved = (await fs.readdir(backupRoot)).filter(f => /^local2-cm-content-.*\.json$/.test(f));
+  assert.equal(saved.length, 1);
+  assert.equal(await fs.readFile(path.join(backupRoot, saved[0]), 'utf8'), '{"ancien":true}');
 
   // Aucune version inventée ("1.0") pour la Renault 11 qui n'avait pas de champ version
   assert.equal(Object.hasOwn(presetJson.cars['b16v_renault_11_turbo_gr.a'], 'version'), false);
@@ -547,3 +579,39 @@ test('cm_content/content.json : omet "version" si le mod n’en a pas, détecte 
 
 
 
+
+test('cm_content/content.json : écriture refusée sans dossier de sauvegarde, suppression sauvegardée et ancien fichier commun retiré pour les deux serveurs', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-json-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const serverRoot = path.join(dir, 'server'), cacheDir = path.join(dir, 'cache'), backupRoot = path.join(dir, 'backups');
+  for (const preset of ['SERVER_00', 'SERVER_01']) {
+    await fs.mkdir(path.join(serverRoot, 'presets', preset, 'cm_content'), { recursive: true });
+    await fs.writeFile(path.join(serverRoot, 'presets', preset, 'server_cfg.ini'), '[SERVER]\nNAME=GDSP\nTRACK=monza\nCARS=ks_bmw_m3_e30\n');
+    await fs.writeFile(path.join(serverRoot, 'presets', preset, 'entry_list.ini'), '[CAR_0]\nMODEL=ks_bmw_m3_e30\n');
+    await fs.writeFile(path.join(serverRoot, 'presets', preset, 'cm_content', 'content.json'), `{"preset":"${preset}"}`);
+  }
+  await fs.mkdir(path.join(serverRoot, 'cfg', 'cm_content'), { recursive: true });
+  await fs.writeFile(path.join(serverRoot, 'cfg', 'cm_content', 'content.json'), '{"commun":true}');
+
+  await assert.rejects(missingContent.publishServerMods({
+    serverRoot, contentRoots: [path.join(dir, 'content')], cacheDir, serverId: 'local1', publicSiteUrl: 'https://gdsp.duckdns.org', writeCmContentJson: true
+  }), /Dossier de sauvegarde non configuré/);
+  await assert.rejects(missingContent.clearPublishedServerMods({ serverRoot, cacheDir, serverId: 'local1', removeCmContentJson: true }), /Dossier de sauvegarde non configuré/);
+  assert.equal(await fs.readFile(path.join(serverRoot, 'presets', 'SERVER_00', 'cm_content', 'content.json'), 'utf8'), '{"preset":"SERVER_00"}');
+
+  // Un seul serveur : son fichier seulement, l'ancien fichier commun reste.
+  const one = await missingContent.clearPublishedServerMods({ serverRoot, cacheDir, serverId: 'local1', removeCmContentJson: true, backupRoot });
+  assert.equal(one.cmJsonRemoved, 1);
+  await assert.rejects(fs.access(path.join(serverRoot, 'presets', 'SERVER_00', 'cm_content', 'content.json')));
+  await fs.access(path.join(serverRoot, 'presets', 'SERVER_01', 'cm_content', 'content.json'));
+  await fs.access(path.join(serverRoot, 'cfg', 'cm_content', 'content.json'));
+
+  // Les deux serveurs : le fichier restant et l'ancien fichier commun.
+  const all = await missingContent.clearPublishedServerMods({ serverRoot, cacheDir, serverId: 'all', removeCmContentJson: true, backupRoot });
+  assert.equal(all.cmJsonRemoved, 2);
+  await assert.rejects(fs.access(path.join(serverRoot, 'cfg', 'cm_content', 'content.json')));
+  const saved = (await fs.readdir(backupRoot)).sort();
+  assert.equal(saved.length, 3);
+  const contents = await Promise.all(saved.map(f => fs.readFile(path.join(backupRoot, f), 'utf8')));
+  assert.deepEqual(contents.sort(), ['{"commun":true}', '{"preset":"SERVER_00"}', '{"preset":"SERVER_01"}']);
+});
