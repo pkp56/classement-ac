@@ -312,7 +312,7 @@
   if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,candidate=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
-  const request=async path=>{const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};
+  const request=async path=>{const r=await fetch(path,{cache:'no-cache',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};
   // Annuaire global des pilotes (nationalités → drapeaux), commun à tous les événements.
   // Un échec ne bloque jamais l'affichage : sans annuaire, pas de drapeau.
   let globalDriversPromise=null;
@@ -341,7 +341,7 @@
     const events=await Promise.all(all.map(async item=>{
       try{
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
-        let response;try{response=await fetch('/api/events/'+encodeURIComponent(item.slug),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}finally{clearTimeout(timer);}
+        let response;try{response=await fetch('/api/events/'+encodeURIComponent(item.slug),{cache:'no-cache',credentials:'same-origin',signal:controller.signal});}finally{clearTimeout(timer);}
         if(!response.ok)throw new Error('HTTP '+response.status);
         const ev=await response.json();if(!ev||ev.slug!==item.slug||isDeletedEvent(ev,readDeletedEvents())||!ev.data||typeof ev.data!=='object')throw new Error('réponse invalide');
         return filteredEvent(ev);

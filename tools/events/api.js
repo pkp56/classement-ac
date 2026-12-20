@@ -197,6 +197,12 @@ CREATE INDEX IF NOT EXISTS idx_gdsp_events_kind ON gdsp_events(kind);
 `;
 
 /** Store PostgreSQL minimal : mêmes requêtes que l'ancien backend. */
+// Données publiques identiques pour tous : le navigateur peut garder une copie
+// mais doit la revalider à chaque lecture (ETag → 304 sans corps si rien n'a
+// changé). Le classement global recharge ainsi chaque événement sans le
+// retélécharger.
+const PUBLIC_EVENT_CACHE = 'private, no-cache';
+
 class EventStore {
   constructor(pool) {
     this.pool = pool;
@@ -441,7 +447,9 @@ function mountEventRoutes(app, deps) {
     try {
       const store = await storeOrDelegate(next,res);
       if (!store) return undefined;
-      return res.json({ events: await store.list() });
+      const events = await store.list();
+      res.set('Cache-Control', PUBLIC_EVENT_CACHE);
+      return res.json({ events });
     } catch (e) {
       console.error('GET events:', e.message);
       return res.status(500).json({ error: 'Impossible de lister les événements.' });
@@ -455,6 +463,7 @@ function mountEventRoutes(app, deps) {
       if (!store) return undefined;
       const event = await store.get(req.params.slug);
       if (!event) return res.status(404).json({ error: 'Événement introuvable.' });
+      res.set('Cache-Control', PUBLIC_EVENT_CACHE);
       return res.json(event);
     } catch (e) {
       console.error('GET event:', e.message);
