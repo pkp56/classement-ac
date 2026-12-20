@@ -2211,7 +2211,7 @@ function publicFailure(res,error) {
   if(status===503)res.set('Retry-After','60');
   res.status(status).type('html').send(seo.renderPage(getIndex(),{
     title:status===404?'Événement introuvable | GDSP':'GDSP — temporairement indisponible',
-    description:'Gentleman Drivers Project',noindex:true,interactive:false,
+    description:'Gentlemen Drivers Project',noindex:true,interactive:false,
     content:`<div class="panel"><h1>${status===404?'Événement introuvable':'Chargement temporairement indisponible'}</h1><p>Réessayez dans quelques instants.</p><a href="/">Accueil GDSP</a></div>`
   }));
 }
@@ -2228,7 +2228,7 @@ app.get(['/evenements/:slug','/evenements/:slug/circuit','/evenements/:slug/voit
   try {
     const ev=await publicJson('/api/events/'+encodeURIComponent(req.params.slug));
     if(!ev.slug||!ev.name)throw new Error('Invalid event data');
-    sendPublicPage(res,{title:ev.name+' | GDSP Assetto Corsa',description:String(ev.data?.eventInfo?.briefing||'Calendrier et présentation de '+ev.name+' — Gentleman Drivers Project.').slice(0,180),content:seo.eventContent(ev),canonical:PUBLIC_SITE_URL?PUBLIC_SITE_URL+seo.eventPath(ev.slug):null});
+    sendPublicPage(res,{title:ev.name+' | GDSP Assetto Corsa',description:String(ev.data?.eventInfo?.briefing||'Calendrier et présentation de '+ev.name+' — Gentlemen Drivers Project.').slice(0,180),content:seo.eventContent(ev),canonical:PUBLIC_SITE_URL?PUBLIC_SITE_URL+seo.eventPath(ev.slug):null});
   }catch(error){publicFailure(res,error)}
 });
 app.get('/robots.txt',(_req,res)=>res.type('text').send('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n'+(PUBLIC_SITE_URL?'Sitemap: '+PUBLIC_SITE_URL+'/sitemap.xml\n':'')));
