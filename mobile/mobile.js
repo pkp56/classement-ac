@@ -371,12 +371,27 @@
     }).join('');
     return `${back}<div class="eyebrow">Administration sécurisée · Windows</div><h1 class="page-title">Gestion des serveurs</h1><p class="muted">État et commandes des deux instances. Pour toute modification, consulte le brouillon, vérifie-le et confirme une sauvegarde.</p><button type="button" class="btn secondary" data-server-refresh>Actualiser l’état</button><p id="server-output" class="muted" role="status"></p><section class="panel"><div class="eyebrow">Avant le démarrage</div><h2>Vérification CM</h2><p>Contrôle la lecture du préréglage et l’état du serveur. Les réglages internes de Content Manager restent à confirmer manuellement.</p><button type="button" class="btn secondary" data-mobile-cm-preflight>Vérifier la configuration</button><div id="mobile-cm-preflight" role="status" aria-live="polite"></div></section>${cards}<section class="panel mobile-cm-editor"><div class="eyebrow">Configuration Content Manager</div><h2>Préréglage &amp; scripts CSP</h2><label for="mobile-cm-server">Serveur</label><select id="mobile-cm-server"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" data-mobile-cm-load>Consulter le préréglage</button><p class="muted">La consultation ne modifie aucun fichier. L’enregistrement reste soumis aux protections, à la sauvegarde privée et à l’état arrêté du serveur.</p><div id="mobile-cm-editor" aria-live="polite"></div><hr><h3>Ajouter des scripts CSP</h3><p class="muted">Ajoute les scripts sélectionnés au brouillon CSP chargé au-dessus. Aucun changement n’est enregistré sans confirmation.</p><label class="mobile-check"><input type="checkbox" data-mobile-script="rollingstart" checked> Départ progressif</label><label class="mobile-check"><input type="checkbox" data-mobile-script="telemetry" checked> Télémétrie</label><label class="mobile-check"><input type="checkbox" data-mobile-script="cleanliness" checked> Propreté</label><button type="button" class="btn secondary" data-mobile-add-scripts>Ajouter au brouillon CSP</button><p id="mobile-cm-script-status" class="muted" role="status"></p></section>`;
   }
+  // L'éditeur des serveurs CM (54 Ko) n'est utile qu'aux administrateurs :
+  // il est chargé à la première ouverture de Plus → Serveurs, pas au démarrage.
+  const SERVER_EDITOR_SRC='/assets/server-manager-editor.js?v=29';
+  let serverEditorPromise=null;
+  function loadServerEditor(){
+    if(window.gdspServerEditor)return Promise.resolve();
+    if(!serverEditorPromise)serverEditorPromise=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src=SERVER_EDITOR_SRC;
+      script.onload=()=>window.gdspServerEditor?resolve():reject(new Error('Éditeur des serveurs incomplet. Recharge l’application.'));
+      script.onerror=()=>{script.remove();reject(new Error('Éditeur des serveurs indisponible. Vérifie ta connexion puis réessaie.'));};
+      document.head.appendChild(script);
+    }).catch(error=>{serverEditorPromise=null;throw error;});
+    return serverEditorPromise;
+  }
   let mobileCmRequest=0;
   async function loadMobileCmPreset(){
     const select=document.getElementById('mobile-cm-server'),target=document.getElementById('mobile-cm-editor');
-    if(!select||!target||!window.gdspServerEditor)return;
+    if(!select||!target)return;
     const id=select.value,request=++mobileCmRequest;target.innerHTML='<p class="muted">Chargement du préréglage…</p>';
     try{
+      await loadServerEditor();
       const preset=await adminRequest('/api/server-manager/presets/'+encodeURIComponent(id));
       const inventory=await adminRequest('/api/server-manager/inventory').catch(()=>null);
       const csp=await adminRequest('/api/server-manager/presets/'+encodeURIComponent(id)+'/csp').catch(()=>null);
