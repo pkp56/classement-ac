@@ -156,7 +156,7 @@ function fakeApp() {
       headersSent: false,
       status(code) { this.statusCode = code; return this; },
       json(payload) { this.body = payload; this.headersSent = true; return this; },
-      set() { return this; }
+      set(name, value) { if (typeof name === 'string') { this.headers = this.headers || {}; this.headers[name] = value; } return this; }
     };
     // `next()` = « je n'ai pas de base, laisse le proxy répondre ».
     let delegated = false;
@@ -284,6 +284,8 @@ test('GET /api/events renvoie {events:[…]} avec les champs attendus par site.j
   assert.ok(Array.isArray(res.body.events));
   const ev = res.body.events[0];
   assert.deepEqual(Object.keys(ev).sort(), ['end_date', 'event_date', 'kind', 'name', 'points_config', 'slug', 'start_date', 'updated_at']);
+  // Revalidé à chaque lecture (ETag), sans cache partagé.
+  assert.equal(res.headers['Cache-Control'], 'private, no-cache');
 });
 
 test('GET /api/events : la requête SQL est valide (parenthèses équilibrées, pas de virgule avant FROM, alias uniques)', async () => {
@@ -316,6 +318,8 @@ test('GET /api/events/:slug renvoie data, points_config et updated_at', async ()
   assert.equal(res.body.slug, 'alpha-romeo-cup');
   assert.equal(res.body.kind, 'championship');
   assert.ok(Array.isArray(res.body.data.sessions));
+  // Le classement global relit chaque événement : un 304 évite de le retélécharger.
+  assert.equal(res.headers['Cache-Control'], 'private, no-cache');
 
   const missing = await harness.call('get', '/api/events/:slug', { body: { __param: 'inconnu-123' } });
   assert.equal(missing.statusCode, 404);

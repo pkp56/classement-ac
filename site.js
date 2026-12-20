@@ -436,7 +436,9 @@ async function switchEvent(slug){
 }
 
 // ---------- API helpers ----------
-async function apiGet(path,opts){const r=await authFetch(path,Object.assign({cache:'no-store',headers:{}},opts||{}));return r}
+// no-cache : toujours revalidé auprès du serveur, mais un 304 évite de
+// retélécharger un événement inchangé. Les routes privées restent en no-store côté serveur.
+async function apiGet(path,opts){const r=await authFetch(path,Object.assign({cache:'no-cache',headers:{}},opts||{}));return r}
 async function apiPost(path,body){
   const headers={'Content-Type':'application/json'};
   const r=await authFetch(path,{method:'POST',headers,body:body?JSON.stringify(body):undefined});
@@ -724,48 +726,8 @@ function fmt(t){if(!t||t<0||t>99999999)return '—';let m=Math.floor(t/60000),s=
 
 // ---------- Pénalités / tri ----------
 function findSessionIdx(sess){const rs=rounds();for(let i=0;i<rs.length;i++){const j=rs[i].sessions.indexOf(sess);if(j>=0)return [i,j]}return [-1,-1]}
-function applyCommissionToArr(arr,sess,rIdx,sIdx){
-  arr.forEach(y=>{y.comTimeAdd=0;y.comDQ=false;y.comWarning=false});
-  const rk=rIdx>=0?rIdx+':'+sIdx+':':null;
-  for(const k in penMap){
-    if(rk&&!k.startsWith(rk))continue;
-    const [rj,sj,did]=k.split(':');
-    if(rk&&(rj!=rIdx||sj!=sIdx))continue;
-    const rs2=rounds();
-    if(!rk){const r=rs2[+rj];if(!r||r.sessions[+sj]!==sess)continue}
-    const y=arr.find(x=>x.id===did);if(!y)continue;
-    const adj=penMap[k];
-    if(adj.dq)y.comDQ=true;
-    else if(typeof adj.timeAdd==='number'&&adj.timeAdd!==0)y.comTimeAdd=(y.comTimeAdd||0)+adj.timeAdd*1000;
-    if(adj.warning)y.comWarning=true;
-  }
-  return arr;
-}
-function sortSession(sess){
-  if(!sess)return [];
-  const [rIdx,sIdx]=findSessionIdx(sess);
-  let arr=sess.results.map(x=>{
-    let y=({...x});
-    let base=y.time;if(!Number.isFinite(base))base=10**18;
-    let serverNs=Number(y.penaltyTime)||0;
-    let et=base+serverNs/1e6;
-    if(y.lapPenalty)et=10**18;
-    if(Number.isFinite(y.efftime))et=y.efftime;
-    y._eff=et;return y;
-  });
-  applyCommissionToArr(arr,sess,rIdx,sIdx);
-  function effDQ(x){return x.disqualified||x.comDQ}
-  if(sess.type==='QUALIFY'){
-    arr.sort((a,b)=>{
-      const ab=Number.isFinite(a.best)&&a.best>0&&a.best<99999999?a.best:10**18;
-      const bb=Number.isFinite(b.best)&&b.best>0&&b.best<99999999?b.best:10**18;
-      return ab-bb;
-    });return arr;
-  }
-  arr.forEach(x=>{x._t=x._eff+(x.comTimeAdd||0);x._dq=effDQ(x)});
-  arr.sort((a,b)=>(a._dq?1:0)-(b._dq?1:0)||b.laps-a.laps||a._t-b._t);
-  return arr;
-}
+// applyCommissionToArr() et sortSession() sont définis par patches-v71.js
+// (moteur de résultats partagé avec le mobile), chargé après ce fichier.
 function tabs(items,active,fn){return `<div class="tabs">${items.map(([id,label])=>`<button class="${id===active?'active':''}" onclick="${fn}('${id}')">${label}</button>`).join('')}</div>`}
 function showrank(x){ranktab=x;render()}function showevent(x){eventtab=x;render()}
 
@@ -1755,95 +1717,8 @@ function pointsAdjCell(val){
   return `<td style="color:#3b6341;font-weight:700">+${n}</td>`;
 }
 
-// ---------- Classements (adapté au barème courant) ----------
-function calculate(){
-  sessions.forEach(s=>s.results.forEach(r=>{
-    delete r.comPenalty;delete r.comDQ;delete r.comWarning;delete r.adjustment;r.comTimeAdd=0;
-  }));
-  const warnCount=new Map();
-  for(const k in penMap){const adj=penMap[k];const did=k.split(':')[2];if(adj.warning)warnCount.set(did,(warnCount.get(did)||0)+1)}
-  sessions.forEach(race=>{
-    if(race.type!=='RACE')return;
-    race.results.forEach(p=>{
-      let base;
-      if(Number.isFinite(p._eff))base=p._eff;
-      else{let serverNs=Number(p.penaltyTime)||0;let bt=Number.isFinite(p.time)?p.time:10**18;base=bt+serverNs/1e6;if(p.lapPenalty)base=10**18}
-      p.finalTime=base+(p.comTimeAdd||0);p.finalDQ=p.disqualified||p.comDQ;
-    });
-  });
-  let rs=rounds(),ds=allDrivers(),map=new Map(ds.map(d=>[d.id,{...d,rounds:Array(rs.length).fill(0),merit:Array(rs.length).fill(0),details:[],warnings:warnCount.get(d.id)||0}]));
-  const cfg=pointsConfig();
-  const sc=cfg.pointsScale||DEFAULT_POINTS.pointsScale;
-  const polePts=cfg.polePoints||0;
-  const doubleLong=cfg.doubleLongRaces!==false;
-  const longMin=cfg.longRaceMinutes||60;
-  const minPct=cfg.minPercentDistance||0.75;
-  function effDQ(p){return p.finalDQ||p.disqualified||p.comDQ}
-  function raceTime(p){return p.finalTime!=null?p.finalTime:p.time}
-  function raceWin(race){return race.results.find(r=>!effDQ(r)&&Number.isFinite(raceTime(r)))}
-  function finishStatus(race,p){
-    if(effDQ(p))return {full:false};
-    let win=raceWin(race);if(!win)return {full:false};
-    let wl=win.laps,winEff=raceTime(win),eff=raceTime(p);
-    let finished=Number.isFinite(eff)&&Number.isFinite(winEff)&&eff>=winEff;
-    return {full:finished&&p.laps>=wl*minPct};
-  }
-  function fastestOfRace(race){
-    let b=Infinity,bid=null;
-    race.results.forEach(p=>{let s=finishStatus(race,p);if(s.full&&Number.isFinite(p.best)&&p.best>0&&p.best<b){b=p.best;bid=p.id}});
-    return bid;
-  }
-  for(let r of rs)for(let sess of r.sessions){if(sess.type==='RACE'||sess.type==='QUALIFY')sess.results=sortSession(sess)}
-  for(let j=0;j<rs.length;j++){
-    let r=rs[j],races=r.sessions.filter(s=>s.type==='RACE'),qual=r.sessions.find(s=>s.type==='QUALIFY'),multiplier=races.length===1&&doubleLong?2:1;
-    const qPole=qual&&qual.results.find(p=>{
-      const best=Number.isFinite(p._adjustedBest)?p._adjustedBest:p.best;
-      return !p.disqualified&&!p.comDQ&&!p.comDNS&&!p.comDNF&&!p._dq&&(p.laps||0)>=2&&Number.isFinite(best)&&best>0&&best<1e17;
-    });
-    for(let race of races){
-      let clsIdx=0;
-      race.results.forEach((p,i)=>{
-        let d=map.get(p.id);if(!d)return;
-        let s=finishStatus(race,p),pts=0,place=i+1;
-        if(s.full){clsIdx++;pts=(sc[clsIdx-1]||0)*multiplier}
-        if(effDQ(p))pts=0;
-        d.rounds[j]+=pts;
-        if(pts>0){
-          let mm=2*multiplier;
-          if(typeof p.grid==='number'&&p.grid>0){let gain=p.grid-place;if(gain>=6)mm+=3*multiplier;else if(gain>=4)mm+=2*multiplier;else if(gain>=2)mm+=1*multiplier}
-          d.merit[j]+=mm;
-        }
-      });
-    }
-    if(qPole&&polePts){
-      const d=map.get(qPole.id);
-      if(d)d.rounds[j]+=polePts*multiplier;
-    }
-  }
-  let before=new Map;map.forEach(d=>before.set(d.id,0));
-  for(let j=0;j<rs.length;j++){
-    let r=rs[j],races=r.sessions.filter(s=>s.type==='RACE'),multiplier=races.length===1&&doubleLong?2:1;
-    let sorted=[...before.entries()].sort((a,b)=>b[1]-a[1]);
-    sorted.forEach(([id])=>{let cur=before.get(id);before.set(id,sorted.findIndex(([,p])=>p===cur)+1)});
-    let qBest={};const qual=r.sessions.find(s=>s.type==='QUALIFY');if(qual)qual.results.forEach(p=>{if(Number.isFinite(p.best)&&p.best>0)qBest[p.id]=p.best});
-    for(let race of races){
-      let fid=fastestOfRace(race);
-      race.results.forEach((p,i)=>{
-        let d=map.get(p.id);if(!d)return;let s=finishStatus(race,p);if(!s.full)return;
-        if(p.id===fid)d.merit[j]+=1*multiplier;
-        if(qBest[p.id]&&Number.isFinite(p.best)&&p.best<qBest[p.id])d.merit[j]+=1*multiplier;
-        if(j>0){let prev=before.get(p.id);if(typeof prev==='number'){let better=prev-(i+1);if(better>3)d.merit[j]+=2*multiplier;else if(better>=3)d.merit[j]+=1*multiplier}}
-        if(!p.hasPenalty&&!p.penaltyTime&&!p.lapPenalty&&!p.disqualified&&!p.comDQ&&!(p.comTimeAdd>0))d.merit[j]+=1*multiplier;
-      });
-    }
-    map.forEach(d=>before.set(d.id,(before.get(d.id)||0)+d.rounds[j]));
-  }
-  const ptsAdj=championshipPointsMap(penMap);
-  return [...map.values()].map(d=>{
-    const pointsAdj=ptsAdj.get(d.id)||0;
-    return {...d,pointsAdj,total:d.rounds.reduce((a,b)=>a+b,0)+pointsAdj,joker:jokerTotal(d.rounds)+pointsAdj,meritTotal:d.merit.reduce((a,b)=>a+b,0)};
-  });
-}
+// ---------- Classements ----------
+// calculate() est défini par patches-v71.js (moteur de résultats partagé).
 function meritRows(){let rs=rounds(),ds=calculate();ds.sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));const isL=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;const carCol=isL?'Voiture':'Modèle';return table(['Pos.','N°','Pilote',carCol,...rs.map(x=>'M'+x.number),'Total mérite'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.merit.map(p=>`<td>${p}</td>`).join('')}<td><b>${d.meritTotal}</b></td></tr>`))}
 function ranking(){
   if(backendMulti&&!eventContext)return hub();
