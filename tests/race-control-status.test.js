@@ -64,7 +64,7 @@ test('Script servi : emplacement, empreinte et adresse d’envoi en fin de fichi
   const served = presets.injectOverrides(src, config, { slot: 3, label: 'Nuit' })
     + presets.servedTrailer({ slot: 3, label: 'Nuit "spéciale"', config, statusUrl: 'https://gdsp.duckdns.org/api/race-control/status', token: 'jeton-ne-doit-pas-sortir' });
   assert.match(served, /__GDSP_RS_SERVED__ = \{ slot = 3, label = "Nuit  spéciale", configHash = "[a-f0-9]{12}"/);
-  assert.match(served, /statusUrl = "https:\/\/gdsp\.duckdns\.org\/api\/race-control\/status" \}/);
+  assert.match(served, /statusUrl = "https:\/\/gdsp\.duckdns\.org\/api\/race-control\/status", penaltyUrl = "" \}/);
   assert.ok(!served.includes('jeton-ne-doit-pas-sortir'), 'aucun jeton dans le script public');
   assert.equal(presets.configHash({ a: 1, b: 2 }), presets.configHash({ b: 2, a: 1 }));
   assert.notEqual(presets.configHash({ a: 1 }), presets.configHash({ a: 2 }));
@@ -87,7 +87,7 @@ test('HTTP : le script envoie son état, la page le relit, aucun jeton dans le s
   const child = spawn(process.execPath, ['app.js'], {
     cwd: root,
     env: { ...process.env, PORT: String(port), LIVE_TIMING_ENABLED: 'false', EVENTS_SOURCE: 'local',
-      RC_PRESETS_FILE: presetsFile, RC_STATUS_FILE: statusFile, TELEMETRY_TOKEN: 'jeton-test', PUBLIC_SITE_URL: 'https://gdsp.example' },
+      RC_PRESETS_FILE: presetsFile, RC_STATUS_FILE: statusFile, RC_PENALTIES_FILE: tmpFile('pen.json'), TELEMETRY_TOKEN: 'jeton-test', PUBLIC_SITE_URL: 'https://gdsp.example' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   t.after(() => child.kill('SIGKILL'));
@@ -102,7 +102,7 @@ test('HTTP : le script envoie son état, la page le relit, aucun jeton dans le s
   assert.match(lua2, /^-- GDSP Rolling Start & Race Control/);
   const hash = presets.configHash({ paceKmh: 95 });
   assert.ok(lua2.includes(`__GDSP_RS_SERVED__ = { slot = 2, label = "GT3", configHash = "${hash}"`));
-  assert.ok(lua2.includes('statusUrl = "https://gdsp.example/api/race-control/status" }'));
+  assert.ok(lua2.includes('statusUrl = "https://gdsp.example/api/race-control/status", '));
   assert.ok(!lua2.includes('jeton-test'), 'le jeton télémétrie ne fuit pas dans le script public');
 
   const list = await (await fetch(base + '/api/race-control/presets')).json();
@@ -118,6 +118,13 @@ test('HTTP : le script envoie son état, la page le relit, aucun jeton dans le s
   assert.equal(status.servers.length, 1);
   assert.equal(status.servers[0].server, 'GDSP #1 Lola');
   assert.equal(status.servers[0].configHash, hash);
+  assert.ok(lua2.includes('penaltyUrl = "https://gdsp.example/api/race-control/penalty"'));
+  const penPost = await fetch(base + '/api/race-control/penalty', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ v: 'GDSP-RS 1.4.0', driver: 'Pilote A', server: 'GDSP #1', events: [{ seq: 1, action: 'dq', penalty: 'black_flag', reason: 'escalated' }] }) });
+  assert.equal(penPost.status, 200);
+  const pens = await (await fetch(base + '/api/race-control/penalties')).json();
+  assert.equal(pens.items.length, 1);
+  assert.equal(pens.items[0].needsCommission, true);
 
   const page = await (await fetch(base + '/race-control.html')).text();
   assert.match(page, /id="rcStatusList"/);
@@ -143,4 +150,30 @@ test('Page « En place » : écarts et faits affichés à partir de l’état re
   assert.match(text, /lancé 2x2, 1 tour\(s\) de formation, vert automatique, 90 km\/h/);
   assert.match(text, /activés, pas comptés dans cette séance/);
   assert.match(text, /NON appliquées par le jeu/);
+});
+
+test('Journal des pénalités : validé, dédoublonné, marqué « à reporter » pour la Commission', () => {
+  const { createPenaltyJournal, normalizeBatch } = require('../tools/race-control/penalties');
+  assert.ok(normalizeBatch({ v: 'autre', driver: 'X', events: [] }).error);
+  assert.ok(normalizeBatch({ v: 'GDSP-RS 1.4.0', driver: '', events: [] }).error);
+  const batch = { v: 'GDSP-RS 1.4.0', slot: 2, server: 'GDSP #1', track: 'spa', session: 3, sessionIndex: 2, driver: 'Jean <b>Dupont</b>\n', car: 'lola_t290',
+    events: [
+      { seq: 1, action: 'issued', penalty: 'drive_through', reason: 'cut', why: 'Limite cuts', lap: 4, cuts: 4 },
+      { seq: 2, action: 'time', penalty: 'time_penalty', reason: 'escalated', value: 10, lap: 8, native: 'absent' },
+      { seq: 3, action: 'pirater', penalty: 'drive_through' }
+    ] };
+  const journal = createPenaltyJournal({ file: tmpFile('pen.json') });
+  const now = Date.parse('2026-12-21T21:00:00Z');
+  assert.deepEqual({ ...journal.record(batch, { now }) }, { ok: true, added: 2 });
+  // Réponse perdue, même envoi répété : pas de doublon.
+  assert.equal(journal.record(batch, { now: now + 2000 }).added, 0);
+  const items = journal.list();
+  assert.equal(items.length, 2);
+  // Plus récent d'abord.
+  assert.equal(items[0].action, 'time');
+  assert.equal(items[0].needsCommission, true);
+  assert.equal(items[0].native, 'absent');
+  assert.equal(items[1].action, 'issued');
+  assert.equal(items[1].driver, 'Jean <b>Dupont</b>');
+  assert.equal(items[1].needsCommission, false);
 });

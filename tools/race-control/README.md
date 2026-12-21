@@ -62,6 +62,32 @@ au préalable la configuration et le message existants avant remplacement.
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
+## Cuts et pénalités (GDSP-RS 1.4.0)
+
+- **Les cuts comptent dans toute séance où le système est actif** (essais,
+  qualifs, course selon `cutEverySession`). Ils ne sont ignorés que pendant le
+  tour de formation, la mise en grille et la neutralisation d'un départ lancé.
+  Avant, ils étaient ignorés tant que le script n'avait pas vu le vert, donc
+  jamais en essais ni en qualifs.
+- **Le script applique lui-même la pénalité** : drive-through et stop & go sont
+  suivis et purgés par le script ; le temps ajouté et la disqualification sont
+  gérés par le script. Si le retour aux stands (`teleport_pits`) est refusé
+  par le jeu, il est remplacé par la pénalité en temps prévue.
+- **Chaque pénalité est envoyée au site** : chaque pilote envoie les siennes
+  (`POST /api/race-control/penalty`, lots de 10, au plus toutes les 2 s,
+  à l'adresse `penaltyUrl` de `__GDSP_RS_SERVED__`) : action (donnée, purgée,
+  temps, DQ, avertissement, ralentissement), type, motif, tour, cuts, temps
+  total et réponse du jeu (`native`).
+- Le site garde 1000 pénalités au plus dans `data/race-control-penalties.json`
+  (hors Git, `RC_PENALTIES_FILE`), sans doublon (pilote, serveur, séance,
+  numéro) et au plus 30 envois par minute et par adresse.
+  `GET /api/race-control/penalties?limit=` est public.
+- Elles apparaissent sous « Dernières pénalités en jeu » sur
+  `/race-control.html` et dans l'onglet **Commission** de l'admin. Les pénalités
+  en temps et les DQ portent la mention **à reporter** : le script ne modifie
+  pas les résultats du site, la Commission les reporte dans le classement.
+- Comme l'état, ces données sont déclarées par le script (sans jeton).
+
 ## Page « En place » (GDSP-RS 1.3.0)
 
 La carte **En place sur les serveurs**, en haut de `/race-control.html`, montre

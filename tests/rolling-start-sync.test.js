@@ -231,7 +231,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.3.0');
+  assert.equal(body.v, 'GDSP-RS 1.4.0');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -254,4 +254,76 @@ test('Rolling start : un seul pilote par serveur envoie l’état, et rien sans 
     TICK(40.0)
     if #POSTS ~= 0 then FAIL('envoi sans adresse fournie par le site') end
   `);
+});
+
+const CUT_SETUP = WEB_SETUP + `
+  __GDSP_RS_SERVED__.penaltyUrl = "https://gdsp.example/api/race-control/penalty"
+  function CUT_ONCE()
+    CARS[0].speedKmh, CARS[0].wheelsOutside = 120, 4
+    TICK(1.0)
+    CARS[0].wheelsOutside = 0
+    TICK(5.0)
+  end
+  function PENALTY_POSTS()
+    local list = {}
+    for _, p in ipairs(POSTS) do if p.url:find('/penalty', 1, true) then list[#list + 1] = p.body end end
+    return list
+  end
+`;
+
+test('Cuts : comptés en qualif avec le départ lancé activé, pénalité envoyée au site', () => {
+  const L = runLua(CUT_SETUP + `
+    SIM.raceSessionType = 2
+    CFG_OVERRIDES = { cutEverySession = 1, cutMaxBeforePenalty = 0, cutPenaltyType = 'drive_through' }
+  `, `
+    TICK(1.0)
+    CUT_ONCE()
+    local bodies = PENALTY_POSTS()
+    if #bodies ~= 1 then FAIL('pénalité non envoyée : ' .. #bodies) end
+    PEN_BODY = bodies[1]
+  `);
+  const body = JSON.parse(luaGlobalString(L, 'PEN_BODY'));
+  assert.equal(body.driver, 'Pilote 0');
+  assert.equal(body.session, 2);
+  assert.equal(body.events.length, 1);
+  assert.equal(body.events[0].action, 'issued');
+  assert.equal(body.events[0].penalty, 'drive_through');
+  assert.equal(body.events[0].reason, 'cut');
+  assert.equal(body.events[0].cuts, 1);
+});
+
+test('Cuts : ignorés pendant le tour de formation, comptés après le vert', () => {
+  runLua(CUT_SETUP + `
+    CFG_OVERRIDES = { cutMaxBeforePenalty = 0, cutPenaltyType = 'drive_through' }
+  `, `
+    TICK(1.0)
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    CUT_ONCE()
+    if #PENALTY_POSTS() ~= 0 then FAIL('cut compté pendant la formation') end
+    local green = STATE_PACKET(4, 3)
+    green.tStart = SIM.currentSessionTime
+    HANDLERS.gdspRsS2({ sessionID = 2 }, green)
+    CUT_ONCE()
+    if #PENALTY_POSTS() ~= 1 then FAIL('cut non compté après le vert') end
+  `);
+});
+
+test('Pénalités : retour aux stands impossible dans le jeu → temps ajouté et signalé', () => {
+  const L = runLua(CUT_SETUP + `
+    SIM.raceSessionType = 2
+    CFG_OVERRIDES = { cutEverySession = 1, cutMaxBeforePenalty = 0, cutPenaltyType = 'teleport_pits', cutTimePenaltySec = 12 }
+    physics.setCarPenalty = function() error('fonction absente') end
+  `, `
+    TICK(1.0)
+    CUT_ONCE()
+    local bodies = PENALTY_POSTS()
+    if #bodies ~= 1 then FAIL('rien envoyé') end
+    PEN_BODY = bodies[1]
+  `);
+  const ev = JSON.parse(luaGlobalString(L, 'PEN_BODY')).events;
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].action, 'time');
+  assert.equal(ev[0].value, 12);
+  assert.equal(ev[0].native, 'absent');
+  assert.match(ev[0].why, /retour aux stands indisponible/);
 });
