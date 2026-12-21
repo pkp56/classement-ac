@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
-const {icsFor,eventDetail,afterTitle,shareButton}=require('../mobile/mobile');
+const {icsFor,eventDetail,afterTitle,shareButton,liveView}=require('../mobile/mobile');
 
 test('agenda : fichier .ics d’une journée entière, texte échappé, lien vers l’événement',()=>{
   const ics=icsFor({slug:'cup',name:'Cup, <saison>; 2027'},{day:'2027-01-14',label:'Monza · GP'},{schedule:'Jeudi 21h\nBriefing 20h45'},'https://gdsp.example',Date.parse('2026-12-21T10:00:00Z'));
@@ -64,4 +64,22 @@ test('mon pilote : choix mémorisé sur le téléphone, carte à l’accueil, re
   assert.equal(store.has('gdsp_my_driver'),false);assert.equal(button.attrs['aria-pressed'],'false');
   store.set('gdsp_my_driver','{"id":"","name":"x"}');await b.listeners.hashchange();
   assert.doesNotMatch(b.content.innerHTML,/Mon pilote/,'valeur invalide ignorée');
+});
+
+test('direct : mon pilote mis en avant avec les écarts devant et derrière, seulement si le nom est unique',()=>{
+  const cars=[
+    {connected:true,position:1,name:'Bob',laps:5,gapMs:0,gap:'leader'},
+    {connected:true,position:2,name:'Alice <A>',laps:5,gapMs:1250,lastLap:'1:42.100',bestLap:'1:41.900',gap:'+1.250'},
+    {connected:true,position:3,name:'Chris',laps:5,gapMs:64000,gap:'+1:04.000'},
+    {connected:false,position:4,name:'Absent',laps:2}
+  ];
+  const html=liveView({status:{status:'online'},server:{name:'GDSP',track:'Spa'},cars},'','',null,true,'alice <a>');
+  assert.match(html,/<section class="panel live-mine"><div class="eyebrow">Mon pilote<\/div><h2>P2 · Alice &lt;A&gt;<\/h2>/);
+  assert.match(html,/<dt>Devant<\/dt><dd>P1 Bob · 1\.3 s<\/dd>/);
+  assert.match(html,/<dt>Derrière<\/dt><dd>P3 Chris · 1:02\.8 s<\/dd>/);
+  assert.equal((html.match(/result-row is-mine/g)||[]).length,1);
+  assert.doesNotMatch(liveView({cars},'','',null,true,''),/live-mine|is-mine/,'aucun pilote choisi');
+  assert.doesNotMatch(liveView({cars},'','',null,true,'Inconnu'),/live-mine|is-mine/,'pilote absent du direct');
+  const twins=[...cars,{connected:true,position:5,name:'ALICE <A>',laps:1}];
+  assert.doesNotMatch(liveView({cars:twins},'','',null,true,'Alice <A>'),/live-mine|is-mine/,'nom ambigu : pas de mise en avant');
 });

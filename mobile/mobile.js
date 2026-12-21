@@ -300,7 +300,28 @@
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
   }
-  function liveTrackMapHtml(data,mapData,open=true){
+  // « Mon pilote » dans le direct : le direct ne transmet pas d'identifiant Steam,
+  // la correspondance se fait sur le nom exact (casse ignorée) et seulement s'il est unique.
+  const sameName=(a,b)=>text(a).toLocaleLowerCase('fr')===text(b).toLocaleLowerCase('fr');
+  function liveMine(cars,myName){
+    if(!text(myName))return null;
+    const found=cars.filter(c=>sameName(c.name,myName));
+    return found.length===1?found[0]:null;
+  }
+  function fmtGap(ms){
+    if(!Number.isFinite(ms))return '—';
+    const abs=Math.abs(ms),m=Math.floor(abs/60000),sec=((abs%60000)/1000).toFixed(1);
+    return (m?m+':'+sec.padStart(4,'0'):sec)+' s';
+  }
+  function liveMinePanel(cars,mine){
+    if(!mine)return '';
+    const ordered=cars.filter(c=>Number.isFinite(Number(c.position))).sort((a,b)=>Number(a.position)-Number(b.position));
+    const i=ordered.indexOf(mine),ahead=i>0?ordered[i-1]:null,behind=i>=0&&i<ordered.length-1?ordered[i+1]:null;
+    const gap=(a,b)=>Number.isFinite(a?.gapMs)&&Number.isFinite(b?.gapMs)?fmtGap(Math.abs(a.gapMs-b.gapMs)):'écart inconnu';
+    const neighbour=(label,car)=>car?`<div><dt>${label}</dt><dd>P${esc(car.position)} ${esc(car.name||'Pilote')} · ${esc(gap(mine,car))}</dd></div>`:'';
+    return `<section class="panel live-mine"><div class="eyebrow">Mon pilote</div><h2>${mine.position!=null?'P'+esc(mine.position)+' · ':''}${esc(mine.name)}</h2><p class="muted">${esc(mine.laps??0)} tours${mine.inPit?' · aux stands':''} · Dernier : ${esc(mine.lastLap||'—')} · Meilleur : ${esc(mine.bestLap||'—')}</p>${ahead||behind?`<dl class="spec-list">${neighbour('Devant',ahead)}${neighbour('Derrière',behind)}</dl><p class="muted">Écarts estimés à partir de la progression sur le tour.</p>`:''}</section>`;
+  }
+  function liveTrackMapHtml(data,mapData,open=true,mine=null){
     const status=data?.status||{},server=data?.server||{};
     if(status.mode!=='acsp'||!server.track||!mapData||!mapData.available||!text(mapData.path))return '';
     if(mapData.sourceTrack&&mapData.sourceTrack!==server.track)return '';
@@ -316,16 +337,17 @@
       if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>560)continue;
       plotted++;
       const label=car.position!=null?`P${car.position} ${car.name||'Pilote'}`:(car.name||'Pilote');
-      dots+=`<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#a23628" stroke="#fff" stroke-width="3"/><text x="${(x+12).toFixed(1)}" y="${(y-10).toFixed(1)}" font-size="18" font-weight="700" fill="#102a32" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(label)}</text></g>`;
+      dots+=`<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${car===mine?11:9}" fill="${car===mine?'#d5a14c':'#a23628'}" stroke="${car===mine?'#102a32':'#fff'}" stroke-width="3"/><text x="${(x+12).toFixed(1)}" y="${(y-10).toFixed(1)}" font-size="18" font-weight="700" fill="#102a32" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(label)}</text></g>`;
     }
     return `<details class="live-map-details" data-live-map${open?' open':''}><summary><b>Carte du circuit en direct</b><span>${plotted} voiture${plotted>1?'s':''} localisée${plotted>1?'s':''} · replier / déplier</span></summary><div class="live-map-body"><svg class="live-map-svg" role="img" aria-label="Carte du circuit et positions en direct" viewBox="0 0 1000 560"><path d="${esc(mapData.path)}" fill="none" stroke="#8b8f89" stroke-width="14" stroke-linejoin="round"/><path d="${esc(mapData.path)}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linejoin="round"/>${dots}</svg><p class="live-map-hint">Positions ACSP sur la trajectoire locale. Les voitures sans position reçue ne sont pas tracées.</p></div></details>`;
   }
-  function liveView(data,selector,source,mapData,mapOpen=true){
+  function liveView(data,selector,source,mapData,mapOpen=true,myName=''){
     const status=data?.status||{},server=data?.server||{};
     const cars=(Array.isArray(data?.cars)?data.cars:[]).filter(c=>c&&c.connected===true);
-    const rows=cars.map(c=>`<div class="result-row"><span class="position">${esc(c.position??'—')}</span><div class="result-person"><b>${esc(c.name||'Pilote')}</b><small>${esc(c.team||c.model||'')} · ${esc(c.laps??0)} tours${c.inPit?' · stands':''}</small><small>Dernier : ${esc(c.lastLap||'—')} · Meilleur : ${esc(c.bestLap||'—')}</small></div><div class="score"><small>${esc(c.gap==='leader'?'Leader':c.gap||'—')}</small></div></div>`).join('');
-    const mapSection=liveTrackMapHtml(data,mapData,mapOpen);
-    return `<a class="back" href="#live">← Retour au direct</a><div class="eyebrow">En piste</div><h1 class="page-title">Live timing</h1>${selector||''}${mapSection}<section class="panel"><span class="pill">${esc(status.status||'État indisponible')}</span><h2>${esc(server.name||'Serveur GDSP')}</h2><p class="muted">${esc(server.track||'Circuit non communiqué')} · Actualisation toutes les 10 secondes</p>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><p class="muted">Cette vue présente l’instantané principal. Les archives et outils avancés restent sur le site complet.</p><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
+    const mine=liveMine(cars,myName);
+    const rows=cars.map(c=>`<div class="result-row${c===mine?' is-mine':''}"><span class="position">${esc(c.position??'—')}</span><div class="result-person"><b>${esc(c.name||'Pilote')}</b><small>${esc(c.team||c.model||'')} · ${esc(c.laps??0)} tours${c.inPit?' · stands':''}</small><small>Dernier : ${esc(c.lastLap||'—')} · Meilleur : ${esc(c.bestLap||'—')}</small></div><div class="score"><small>${esc(c.gap==='leader'?'Leader':c.gap||'—')}</small></div></div>`).join('');
+    const mapSection=liveTrackMapHtml(data,mapData,mapOpen,mine);
+    return `<a class="back" href="#live">← Retour au direct</a><div class="eyebrow">En piste</div><h1 class="page-title">Live timing</h1>${selector||''}${liveMinePanel(cars,mine)}${mapSection}<section class="panel"><span class="pill">${esc(status.status||'État indisponible')}</span><h2>${esc(server.name||'Serveur GDSP')}</h2><p class="muted">${esc(server.track||'Circuit non communiqué')} · Actualisation toutes les 10 secondes</p>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><p class="muted">Cette vue présente l’instantané principal. Les archives et outils avancés restent sur le site complet.</p><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
   }
   function telemetryView(summary){
     const cars=Array.isArray(summary?.cars)?summary.cars:[];
@@ -511,7 +533,7 @@
           }
           mapData=liveMapCache.data;
         }
-        html=liveView(snap,sourceSelectHtml(cfg,source),source,mapData,liveMapOpen);
+        html=liveView(snap,sourceSelectHtml(cfg,source),source,mapData,liveMapOpen,readMyDriver()?.name||'');
       }else if(view&&view[1]==='telemetry'){
         const session=await window.gdspAuth.session();
         if(!session.authenticated)html='<a class="back" href="#more">← Retour à Plus</a><h1 class="page-title">Télémétrie</h1><section class="panel"><p>Connecte-toi avec ton compte administrateur dans Plus pour consulter la télémétrie.</p><a class="btn" href="#more">Se connecter →</a></section>';
