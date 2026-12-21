@@ -37,6 +37,7 @@ const REQUEST = {
   SEND_CHAT: 0xca,
   BROADCAST_CHAT: 0xcb,
   GET_SESSION_INFO: 0xcc,
+  SET_SESSION_INFO: 0xcd,
   KICK_USER: 0xce,
   NEXT_SESSION: 0xcf,
   RESTART_SESSION: 0xd0,
@@ -240,6 +241,19 @@ const encode = {
   },
   nextSession() { return Buffer.from([REQUEST.NEXT_SESSION]); },
   restartSession() { return Buffer.from([REQUEST.RESTART_SESSION]); },
+  // ACSP_SET_SESSION_INFO (205) : u8 index, wstring nom, u8 type, u32 tours,
+  // u32 durée en secondes, u32 attente en secondes (protocole Kunos, cf.
+  // acplugins4net RequestSetSession).
+  setSessionInfo({ index, name = '', type, laps = 0, timeSeconds = 0, waitSeconds = 0 }) {
+    for (const [v, max] of [[index, 255], [type, 255]]) if (!Number.isInteger(v) || v < 0 || v > max) throw new Error('Séance invalide');
+    for (const v of [laps, timeSeconds, waitSeconds]) if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) throw new Error('Valeur de séance invalide');
+    const tail = Buffer.alloc(13);
+    tail.writeUInt8(type, 0);
+    tail.writeUInt32LE(laps, 1);
+    tail.writeUInt32LE(timeSeconds, 5);
+    tail.writeUInt32LE(waitSeconds, 9);
+    return Buffer.concat([Buffer.from([REQUEST.SET_SESSION_INFO, index]), writeWString(String(name).slice(0, 60)), tail]);
+  },
   adminCommand(command) {
     return Buffer.concat([Buffer.from([REQUEST.ADMIN_COMMAND]), writeWString(command)]);
   }

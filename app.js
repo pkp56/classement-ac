@@ -1166,6 +1166,39 @@ app.post('/api/live/command',async(req,res)=>{
     res.json({ok});
   }catch(e){res.status(502).json({error:e.message})}
 });
+// PROTOTYPE course 2 de durée différente sans redémarrage (plugin UDP
+// SET_SESSION_INFO, voir tools/live-timing/race2-length.js). Réglage en
+// mémoire : il disparaît au redémarrage du site. À valider sur CM2.
+const liveRace2={};
+function liveRace2For(source){
+  if(liveRace2[source])return liveRace2[source];
+  const collector=source==='local2'?getSecondLiveTiming():getLiveTiming();
+  if(!collector)return null;
+  const {Race2Length}=require('./tools/live-timing/race2-length');
+  liveRace2[source]=new Race2Length(collector,{log:msg=>broadcastLive('log',{at:new Date().toISOString(),kind:'session',message:'Course 2 : '+msg},source)});
+  return liveRace2[source];
+}
+async function liveRace2Guard(req,res){
+  res.set('Cache-Control','no-store');
+  if(!liveTimingEnabled()){res.status(503).json({error:'Live timing désactivé.'});return null;}
+  if(!(await verifyAdmin(req))){res.status(401).json({error:'Connexion administrateur requise.'});return null;}
+  const source=String(req.query.source||req.body&&req.body.source||'');
+  if(source!=='local1'&&source!=='local2'){res.status(400).json({error:'Serveur inconnu.'});return null;}
+  if(getLivePush().current()||getLiveMirror()||liveSourceUrls().length){res.status(409).json({error:'Source distante : réglage possible seulement depuis le PC qui héberge acServer.'});return null;}
+  const controller=liveRace2For(source);
+  if(!controller){res.status(409).json({error:'Serveur sélectionné indisponible pour le live.'});return null;}
+  return controller;
+}
+app.get('/api/live/race2-length',async(req,res)=>{
+  const controller=await liveRace2Guard(req,res);if(!controller)return;
+  res.json(controller.state());
+});
+app.post('/api/live/race2-length',async(req,res)=>{
+  const controller=await liveRace2Guard(req,res);if(!controller)return;
+  const body=req.body||{};
+  try{res.json(controller.configure(body.enabled===true?{mode:body.mode,value:body.value}:null));}
+  catch(e){res.status(400).json({error:/^(Format de la course 2|Envoi UDP|Séance|Valeur de séance)/.test(e.message)?e.message:'Réglage refusé.'});}
+});
 app.get('/live-timing',(req,res)=>res.sendFile(path.join(ROOT,'live-timing.html')));
 app.get('/live-timing.html',(req,res)=>res.redirect(301,'/live-timing'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
 
