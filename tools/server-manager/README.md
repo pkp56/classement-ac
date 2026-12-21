@@ -101,6 +101,10 @@ Repris du GDSP Race Manager. Le bloc « 05 / Mods » lit le dossier d'imports (`
 
 Extraire nécessite `GDSP_CM_WRITES_ENABLED=1` sous Windows. Installer, remplacer et annuler exigent en plus Content Manager fermé, les deux serveurs arrêtés et aucun lancement en attente. Les sauvegardes de mods ne sont pas purgées automatiquement : surveille la place sur le disque.
 
+### Course 2 au format différent (avec redémarrage)
+
+Bloc « 07 / Course 2 ». AC n'accepte qu'une section `[RACE]` : deux courses de durées différentes imposent de réécrire le préréglage entre les deux et de redémarrer le serveur (déconnexion des pilotes). Après la course 1, serveur arrêté et Content Manager fermé : choisir le résultat de la course 1 (dossier `results` du serveur, même circuit exigé), la durée ou les tours de la course 2, la grille (ordre d'arrivée, arrivée inversée, N premiers inversés ; classement à l'arrivée ou au meilleur tour), puis Aperçu et Écrire. Essais et qualifications passent en `__CM_*_OFF`, `REVERSED_GRID_RACE_POSITIONS` repasse à 0, les places sont réordonnées (bloc entier gardé, skin et options CSP compris) et une place libre est réservée au GUID du pilote qui l'occupait. Non classés puis disqualifiés partent derrière, places vides au fond. Écriture par `save.js` (sauvegarde, `GDSP_CM_WRITES_ENABLED=1`, Windows, CM fermé, serveur arrêté) ; la sauvegarde du bloc 04 remet le préréglage d'origine. À tester en jeu avant usage sportif (placement réel des pilotes après redémarrage en mode pickup).
+
 ### Journal des opérations
 
 Repris du GDSP Race Manager. Chaque enregistrement, restauration, démarrage, arrêt, déblocage, publication ou nettoyage de `content.json` et opération sur les mods est ajouté, réussi ou refusé, à `<dossier de sauvegarde>/audit.jsonl` (une ligne JSON : date, action, serveur, résultat, détail court, adresse IP). Les requêtes sans connexion admin et les aperçus ne sont pas notés ; le détail ne contient ni les valeurs des INI ni le message CSP. Rotation à 5 Mo (`audit.jsonl.1` à `.3`). Le bloc « 06 / Journal » affiche les 100 dernières lignes (`GET /api/server-manager/audit`, admin).
