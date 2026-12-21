@@ -34,8 +34,8 @@ test('Le pace car IA est optionnel et desactive par defaut', () => {
   assert.match(luaSrc, /aiPaceKmh\s*=\s*90/);
   assert.match(luaSrc, /aiPaceLeadM\s*=\s*30/);
   assert.match(luaSrc, /aiPaceInLap\s*=\s*1/);
-  // trois modes seulement : off / grid / any
-  assert.match(luaSrc, /AI_PACE_MODE_CHOICES\s*=\s*\{\s*'off',\s*'grid',\s*'any'\s*\}/);
+  // quatre modes : off / grid / any / ghost (voiture fantome dessinee, sans pilotage)
+  assert.match(luaSrc, /AI_PACE_MODE_CHOICES\s*=\s*\{\s*'off',\s*'grid',\s*'any',\s*'ghost'\s*\}/);
 });
 
 test('Le systeme de safety car humaine est inchange (cle, fallback, vitesse pace)', () => {
@@ -65,8 +65,9 @@ test('Le pilotage IA utilise uniquement les API CSP verifiees', () => {
   // Toute prise de controle doit rester protegee (pcall) : une API absente sur
   // une vieille version de CSP ne doit pas casser le depart lance.
   assert.match(luaSrc, /pcall\(function\(\)\s*\n\s*physics\.setCarAutopilot\(true, false\)/);
-  // Le script ne doit jamais mettre la voiture du joueur en autopilote en mode 'off'.
-  assert.match(luaSrc, /function G_AI\.active\(\)\s*\n\s*return cfg\.aiPaceMode ~= 'off'\s*\nend/);
+  // Le script ne doit jamais mettre la voiture du joueur en autopilote en mode 'off'
+  // ni en mode fantome (rien n'est pilote, le modele est seulement dessine).
+  assert.match(luaSrc, /function G_AI\.active\(\)\s*\n\s*return cfg\.aiPaceMode ~= 'off' and cfg\.aiPaceMode ~= 'ghost'\s*\nend/);
 });
 
 test('La configuration du pace car IA est synchronisee entre les clients', () => {

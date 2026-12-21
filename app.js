@@ -1846,8 +1846,11 @@ function sendRacePreset(req,res,slot){
     const origin=resolvePublicScriptOrigin(req);
     // Fin du script servi : emplacement, empreinte des réglages et adresse où le
     // script renvoie ce qu'il applique (page « En place »).
+    // Pace car fantôme : le site indique le fichier 3D du modèle choisi s'il l'a.
+    const cfgP=preset.config||{};
+    const pace=cfgP.aiPaceMode==='ghost'?require('./tools/race-control/pace-kn5').findPaceKn5(require('./tools/lib/content-roots').allContentRoots(),cfgP.aiPaceModel):null;
     const trailer=racePresets.servedTrailer({slot,label:preset.label||preset.name,config:preset.config,
-      statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':''});
+      statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':'',pace});
     res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name})+trailer);
   }catch(e){
     console.error('race-control preset: injection impossible —',e.message);

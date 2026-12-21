@@ -177,3 +177,25 @@ test('Journal des pénalités : validé, dédoublonné, marqué « à reporter �
   assert.equal(items[1].driver, 'Jean <b>Dupont</b>');
   assert.equal(items[1].needsCommission, false);
 });
+
+test('Pace car fantôme : le site trouve le fichier 3D principal du modèle et l’indique au script', () => {
+  const { findPaceKn5 } = require('../tools/race-control/pace-kn5');
+  const content = path.dirname(tmpFile('content/x'));
+  const car = path.join(content, 'cars', 'ks_porsche_911_gt3_r_2016');
+  fs.mkdirSync(car, { recursive: true });
+  fs.writeFileSync(path.join(car, 'porsche_911_gt3_r_2016.kn5'), 'x'.repeat(10));
+  fs.writeFileSync(path.join(car, 'porsche_911_gt3_r_2016_lod_b.kn5'), 'x'.repeat(50));
+  const other = path.join(content, 'cars', 'lola_t290');
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, 'petit.kn5'), 'x');
+  fs.writeFileSync(path.join(other, 'lola_body.kn5'), 'x'.repeat(40));
+  assert.deepEqual(findPaceKn5(['', content], 'ks_porsche_911_gt3_r_2016'),
+    { paceModel: 'ks_porsche_911_gt3_r_2016', paceKn5: 'porsche_911_gt3_r_2016.kn5' });
+  assert.equal(findPaceKn5([content], 'lola_t290').paceKn5, 'lola_body.kn5');
+  assert.equal(findPaceKn5([content], 'absente'), null);
+  assert.equal(findPaceKn5([content], '../cars'), null);
+  const trailer = presets.servedTrailer({ slot: 1, pace: findPaceKn5([content], 'ks_porsche_911_gt3_r_2016') });
+  assert.match(trailer, /paceModel = "ks_porsche_911_gt3_r_2016"/);
+  assert.match(trailer, /paceKn5 = "porsche_911_gt3_r_2016\.kn5"/);
+  assert.ok(!presets.servedTrailer({ slot: 1, pace: { paceModel: 'a"b', paceKn5: 'x.kn5' } }).includes('paceModel'));
+});

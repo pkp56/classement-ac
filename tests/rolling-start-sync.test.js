@@ -231,7 +231,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.4.0');
+  assert.equal(body.v, 'GDSP-RS 1.5.0');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -326,4 +326,76 @@ test('Pénalités : retour aux stands impossible dans le jeu → temps ajouté e
   assert.equal(ev[0].value, 12);
   assert.equal(ev[0].native, 'absent');
   assert.match(ev[0].why, /retour aux stands indisponible/);
+});
+
+// Pace car fantôme : un modèle 3D de content/cars posé sur le pace car virtuel.
+const GHOST_SETUP = WEB_SETUP + `
+  local V = {}
+  V.__index = { normalize = function(a) return a end }
+  V.__add = function(a, b) return vec3(a.x + b.x, a.y + b.y, a.z + b.z) end
+  V.__sub = function(a, b) return vec3(a.x - b.x, a.y - b.y, a.z - b.z) end
+  vec3 = function(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
+  ac.FolderID = { ContentCars = 13 }
+  ac.getFolder = function() return 'C:/AC/content/cars' end
+  ac.trackCoordinateToWorld = function(p) return vec3(p.z * 4000, 0, 0) end
+  LOADED, ARROWS = {}, 0
+  render.debugArrow = function() ARROWS = ARROWS + 1 end
+  GHOST = { visible = false }
+  function GHOST:setPosition(p) self.pos = p return self end
+  function GHOST:setOrientation(d) self.dir = d return self end
+  function GHOST:setVisible(v) self.visible = v return self end
+  function GHOST:dispose() self.disposed = true end
+  function GHOST:loadKN5(path)
+    LOADED[#LOADED + 1] = path
+    if WANT_KN5 and path == WANT_KN5 then return {} end
+    return nil
+  end
+  ac.findNodes = function() return { createBoundingSphereNode = function() return GHOST end } end
+  __GDSP_RS_SERVED__.paceModel = 'ks_porsche_911_gt3_r_2016'
+  __GDSP_RS_SERVED__.paceKn5 = 'porsche_911_gt3_r_2016.kn5'
+  CFG_OVERRIDES = { aiPaceMode = 'ghost', aiPaceModel = 'ks_porsche_911_gt3_r_2016', paceKmh = 80 }
+`;
+
+test('Pace car fantôme : le modèle choisi roule au pace car pendant la formation, disparaît au vert', () => {
+  runLua(GHOST_SETUP + `
+    WANT_KN5 = 'C:/AC/content/cars/ks_porsche_911_gt3_r_2016/porsche_911_gt3_r_2016.kn5'
+  `, `
+    TICK(1.0)
+    script.draw3D()
+    if #LOADED ~= 0 then FAIL('fantôme chargé hors formation') end
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    script.draw3D()
+    if LOADED[1] ~= WANT_KN5 then FAIL('fichier du site non essayé en premier : ' .. tostring(LOADED[1])) end
+    if not GHOST.visible or not GHOST.pos then FAIL('fantôme non affiché') end
+    local x1 = GHOST.pos.x
+    TICK(2.0)
+    script.draw3D()
+    if not (GHOST.pos.x > x1) then FAIL('le fantôme n’avance pas') end
+    if ARROWS < 2 then FAIL('flèche PACE absente') end
+    local green = STATE_PACKET(4, 3)
+    green.tStart = SIM.currentSessionTime
+    HANDLERS.gdspRsS2({ sessionID = 2 }, green)
+    script.draw3D()
+    if GHOST.visible then FAIL('fantôme encore visible après le vert') end
+    if #LOADED ~= 1 then FAIL('modèle rechargé') end
+  `);
+});
+
+test('Pace car fantôme : modèle absent chez le pilote → flèche seule et signalé au site', () => {
+  const L = runLua(GHOST_SETUP, `
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    script.draw3D()
+    script.draw3D()
+    if #LOADED < 3 then FAIL('pas assez de noms essayés : ' .. #LOADED) end
+    local tried = #LOADED
+    script.draw3D()
+    if #LOADED ~= tried then FAIL('nouvel essai à chaque image') end
+    if GHOST.visible then FAIL('fantôme affiché sans modèle') end
+    if ARROWS ~= 3 then FAIL('flèche absente : ' .. ARROWS) end
+    TICK(10.0)
+    STATUS_BODY = LAST_BODY
+  `);
+  const body = JSON.parse(luaGlobalString(L, 'STATUS_BODY'));
+  assert.equal(body.ghostPace, 'absent');
+  assert.equal(body.cfg.aiPaceMode, 'ghost');
 });
