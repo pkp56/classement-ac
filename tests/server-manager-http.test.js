@@ -48,4 +48,17 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  assert.equal((await fetch(base+'/api/server-manager/presets/local1/start',{method:'POST',headers:jsonHeaders,body:JSON.stringify({confirmation:'local1'})})).status,503);
  assert.equal((await fetch(base+'/api/server-manager/presets/local2/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
  assert.equal((await fetch(base+'/api/server-manager/presets/local1',{method:'POST',headers})).status,404);
+ // Sauvegardes : liste admin seulement, restauration fermée sans interrupteur ni Windows.
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/backups')).status,401);
+ const backups=await fetch(base+'/api/server-manager/presets/local1/backups',{headers});assert.equal(backups.status,200);
+ const listed=await backups.json();assert.deepEqual(listed.backups,[]);assert.equal(listed.writesEnabled,false);
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/restore',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/restore',{method:'POST',headers:jsonHeaders,body:JSON.stringify({name:'x',confirmation:'local1',cmClosed:true})})).status,503);
+ // Vignettes : admin seulement, 404 sans vignette ou identifiant invalide.
+ assert.equal((await fetch(base+'/api/server-manager/skin-preview?car=car_a&skin=red')).status,401);
+ assert.equal((await fetch(base+'/api/server-manager/skin-preview?car=car_a&skin=red',{headers})).status,404);
+ await fs.writeFile(path.join(dir,'game-content','cars','car_a','skins','red','preview.jpg'),'JPEGDATA');
+ const thumb=await fetch(base+'/api/server-manager/skin-preview?car=car_a&skin=red',{headers});assert.equal(thumb.status,200);
+ assert.match(thumb.headers.get('content-type'),/image\/jpeg/);assert.equal(thumb.headers.get('x-content-type-options'),'nosniff');
+ assert.equal((await fetch(base+'/api/server-manager/skin-preview?car=..&skin=red',{headers})).status,404);
 });
