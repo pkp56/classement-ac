@@ -62,6 +62,27 @@ au préalable la configuration et le message existants avant remplacement.
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
+## Synchronisation entre pilotes (GDSP-RS 1.2.1)
+
+- Un script qui démarre (pilote qui rejoint, admin qui se reconnecte) salue les
+  autres. Le pilote connecté au plus petit identifiant lui renvoie l'état de la
+  formation et les réglages changés en cours de séance, avec leurs numéros : le
+  nouveau venu roule avec le même limiteur, et l'admin revenu est de nouveau
+  écouté (ses anciens numéros d'actions sont oubliés).
+- Une formation ne démarre qu'en course, ou en mode test `everySession=1` :
+  activer les cuts à toutes les séances ne lance plus de formation en qualif.
+- `shortSec` et `bunchM` passent en 16 bits sur le réseau (paquet `gdspRsC3`) :
+  300 s ou 300 m ne sont plus faussés quand l'admin les change en jeu. Tous les
+  pilotes doivent avoir la même version du script, ce qui est le cas en
+  redémarrant le serveur.
+- Les bornes de `tools/race-control/presets.js` sont celles de `sanitizeCfg()`
+  du script, vérifiées par `tests/rolling-start-sync.test.js` : une valeur
+  enregistrée sur le site est la valeur appliquée en jeu. `cutRepeatEvery` et
+  `cutEscStopGoSec` sont désormais conservés dans les emplacements.
+- Limite connue : le script ne peut pas vérifier qui envoie un ordre réseau. Un
+  pilote qui modifierait sa copie du script pourrait donner le vert ou une
+  pénalité ; seul un serveur qui filtre les messages (AssettoServer) l'empêche.
+
 ## Pace car IA (optionnel, depuis GDSP-RS 1.2.0)
 
 Le système de safety car humaine (mots-clés `safetyCarKey`, limiteur `paceKmh`,
