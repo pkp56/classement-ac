@@ -124,4 +124,36 @@ function patchEntries(text,changes){
  }
  return result;
 }
-module.exports={inspectEntries,patchEntries};
+// Grille d'une course 2 : réordonne les places (`order` = anciens numéros dans
+// l'ordre voulu), renumérote CAR_0..n-1 et réserve au besoin une place au pilote
+// qui l'occupait (GUID et nom), sans toucher aux autres lignes du bloc
+// (voiture, skin et options CSP, ballast...). Les lignes avant la première
+// place sont gardées.
+function reorderSlots(text,order,reservations=new Map()){
+ const parsed=parse(text),ids=[...parsed.slots.keys()].sort((a,b)=>a-b);
+ if(ids.some((id,i)=>id!==i))throw Error('Numérotation des places non continue');
+ if(!Array.isArray(order)||order.length!==ids.length||new Set(order).size!==ids.length||order.some(id=>!parsed.slots.has(id)))throw Error('Ordre des places incomplet');
+ const nl=parsed.lines.some(l=>l.endsWith('\r\n'))?'\r\n':'\n';
+ const sorted=ids.map(id=>parsed.slots.get(id)).sort((a,b)=>a.start-b.start);
+ for(let i=1;i<sorted.length;i++)if(sorted[i-1].end!==sorted[i].start)throw Error('Liste des places entrecoupée : réordonnement refusé');
+ const head=parsed.lines.slice(0,sorted[0].start),tail=parsed.lines.slice(sorted[sorted.length-1].end);
+ const blocks=order.map((id,index)=>{
+  const slot=parsed.slots.get(id),block=parsed.lines.slice(slot.start,slot.end);
+  if(block.length&&!/[\r\n]$/.test(block[block.length-1]))block[block.length-1]+=nl;
+  block[0]=block[0].replace(/\[CAR_\d+\]/i,'[CAR_'+index+']');
+  const booking=reservations.get(id);
+  if(booking){
+   const current=slot.fields.get('GUID')?.value.trim()||'';
+   if(current&&current!==booking.guid)throw Error('Place réservée à un autre pilote');
+   for(const [key,value] of [['GUID',booking.guid],['DRIVERNAME',booking.name]]){
+    if(!value)continue;
+    const field=slot.fields.get(key);
+    if(field){if(!field.value.trim())block[field.index-slot.start]=field.prefix+value+(field.ending||nl);}
+    else block.splice(1,0,key+'='+value+nl);
+   }
+  }
+  return block;
+ });
+ return [...head,...blocks.flat(),...tail].join('');
+}
+module.exports={inspectEntries,patchEntries,reorderSlots,parseEntries:parse};

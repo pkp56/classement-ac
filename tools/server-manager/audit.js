@@ -57,6 +57,7 @@ function actionFor(method, routePath) {
   if (method === 'DELETE' && /\/missing-content$/.test(p)) return 'content-json-clear';
   const rules = [
     [/\/presets\/[^/]+\/save$/, 'save'],
+    [/\/presets\/[^/]+\/race2\/save$/, 'race2'],
     [/\/presets\/[^/]+\/restore$/, 'restore'],
     [/\/presets\/[^/]+\/start$/, 'start'],
     [/\/presets\/[^/]+\/stop$/, 'stop'],
@@ -78,6 +79,7 @@ function detailFor(body, action, responseBody) {
     if (typeof src[key] === 'string' && src[key]) out[key] = src[key].slice(0, 160);
   }
   if (action === 'mod-install') out.replace = src.replace === true;
+  if (action === 'race2' && src.raceMode && typeof src.raceMode === 'object') out.format = String(src.raceMode.value || '').slice(0, 8) + (src.raceMode.mode === 'laps' ? ' tours' : ' min');
   if (action === 'save') {
     out.changes = (Array.isArray(src.configChanges) ? src.configChanges.length : 0) + (Array.isArray(src.entryChanges) ? src.entryChanges.length : 0);
     if (typeof src.cspConfig === 'string') out.csp = true;
