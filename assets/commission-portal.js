@@ -27,6 +27,52 @@
     });
   }
 
+  // Grille de sanctions type : un modèle préremplit le formulaire de jugement,
+  // le commissaire garde la main sur chaque champ avant de valider. Les valeurs
+  // sont une base de travail à ajuster au règlement GDSP.
+  var SANCTION_PRESETS = [
+    { id: 'racing', label: 'Fait de course', verdictType: 'racing_incident', timeAdd: 0, pointsDelta: 0, warning: false, dq: false, conductSeverity: 'clean',
+      reason: 'Fait de course : aucun pilote n’est majoritairement responsable de l’incident.' },
+    { id: 'warning', label: 'Avertissement simple', verdictType: 'sanction', timeAdd: 0, pointsDelta: 0, warning: true, dq: false, conductSeverity: 'warning',
+      reason: 'Avertissement : comportement à corriger, sans conséquence sur le résultat.' },
+    { id: 'grid', label: 'Position de départ non respectée', verdictType: 'sanction', timeAdd: 10, pointsDelta: 0, warning: false, dq: false, conductSeverity: 'minor',
+      reason: 'Départ hors de la position de qualification avec gain de places : +10 s.' },
+    { id: 'yellow', label: 'Dépassement sous drapeau jaune, place non rendue', verdictType: 'sanction', timeAdd: 5, pointsDelta: 0, warning: false, dq: false, conductSeverity: 'minor',
+      reason: 'Dépassement sous drapeau jaune d’un pilote non impliqué, place non rendue : +5 s.' },
+    { id: 'rejoin', label: 'Retour en piste dangereux', verdictType: 'sanction', timeAdd: 5, pointsDelta: 0, warning: false, dq: false, conductSeverity: 'minor',
+      reason: 'Retour en piste sans précaution, gênant un concurrent : +5 s.' },
+    { id: 'blue', label: 'Gêne d’un pilote qui prend un tour', verdictType: 'sanction', timeAdd: 5, pointsDelta: 0, warning: false, dq: false, conductSeverity: 'minor',
+      reason: 'Dépassement d’un pilote plus rapide rendu difficile sans raison : +5 s.' },
+    { id: 'contact', label: 'Accrochage avec perte de position', verdictType: 'sanction', timeAdd: 10, pointsDelta: 0, warning: true, dq: false, conductSeverity: 'major',
+      reason: 'Contact évitable ayant fait perdre une ou plusieurs positions au concurrent : +10 s et avertissement.' },
+    { id: 'severe', label: 'Accrochage grave / conduite dangereuse', verdictType: 'sanction', timeAdd: 20, pointsDelta: 0, warning: true, dq: false, conductSeverity: 'severe',
+      reason: 'Conduite dangereuse ayant provoqué un accident : +20 s et avertissement.' },
+    { id: 'dq', label: 'Acte volontaire', verdictType: 'sanction', timeAdd: 0, pointsDelta: 0, warning: true, dq: true, conductSeverity: 'dq', conductIntentional: true,
+      reason: 'Contact volontaire : disqualification de la course.' }
+  ];
+
+  function applySanctionPreset(form, presetId) {
+    var preset = SANCTION_PRESETS.filter(function (p) { return p.id === presetId; })[0];
+    if (!form || !preset) return;
+    var set = function (name, value) {
+      var el = form.elements[name];
+      if (!el) return;
+      if (el.type === 'checkbox') el.checked = !!value;
+      else el.value = value;
+    };
+    set('verdictType', preset.verdictType);
+    set('timeAdd', preset.timeAdd);
+    set('pointsDelta', preset.pointsDelta);
+    set('warning', preset.warning);
+    set('dq', preset.dq);
+    set('conductSeverity', preset.conductSeverity);
+    set('conductIntentional', !!preset.conductIntentional);
+    // Le motif n'est remplacé que s'il est vide ou vient d'un autre modèle.
+    var reason = form.elements.reason;
+    var fromPreset = SANCTION_PRESETS.some(function (p) { return p.reason === (reason && reason.value); });
+    if (reason && (!reason.value.trim() || fromPreset)) reason.value = preset.reason;
+  }
+
   function fmtDate(iso) {
     if (!iso) return '';
     var d = new Date(iso);
@@ -525,7 +571,12 @@
         '</div>';
     }
 
-    if (canRespondAsPilot) {
+    var responseClosed = isPending && c.responseDeadline && Date.parse(c.responseDeadline) < Date.now();
+    if (isPending && c.responseDeadline && !options.compact) {
+      html += '<div class="case-meta" style="margin-top:4px">⏱️ Réponse du pilote mis en cause ' +
+        (responseClosed ? 'close depuis le ' : 'possible jusqu’au ') + fmtDate(c.responseDeadline) + '</div>';
+    }
+    if (canRespondAsPilot && !responseClosed) {
       html += '<form class="pilot-response-form" data-case-id="' + esc(c.id) + '" style="margin-top:8px">' +
         '<label class="field">Ton explication / lien vidéo' +
         '<textarea name="respondentNote" rows="2" placeholder="Ton point de vue pour les commissaires…">' + esc(c.respondentNote || '') + '</textarea></label>' +
@@ -583,6 +634,14 @@
 
     return '<form class="judge-drawer judge-case-form" data-case-id="' + esc(c.id) + '">' +
       warnBanner +
+      '<label class="field" style="margin-bottom:10px">Modèle de décision (préremplit le formulaire)' +
+      '<select name="sanctionPreset" data-sanction-preset>' +
+      '<option value="">— Choisir un modèle ou remplir à la main —</option>' +
+      SANCTION_PRESETS.map(function (p) {
+        var detail = p.dq ? 'DQ' : [p.timeAdd ? '+' + p.timeAdd + ' s' : '', p.warning ? 'avertissement' : ''].filter(Boolean).join(', ');
+        return '<option value="' + esc(p.id) + '">' + esc(p.label) + (detail ? ' (' + esc(detail) + ')' : '') + '</option>';
+      }).join('') +
+      '</select></label>' +
       '<div class="form-grid">' +
       '<label class="field">Verdict' +
       '<select name="verdictType">' +
@@ -697,12 +756,26 @@
       }
       var selectedEv = eligibleEvents.find(function (e) { return e.slug === state.protestEventSlug; }) || eligibleEvents[0];
       var sessionOpts = ['<option value="">— Choisir la session —</option>'];
+      var nowMs = Date.now();
       (selectedEv.rounds || []).forEach(function (r) {
+        // Délai de réclamation dépassé : session grisée pour les pilotes (les commissaires gardent la main).
+        var closed = !isSteward && r.protestDeadline && Date.parse(r.protestDeadline) < nowMs;
         (r.sessions || []).forEach(function (s) {
           var k = r.roundIndex + ':' + s.sessionIndex;
-          sessionOpts.push('<option value="' + esc(k) + '" ' + (state.protestSessionKey === k ? 'selected' : '') + '>' + esc(s.label) + '</option>');
+          sessionOpts.push('<option value="' + esc(k) + '" ' + (state.protestSessionKey === k && !closed ? 'selected' : '') + (closed ? ' disabled' : '') + '>' + esc(s.label) + (closed ? ' — délai dépassé' : '') + '</option>');
         });
       });
+      var deadlineNote = '';
+      var protestHours = Number(ov.settings && ov.settings.protestDeadlineHours) || 0;
+      if (protestHours > 0) {
+        var selRound = state.protestSessionKey && state.protestSessionKey !== 'none'
+          ? (selectedEv.rounds || [])[Number(state.protestSessionKey.split(':')[0])]
+          : null;
+        deadlineNote = selRound && selRound.protestDeadline
+          ? '<p class="note">⏱️ Réclamations sur cette manche jusqu’au <b>' + fmtDate(selRound.protestDeadline) + '</b>' +
+            (Date.parse(selRound.protestDeadline) < nowMs ? ' (délai dépassé' + (isSteward ? ', dossier d’office toujours possible' : '') + ')' : '') + '.</p>'
+          : '<p class="note">⏱️ Délai de réclamation : ' + esc(protestHours) + ' h après la dernière session de la manche.</p>';
+      }
       if (isSteward) {
         sessionOpts.push('<option value="none" ' + (state.protestSessionKey === 'none' ? 'selected' : '') + '>Hors session (points championnat)</option>');
       }
@@ -734,6 +807,7 @@
       formHtml = '<div class="card">' +
         '<h2>' + (isSteward ? '⚖️ Ouvrir un dossier' : '✍️ Nouvelle réclamation') + '</h2>' +
         '<p class="note">Confidentiel jusqu’au verdict des commissaires.</p>' +
+        deadlineNote +
         '<form id="create-case-form">' +
         '<div class="form-grid" style="margin-bottom:10px">' +
         '<label class="field">Championnat<select name="eventSlug" id="protest-event-select">' +
@@ -787,10 +861,12 @@
     var activeGlobalAlerts = (ov.warnings.global.drivers || []).filter(function (d) { return d.alertReached; });
 
     var alertsPanel = '<div class="card steward-card">' +
-      '<h2><span>🚨 Seuils d’avertissements</span></h2>' +
+      '<h2><span>🚨 Seuils d’avertissements &amp; délais</span></h2>' +
       '<form id="steward-settings-form" class="form-grid" style="align-items:end;margin-bottom:12px;padding:10px;background:var(--panel-2);border-radius:5px">' +
       '<label class="field">Seuil Championnat<input type="number" min="1" max="50" name="championshipWarningThreshold" value="' + esc(ov.settings.championshipWarningThreshold) + '" required /></label>' +
       '<label class="field">Seuil Global<input type="number" min="1" max="100" name="globalWarningThreshold" value="' + esc(ov.settings.globalWarningThreshold) + '" required /></label>' +
+      '<label class="field">Délai de réclamation (h, 0 = aucun)<input type="number" min="0" max="720" step="1" name="protestDeadlineHours" value="' + esc(ov.settings.protestDeadlineHours != null ? ov.settings.protestDeadlineHours : 48) + '" required /></label>' +
+      '<label class="field">Délai de réponse (h, 0 = aucun)<input type="number" min="0" max="720" step="1" name="responseDeadlineHours" value="' + esc(ov.settings.responseDeadlineHours != null ? ov.settings.responseDeadlineHours : 48) + '" required /></label>' +
       '<div><button type="submit" class="btn">💾 Enregistrer</button></div>' +
       '</form>';
 
@@ -930,6 +1006,8 @@
       state.protestEventSlug = ev.target.value;
       state.protestSessionKey = '';
       renderContent();
+    } else if (ev.target && ev.target.hasAttribute && ev.target.hasAttribute('data-sanction-preset')) {
+      applySanctionPreset(ev.target.form, ev.target.value);
     } else if (ev.target && ev.target.id === 'protest-session-select') {
       var prevResp = (document.getElementById('protest-respondent-select') || {}).value || '';
       state.protestSessionKey = ev.target.value;
@@ -1053,12 +1131,14 @@
         role: 'steward',
         body: {
           championshipWarningThreshold: Number(tfd.get('championshipWarningThreshold')),
-          globalWarningThreshold: Number(tfd.get('globalWarningThreshold'))
+          globalWarningThreshold: Number(tfd.get('globalWarningThreshold')),
+          protestDeadlineHours: Number(tfd.get('protestDeadlineHours')),
+          responseDeadlineHours: Number(tfd.get('responseDeadlineHours'))
         }
       });
       var tj = await tr.json().catch(function () { return {}; });
       if (!tr.ok) return setFeedback('err', tj.error || 'Mise à jour refusée.');
-      setFeedback('ok', 'Seuils mis à jour.');
+      setFeedback('ok', 'Seuils et délais mis à jour.');
       await refreshAll();
     }
   });

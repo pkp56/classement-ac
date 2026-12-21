@@ -1806,6 +1806,14 @@ function eventHome(){
   if(infoObj.rulesUrl)linksArr.push({icon:'book',tint:'',label:"Règlement de l'événement",hint:'Consulter le document',url:infoObj.rulesUrl,ext:true});
   if(infoObj.skinsUrl)linksArr.push({icon:'palette',tint:'gold',label:'Pack Skins / Téléchargement',hint:'Ressources événement',url:infoObj.skinsUrl,ext:true});
   if(infoObj.discordUrl)linksArr.push({icon:'chat',tint:'',label:'Salon Discord GDSP',hint:'Inscriptions, briefing & annonces',url:infoObj.discordUrl,ext:true});
+  const icsSlug=ev.slug||currentSlug||'';
+  if(icsSlug&&ev.kind!=='archive'){
+    // Calendrier .ics des manches : import direct (iPhone, Outlook) ou abonnement Google Agenda.
+    const icsPath='/evenements/'+encodeURIComponent(icsSlug)+'/calendrier.ics';
+    linksArr.push({icon:'calendar',tint:'gold',label:'Ajouter à mon agenda',hint:'Toutes les manches (.ics)',url:icsPath,ext:false});
+    const icsHost=typeof location!=='undefined'&&location&&location.host?location.host:'';
+    if(icsHost)linksArr.push({icon:'calendar',tint:'',label:"S'abonner dans Google Agenda",hint:'Mise à jour automatique',url:'https://calendar.google.com/calendar/render?cid='+encodeURIComponent('webcal://'+icsHost+icsPath),ext:true});
+  }
   if(eventCommissionMode(ev)==='active'){
     linksArr.push({icon:'scale',tint:'red',label:'Commission de course',hint:'Suivi & réclamations',url:'/commission?event='+encodeURIComponent(ev.slug||currentSlug||''),ext:false});
   }

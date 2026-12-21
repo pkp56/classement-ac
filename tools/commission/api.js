@@ -11,6 +11,10 @@ const crypto = require('node:crypto');
 const eventsApi = require('../events/api');
 const {
   DEFAULT_SETTINGS,
+  MAX_DEADLINE_HOURS,
+  normalizeSettings,
+  roundProtestDeadline,
+  caseResponseDeadline,
   cleanText,
   cleanSingleLine,
   cleanSafeHttpUrl,
@@ -180,7 +184,19 @@ function createIpLimiter({ windowMs = 15 * 60 * 1000, max = 12, now = () => Date
  * Construit le catalogue léger des événements / manches / sessions / pilotes
  * nécessaire aux formulaires de dépôt de réclamation et d'instruction.
  */
-function buildEventsCatalogForCommission(fullEvents = []) {
+/** Date lisible à l'heure de Paris, pour les messages d'erreur. */
+function parisDateLabel(iso) {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+    }).format(new Date(iso));
+  } catch (_) {
+    return String(iso || '');
+  }
+}
+
+function buildEventsCatalogForCommission(fullEvents = [], settings = DEFAULT_SETTINGS) {
+  const protestHours = normalizeSettings({}, settings).protestDeadlineHours;
   return fullEvents
     .filter(ev => ev && ev.slug && !ev._deleted && ev.name !== '[DELETED]' && !ev.points_config?._deleted && !ev.data?._deleted)
     .filter(ev => eventCommissionMode(ev) !== 'none')
@@ -217,6 +233,7 @@ function buildEventsCatalogForCommission(fullEvents = []) {
           number: r.number,
           date: r.date,
           track: r.track,
+          protestDeadline: roundProtestDeadline(r, protestHours),
           sessions: sessionsOut
         };
       });
@@ -238,6 +255,7 @@ function mountCommissionRoutes(app, deps = {}) {
   const checkAdminAuth = deps.checkAdminAuth || (req => eventsApi.verifyAdminToken(req.headers.authorization).ok);
   const env = deps.env || process.env;
   const loginLimiter = createIpLimiter({ now: deps.now });
+  const nowMs = typeof deps.now === 'function' ? deps.now : () => Date.now();
 
   function resolveStewardAuth(req) {
     // 1. Session Direction de course déjà authentifiée (cookie admin ou Bearer admin)
@@ -434,9 +452,14 @@ function mountCommissionRoutes(app, deps = {}) {
           ? { role: 'pilot', driverId: pilot.driverId, name: pilot.name }
           : { role: 'public' };
 
-      const visibleCases = filterCasesForViewer(allCases, viewer);
       const summary = computeWarningSummary(fullEvents, settings, allCases);
-      const catalog = buildEventsCatalogForCommission(fullEvents);
+      const responseHours = summary.settings.responseDeadlineHours;
+      const visibleCases = filterCasesForViewer(allCases, viewer).map(c =>
+        (c.status === 'pending' || c.status === 'in_review')
+          ? { ...c, responseDeadline: caseResponseDeadline(c, responseHours) }
+          : c
+      );
+      const catalog = buildEventsCatalogForCommission(fullEvents, summary.settings);
 
       const pendingTotal = allCases.filter(c => c.status === 'pending' || c.status === 'in_review').length;
       const decidedTotal = allCases.filter(c => c.status === 'decided' || c.status === 'dismissed').length;
@@ -475,10 +498,18 @@ function mountCommissionRoutes(app, deps = {}) {
       if (!Number.isFinite(champ) || champ < 1 || champ > 50 || !Number.isFinite(glob) || glob < 1 || glob > 100) {
         return res.status(400).json({ error: 'Seuils invalides (Championnat : 1 à 50, Global : 1 à 100).' });
       }
-      const updated = await store.updateSettings(
-        { championshipWarningThreshold: champ, globalWarningThreshold: glob },
-        steward.user
-      );
+      const patch = { championshipWarningThreshold: champ, globalWarningThreshold: glob };
+      // Délais facultatifs : absents = inchangés ; 0 = pas de délai.
+      for (const key of ['protestDeadlineHours', 'responseDeadlineHours']) {
+        const raw = req.body?.[key];
+        if (raw === undefined || raw === null || raw === '') continue;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 0 || n > MAX_DEADLINE_HOURS) {
+          return res.status(400).json({ error: `Délais invalides (0 à ${MAX_DEADLINE_HOURS} heures, 0 = sans délai).` });
+        }
+        patch[key] = n;
+      }
+      const updated = await store.updateSettings(patch, steward.user);
       res.json({ ok: true, settings: updated });
     } catch (e) {
       console.error('commission settings:', e.message);
@@ -562,6 +593,19 @@ function mountCommissionRoutes(app, deps = {}) {
         }
       }
 
+      // Délai de réclamation : compté depuis le départ de la dernière session de
+      // la manche. Les commissaires peuvent toujours ouvrir un dossier d'office.
+      if (actorRole === 'pilot' && hasSession) {
+        const settings = normalizeSettings({}, await store.getSettings());
+        const deadline = roundProtestDeadline(rounds[roundIndex], settings.protestDeadlineHours);
+        if (deadline && nowMs() > Date.parse(deadline)) {
+          return res.status(400).json({
+            error: `Délai de réclamation dépassé : les réclamations sur cette manche étaient possibles jusqu’au ${parisDateLabel(deadline)} (${settings.protestDeadlineHours} h après la dernière session). Contacte la Commission si un fait nouveau le justifie.`,
+            protestDeadline: deadline
+          });
+        }
+      }
+
       const description = cleanText(req.body?.description, 2000);
       if (description.length < 10) {
         return res.status(400).json({ error: 'Décris précisément l’incident (au moins 10 caractères : tour, virage, faits).' });
@@ -616,6 +660,14 @@ function mountCommissionRoutes(app, deps = {}) {
       }
       if (existing.status === 'decided' || existing.status === 'dismissed') {
         return res.status(400).json({ error: 'Ce dossier a déjà été jugé et clôturé.' });
+      }
+      const settings = normalizeSettings({}, await store.getSettings());
+      const responseDeadline = caseResponseDeadline(existing, settings.responseDeadlineHours);
+      if (responseDeadline && nowMs() > Date.parse(responseDeadline)) {
+        return res.status(400).json({
+          error: `Délai de réponse dépassé : tu pouvais répondre jusqu’au ${parisDateLabel(responseDeadline)}. La Commission statue avec les éléments du dossier.`,
+          responseDeadline
+        });
       }
       const note = cleanText(req.body?.respondentNote, 2000);
       if (!note) return res.status(400).json({ error: 'Observation vide.' });
