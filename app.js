@@ -1196,6 +1196,40 @@ function isSafeServerManagerError(msg){
   if(/[\\/]|\b[A-Za-z]:/.test(msg))return false;
   return /^(Confirmation du serveur nécessaire\.|Ferme Content Manager et arrête le serveur avant toute modification\.|Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Le message CSP a changé : recharge avant de modifier|Les messages CM et serveur diffèrent : vérifier dans CM|Message CM non configuré|Message CM indisponible ou non sûr|Message CM invalide|Chemin du message CM non pris en charge|Message CSP trop long|Configuration CSP invalide|Configuration CSP illisible|Séparateur CSP ambigu|Message d’accueil invalide ou trop long|Une opération est en cours ou nécessite une restauration manuelle\.|Un lancement précédent n’a pas encore été vérifié\.|Aucune modification effective\.|Aucune modification à préparer|Chemins non configurés\.?|Dossier de sauvegarde non sûr\.?|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places .*|Le nombre de places .*|Liste des voitures du serveur indisponible.*|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP.*|Nom géré par Content Manager : modification non prise en charge|Météo WeatherFX : changement du type non pris en charge|Durée inactive pour une course en tours : utiliser Content Manager|Changement de mode de course : utiliser Content Manager|Mode de course ambigu|Modifications de course contradictoires|Annule les modifications de la météo à supprimer|Paramètre non autorisé|Paramètre absent.*|Paramètre demandé plusieurs fois|Valeur invalide|Valeur booléenne invalide|Valeur entière attendue|Valeur météo invalide|Identifiant météo invalide|Grille inversée invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Nouvelle place invalide|Identifiant de voiture ou skin invalide|Place contenant des données à conserver.*|Seules les dernières places peuvent être supprimées|Numérotation des places non continue|Numérotation de nouvelle place invalide|Options CSP de place ambiguës|Voiture avec options CSP : changement non pris en charge)/.test(msg);
 }
+// Journal des opérations CM (repris du GDSP Race Manager) : chaque écriture ou
+// commande authentifiée est notée dans <dossier de sauvegarde>/audit.jsonl,
+// réussie ou refusée, avec le message d'erreur. Les aperçus et lectures ne le
+// sont pas, ni les requêtes sans connexion (401).
+let cmAuditInstance=null,cmAuditRoot='';
+function cmAudit(){
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  const backupRoot=path.isAbsolute(root)?cmBackupRoot(root):'';
+  if(!path.isAbsolute(backupRoot))return null;
+  if(!cmAuditInstance||cmAuditRoot!==backupRoot){cmAuditInstance=require('./tools/server-manager/audit').createAudit({dataRoot:backupRoot});cmAuditRoot=backupRoot;}
+  return cmAuditInstance;
+}
+app.use('/api/server-manager',(req,res,next)=>{
+  const {actionFor,detailFor}=require('./tools/server-manager/audit');
+  const action=req.method==='POST'||req.method==='DELETE'?actionFor(req.method,req.path):null;
+  if(!action)return next();
+  const server=(String(req.path).match(/^\/presets\/(local1|local2)\//)||[])[1]||null;
+  const send=res.json.bind(res);let responseBody=null;
+  res.json=body=>{responseBody=body;return send(body);};
+  res.on('finish',()=>{
+    if(res.statusCode===401)return;
+    const audit=cmAudit();if(!audit)return;
+    audit.write({user:'admin',action,server,result:res.statusCode<400?'ok':'refus',detail:detailFor(req.body,action,responseBody),ip:req.ip}).catch(()=>{});
+  });
+  next();
+});
+app.get('/api/server-manager/audit',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const audit=cmAudit();
+  if(!audit)return res.json({entries:[],configured:false});
+  try{res.json({entries:await audit.read({limit:req.query.limit||100}),configured:true});}
+  catch(_){res.status(503).json({error:'Journal indisponible.'});}
+});
 app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

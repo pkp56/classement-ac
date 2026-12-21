@@ -101,6 +101,10 @@ Repris du GDSP Race Manager. Le bloc « 05 / Mods » lit le dossier d'imports (`
 
 Extraire nécessite `GDSP_CM_WRITES_ENABLED=1` sous Windows. Installer, remplacer et annuler exigent en plus Content Manager fermé, les deux serveurs arrêtés et aucun lancement en attente. Les sauvegardes de mods ne sont pas purgées automatiquement : surveille la place sur le disque.
 
+### Journal des opérations
+
+Repris du GDSP Race Manager. Chaque enregistrement, restauration, démarrage, arrêt, déblocage, publication ou nettoyage de `content.json` et opération sur les mods est ajouté, réussi ou refusé, à `<dossier de sauvegarde>/audit.jsonl` (une ligne JSON : date, action, serveur, résultat, détail court, adresse IP). Les requêtes sans connexion admin et les aperçus ne sont pas notés ; le détail ne contient ni les valeurs des INI ni le message CSP. Rotation à 5 Mo (`audit.jsonl.1` à `.3`). Le bloc « 06 / Journal » affiche les 100 dernières lignes (`GET /api/server-manager/audit`, admin).
+
 ### Mods manquants (`cm_content/content.json`)
 
 Les archives ZIP des mods sont publiées sans toucher aux préréglages. L'écriture ou la suppression de `cm_content/content.json` n'a lieu que si la case correspondante est cochée et que `GDSP_CM_WRITES_ENABLED=1`, sous Windows, Content Manager fermé, serveur arrêté et sans blocage en attente, comme pour les INI. La version précédente est d'abord copiée dans le dossier de sauvegarde (`local1-cm-content-….json`). Le fichier n'est écrit que dans le dossier du préréglage visé : `server/cfg` est commun aux deux serveurs et n'est plus utilisé. Un ancien `server/cfg/cm_content/content.json` n'est retiré (après sauvegarde) que par le vidage des deux serveurs.
