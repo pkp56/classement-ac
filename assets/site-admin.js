@@ -754,6 +754,64 @@ async function cmRestoreBackup(id,name){
     out.innerHTML=`<p class="note" style="color:#3b6341"><b>✓ Préréglage restauré${data.withCsp?' (message CSP et scripts compris)':''}.</b> L’état précédent a été sauvegardé. Recharge le préréglage pour voir les valeurs.</p>`;
   }catch(e){out.textContent='Erreur : '+(e.message||'Restauration refusée.');}
 }
+function renderCmModsPanel(){
+  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">05 / MODS</span><h3>Installer un mod (ZIP)</h3></summary><div class="cm-settings-content"><p>Dépose le <code>.zip</code> du mod dans le dossier d’imports du PC serveur, puis : <b>Extraire</b> (contrôle de l’archive, rien n’est installé), <b>Installer</b> dans le dossier <code>content</code>, ou <b>Remplacer</b> un mod déjà présent. Un remplacement sauvegarde d’abord l’ancienne version et s’annule depuis l’historique. Content Manager doit être fermé et les deux serveurs arrêtés pour installer.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmMods()">📦 Lister les imports</button></div><div id="cm-mods-out" class="note" style="margin-top:10px" role="status">Clique sur « Lister les imports ».</div></div></details>`;
+}
+function cmModsDisabledAttr(data){return data.writesEnabled?'':' disabled title="Écriture désactivée (GDSP_CM_WRITES_ENABLED)"';}
+async function loadCmMods(){
+  const out=document.getElementById('cm-mods-out');if(!out)return;
+  out.textContent='Lecture des imports…';
+  try{
+    const r=await apiGet('/api/server-manager/content/imports');
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Liste indisponible.');
+    const dis=cmModsDisabledAttr(data);
+    const parts=[];
+    parts.push(`<p class="note">Dossier d’imports : <code>${esc(data.importRoot||'non configuré')}</code>${data.importRootReady?'':' (introuvable : crée-le ou renseigne <code>GDSP_CM_IMPORT_ROOT</code>)'}</p>`);
+    if(!data.writesEnabled)parts.push('<p class="note">Installation désactivée : active <code>GDSP_CM_WRITES_ENABLED=1</code> sur le PC serveur.</p>');
+    const archives=Array.isArray(data.archives)?data.archives:[];
+    parts.push('<h4>Archives déposées</h4>'+(archives.length?`<table style="width:100%"><tbody>${archives.map(a=>`<tr><td><code>${esc(a.file)}</code></td><td>${esc(formatModBytes(a.size))}</td><td>${a.supported?`<button type="button" class="btn secondary small" data-cm-extract="${esc(a.file)}"${dis}>Extraire</button>`:'<span class="tag">Format non pris en charge : recompresse en .zip</span>'}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucune archive.</p>'));
+    const imports=Array.isArray(data.imports)?data.imports:[];
+    const rows=[];
+    for(const imp of imports){
+      if(imp.error){rows.push(`<tr><td><code>${esc(imp.folder)}</code></td><td colspan="3">${esc(imp.error)}</td></tr>`);continue;}
+      for(const it of imp.items||[]){
+        const kind=it.kind==='tracks'?'Circuit':'Voiture';
+        const attrs=`data-folder="${esc(imp.folder)}" data-kind="${esc(it.kind)}" data-id="${esc(it.id)}"`;
+        rows.push(`<tr><td><code>${esc(imp.folder)}</code></td><td>${kind} <code>${esc(it.id)}</code></td><td>${it.valid?'<span class="tag live">Complet</span>':'<span class="tag" style="background:#f8d7da;color:#842029">Incomplet</span>'}</td><td>${it.valid?`<button type="button" class="btn secondary small" data-cm-install ${attrs}${dis}>Installer</button> <button type="button" class="btn secondary small" data-cm-replace ${attrs}${dis}>Remplacer</button>`:''}</td></tr>`);
+      }
+    }
+    parts.push('<h4>Mods extraits</h4>'+(rows.length?`<table style="width:100%"><tbody>${rows.join('')}</tbody></table>`:'<p class="note">Aucun mod extrait.</p>'));
+    const history=Array.isArray(data.history)?data.history:[];
+    parts.push('<h4>Historique des remplacements</h4>'+(history.length?`<table style="width:100%"><tbody>${history.map(h=>`<tr><td>${esc(new Date(h.createdAt).toLocaleString('fr-FR'))}</td><td>${h.kind==='tracks'?'Circuit':'Voiture'} <code>${esc(h.modId)}</code></td><td>${esc(h.status)}</td><td>${h.canRollback?`<button type="button" class="btn secondary small" data-cm-rollback="${esc(h.id)}" data-id="${esc(h.modId)}"${dis}>Annuler</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucun remplacement.</p>'));
+    out.innerHTML=parts.join('');
+    for(const btn of out.querySelectorAll('[data-cm-extract]'))btn.addEventListener('click',()=>cmExtractMod(btn.getAttribute('data-cm-extract')));
+    for(const btn of out.querySelectorAll('[data-cm-install],[data-cm-replace]'))btn.addEventListener('click',()=>cmInstallMod(btn.dataset.folder,btn.dataset.kind,btn.dataset.id,btn.hasAttribute('data-cm-replace')));
+    for(const btn of out.querySelectorAll('[data-cm-rollback]'))btn.addEventListener('click',()=>cmRollbackMod(btn.getAttribute('data-cm-rollback'),btn.dataset.id));
+  }catch(e){out.textContent=e.message||'Liste indisponible.';}
+}
+async function cmModsPost(url,body,busy,done){
+  const out=document.getElementById('cm-mods-out');if(!out)return;
+  out.textContent=busy;
+  try{
+    const r=await apiPost(url,body);
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Opération refusée.');
+    await loadCmMods();
+    out.insertAdjacentHTML('afterbegin',`<p class="note" style="color:#3b6341"><b>✓ ${esc(done(data))}</b></p>`);
+  }catch(e){out.textContent='Erreur : '+(e.message||'Opération refusée.');}
+}
+function cmExtractMod(file){
+  if(!confirm(`Extraire ${file} ? L’archive est contrôlée puis décompressée dans le dossier d’imports ; rien n’est installé.`))return;
+  return cmModsPost('/api/server-manager/content/extract',{file,confirmation:file},'Extraction en cours…',d=>`Archive extraite dans « ${d.folder} » : ${(d.items||[]).map(i=>i.id).join(', ')}.`);
+}
+function cmInstallMod(folder,kind,id,replace){
+  const msg=replace?`Remplacer ${id} ? L’ancienne version sera sauvegardée avant, et le remplacement pourra être annulé.`:`Installer ${id} dans content ?`;
+  if(!confirm(msg+' Content Manager doit être fermé et les deux serveurs arrêtés.'))return;
+  return cmModsPost('/api/server-manager/content/install',{folder,kind,id,replace,confirmation:id,cmClosed:true},replace?'Remplacement en cours…':'Installation en cours…',d=>d.replaced?`${id} remplacé, ancienne version sauvegardée.`:`${id} installé. Pense à « Actualiser voitures & circuits ».`);
+}
+function cmRollbackMod(historyId,id){
+  if(!confirm(`Remettre l’ancienne version de ${id} ? La version actuelle sera sauvegardée avant. Content Manager doit être fermé et les deux serveurs arrêtés.`))return;
+  return cmModsPost('/api/server-manager/content/rollback',{historyId,confirmation:historyId,cmClosed:true},'Retour arrière en cours…',()=>`Ancienne version de ${id} remise en place.`);
+}
 function renderCmMissingContentDetails(data){
   const items=Array.isArray(data?.items)?data.items:[];
   if(!items.length)return '<p class="note">Aucun circuit ou voiture détecté dans ce préréglage.</p>';
@@ -943,7 +1001,7 @@ function copyAdminToolLink(tool,prefix,button){
   }catch(_){done(false)}
 }
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 async function checkCmPreflight(button){
   const id=document.getElementById('cm-server-select')?.value,target=document.getElementById('cm-preflight');

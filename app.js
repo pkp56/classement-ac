@@ -1383,6 +1383,103 @@ app.get('/api/server-manager/skin-preview',async(req,res)=>{
   }catch(_){return res.status(404).end();}
 });
 
+// --- INSTALLATION DE MODS (repris du GDSP Race Manager) ---
+// L'administrateur dépose ses .zip dans le dossier d'imports du PC (aucun envoi
+// HTTP). Extraire n'écrit que dans ce dossier ; installer, remplacer ou annuler
+// écrit dans le content principal : Windows, interrupteur d'écriture, CM fermé
+// et les deux serveurs arrêtés. Un remplacement sauvegarde d'abord l'ancienne
+// version (empreinte par fichier) et s'annule depuis l'historique.
+function cmImportRoot(root){
+  const configured=String(process.env.GDSP_CM_IMPORT_ROOT||'').trim();
+  if(configured)return path.isAbsolute(configured)?configured:'';
+  return root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-imports'):'';
+}
+function cmModsContext(){
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!path.isAbsolute(root))return null;
+  return {root,importRoot:cmImportRoot(root),contentRoot:cmContent().primary,backupRoot:cmBackupRoot(root)};
+}
+function cmModsWritable(){return process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32';}
+function cmModsError(res,e,fallback){
+  const system=e&&(e.syscall||/^E[A-Z]+$/.test(String(e.code||'')));
+  const msg=String(e&&e.message||'');
+  res.status(400).json({error:!system&&msg?msg:fallback});
+}
+async function assertCmContentInstallable(ctx){
+  if(!path.isAbsolute(ctx.importRoot))throw Error('Dossier d’imports non configuré.');
+  if(!path.isAbsolute(ctx.contentRoot))throw Error('Contenu Assetto Corsa non configuré.');
+  if(!path.isAbsolute(ctx.backupRoot))throw Error('Dossier de sauvegarde non configuré.');
+  const pending=require('./tools/server-manager/pending-store').store(ctx.backupRoot);
+  for(const id of ['local1','local2']){
+    if(await pending.has(id))throw Error('Un lancement précédent n’a pas encore été vérifié.');
+    if(!(await require('./tools/server-manager/windows-safety').canEdit(ctx.root,id)))throw Error('Ferme Content Manager et arrête les deux serveurs avant d’installer un mod.');
+  }
+  await fs.promises.mkdir(ctx.backupRoot,{recursive:true});
+}
+app.get('/api/server-manager/content/imports',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const ctx=cmModsContext();
+  if(!ctx)return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const mods=require('./tools/server-manager/mods/imports');
+  try{
+    const ready=path.isAbsolute(ctx.importRoot)&&fs.existsSync(ctx.importRoot);
+    res.json({
+      importRoot:ctx.importRoot,importRootReady:ready,writesEnabled:cmModsWritable(),
+      archives:ready?await mods.listArchives(ctx.importRoot):[],
+      imports:ready?await mods.listImports(ctx.importRoot):[],
+      history:path.isAbsolute(ctx.backupRoot)?await require('./tools/server-manager/mods/mod-replace').listHistory({dataRoot:ctx.backupRoot}):[]
+    });
+  }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
+});
+app.post('/api/server-manager/content/extract',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!cmModsWritable())return res.status(503).json({error:'Installation de mods désactivée : configuration et essais Windows requis.'});
+  const ctx=cmModsContext();
+  if(!ctx||!path.isAbsolute(ctx.importRoot))return res.status(503).json({error:'Dossier d’imports non configuré.'});
+  const file=String(req.body?.file||'');
+  if(!file||req.body?.confirmation!==file)return res.status(400).json({error:'Confirme l’archive à extraire.'});
+  try{res.json(await cmExclusive(()=>require('./tools/server-manager/mods/imports').extractImport({importRoot:ctx.importRoot,file})));}
+  catch(e){cmModsError(res,e,'Extraction refusée : archive intacte.');}
+});
+app.post('/api/server-manager/content/install',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!cmModsWritable())return res.status(503).json({error:'Installation de mods désactivée : configuration et essais Windows requis.'});
+  const ctx=cmModsContext();
+  if(!ctx)return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const body=req.body||{};
+  const folder=String(body.folder||''),kind=String(body.kind||''),id=String(body.id||'');
+  if(!['cars','tracks'].includes(kind))return res.status(400).json({error:'Type de mod inconnu.'});
+  if(!id||body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le mod et la fermeture de Content Manager.'});
+  try{
+    const result=await cmExclusive(async()=>{
+      await assertCmContentInstallable(ctx);
+      const args={importRoot:ctx.importRoot,contentRoot:ctx.contentRoot,folder,kind,id};
+      if(body.replace===true)return require('./tools/server-manager/mods/mod-replace').replace({...args,backupRoot:ctx.backupRoot,dataRoot:ctx.backupRoot});
+      return {replaced:false,...await require('./tools/server-manager/mods/imports').install(args)};
+    });
+    res.json(result);
+  }catch(e){cmModsError(res,e,'Installation refusée : contenu inchangé.');}
+});
+app.post('/api/server-manager/content/rollback',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!cmModsWritable())return res.status(503).json({error:'Installation de mods désactivée : configuration et essais Windows requis.'});
+  const ctx=cmModsContext();
+  if(!ctx)return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const body=req.body||{};
+  const historyId=String(body.historyId||'');
+  if(!historyId||body.confirmation!==historyId||body.cmClosed!==true)return res.status(400).json({error:'Confirme le retour arrière et la fermeture de Content Manager.'});
+  try{
+    res.json(await cmExclusive(async()=>{
+      await assertCmContentInstallable(ctx);
+      return require('./tools/server-manager/mods/mod-replace').rollback({contentRoot:ctx.contentRoot,backupRoot:ctx.backupRoot,dataRoot:ctx.backupRoot,historyId});
+    }));
+  }catch(e){cmModsError(res,e,'Retour arrière refusé.');}
+});
+
 // --- DISTRIBUTION DES MODS MANQUANTS POUR CONTENT MANAGER ("Install missing content") ---
 function cmContentRootsFor(){return require('./tools/lib/content-roots').allContentRoots();}
 // cm_content/content.json est lu par Content Manager dans le préréglage : on ne
