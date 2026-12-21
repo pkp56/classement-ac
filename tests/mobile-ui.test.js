@@ -39,7 +39,9 @@ test('mobile : accueil, choix événement, données distinctes et live',async()=
   b.sandbox.location.hash='#live';await b.listeners.hashchange();assert.match(b.content.innerHTML,/Direct indisponible/);
   // La page événement charge en parallèle les valeurs par défaut de mise en page (taille des livrées des engagés)
   // et l'annuaire des pilotes (drapeaux).
-  assert.deepEqual(calls,['/api/events','/api/events/cup','/api/layout-settings','/api/global-drivers','/api/live/config','/api/live/status']);
+  // L'accueil complète ensuite le bandeau du direct et la prochaine manche (requêtes non bloquantes).
+  for(const url of ['/api/events','/api/events/cup','/api/layout-settings','/api/global-drivers','/api/live/config','/api/live/status'])assert.ok(calls.includes(url),url);
+  assert.ok(calls.indexOf('/api/layout-settings')>calls.indexOf('/api/events'));
 });
 test('mobile : archives visibles et vues événement sans cadre intégré',async()=>{
   const b=browser(async url=>url==='/api/events'?reply({events:[
@@ -73,7 +75,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
 // La mise à jour du PC est affichée dans Administration, pas dans Plus
   assert.match(b.content.innerHTML,/Mise à jour du PC serveur/);
   b.sandbox.location.hash='#more';await b.listeners.hashchange();
-  assert.doesNotMatch(b.content.innerHTML,/Mise à jour du PC serveur/);assert.match(b.content.innerHTML,/Administration →/);
+  assert.doesNotMatch(b.content.innerHTML,/Mise à jour du PC serveur/);assert.match(b.content.innerHTML,/href="#service=admin"/);assert.match(b.content.innerHTML,/Mise à jour du site/);
   b.sandbox.location.hash='#service=live';await b.listeners.hashchange();
   assert.match(b.content.innerHTML,/Live timing/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[2].attrs['aria-current'],'page');
