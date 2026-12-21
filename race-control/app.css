@@ -4,6 +4,7 @@
   --red: #9c3021; --blue: #1b6588;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
 .heritage-stripe { height: 5px; display: grid; grid-template-columns: repeat(4, 1fr); }
 .heritage-stripe span:nth-child(1) { background: #c8281c; }
