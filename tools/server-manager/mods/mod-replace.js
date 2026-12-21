@@ -137,21 +137,20 @@ async function backupMod({ backupRoot, contentRoot, kind, id, label = 'remplacem
 
   let moved = false;
   try {
-    try {
-      await fs.rename(target, payload);
-    } catch (error) {
-      if (error.code !== 'EXDEV') throw error;
-      // Autre volume : copie puis suppression, la vérification tranchera.
-      await fs.cp(target, payload, { recursive: true, errorOnExist: true, force: false });
-      await fs.rm(target, { recursive: true, force: true });
-    }
+    // Autre volume : copie puis suppression, la vérification tranchera.
+    await content.moveDir(target, payload);
     moved = true;
     const record = { kind, id, name, label, createdAt, files: manifest.files, bytes: manifest.bytes };
     await writeJsonAtomic(path.join(dir, 'manifest.json'), record);
     await verifyTree(payload, manifest);
     return { name, path: dir, manifest: record, files: manifest.files.length, bytes: manifest.bytes };
   } catch (error) {
-    if (moved) await fs.rename(payload, target).catch(() => {});
+    if (moved) await content.moveDir(payload, target).catch(() => {});
+    // Copie faite mais source incomplètement effacée : la sauvegarde est la
+    // seule version entière, on ne la supprime surtout pas.
+    if (!moved && error.code === 'MOVE_PARTIAL') {
+      throw refuse('Sauvegarde du mod conservée dans ' + name + ' : le dossier installé n’a pas pu être effacé, vérifie-le avant de recommencer.');
+    }
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
@@ -174,7 +173,7 @@ async function restoreFromBackup({ backupRoot, contentRoot, kind, id, name }) {
   await verifyTree(payload, manifest);
   const target = path.join(realContent, kind, id);
   if (await fs.lstat(target).catch(() => null)) throw refuse('Le dossier cible existe déjà : remplacement refusé');
-  await fs.rename(payload, target);
+  await content.moveDir(payload, target);
   await verifyTree(target, manifest);
   return { name, manifesto: manifest };
 }
