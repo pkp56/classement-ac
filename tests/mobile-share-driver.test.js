@@ -58,7 +58,7 @@ test('mon pilote : choix mémorisé sur le téléphone, carte à l’accueil, re
   assert.deepEqual(JSON.parse(store.get('gdsp_my_driver')),{id:'S:76561198000000001',name:'Alice <A>'});
   assert.equal(button.attrs['aria-pressed'],'true');assert.match(button.textContent,/Mon pilote · retirer/);
   await b.listeners.hashchange();
-  assert.match(b.content.innerHTML,/<div class="eyebrow">Mon pilote<\/div><h2>Alice &lt;A&gt;<\/h2>/);
+  assert.match(b.content.innerHTML,/<div class="eyebrow">Mon pilote<\/div><div class="my-driver-id"><span class="avatar" aria-hidden="true">AA<\/span><h2>Alice &lt;A&gt;<\/h2>/);
   assert.match(b.content.innerHTML,/href="#global-driver=S%3A76561198000000001"/);
   await b.listeners['content:click']({target:button});
   assert.equal(store.has('gdsp_my_driver'),false);assert.equal(button.attrs['aria-pressed'],'false');
@@ -74,9 +74,9 @@ test('direct : mon pilote mis en avant avec les écarts devant et derrière, seu
     {connected:false,position:4,name:'Absent',laps:2}
   ];
   const html=liveView({status:{status:'online'},server:{name:'GDSP',track:'Spa'},cars},'','',null,true,'alice <a>');
-  assert.match(html,/<section class="panel live-mine"><div class="eyebrow">Mon pilote<\/div><h2>P2 · Alice &lt;A&gt;<\/h2>/);
-  assert.match(html,/<dt>Devant<\/dt><dd>P1 Bob · 1\.3 s<\/dd>/);
-  assert.match(html,/<dt>Derrière<\/dt><dd>P3 Chris · 1:02\.8 s<\/dd>/);
+  assert.match(html,/<section class="panel live-mine"><div class="card-head"><div class="eyebrow">Mon pilote<\/div><span class="muted">Alice &lt;A&gt;<\/span><\/div>/);assert.match(html,/<b class="live-mine-pos">P2<\/b>/);
+  assert.match(html,/<small>Devant · P1<\/small><b>1\.3 s<\/b><span>Bob<\/span>/);
+  assert.match(html,/<small>Derrière · P3<\/small><b>1:02\.8 s<\/b><span>Chris<\/span>/);
   assert.equal((html.match(/result-row is-mine/g)||[]).length,1);
   assert.doesNotMatch(liveView({cars},'','',null,true,''),/live-mine|is-mine/,'aucun pilote choisi');
   assert.doesNotMatch(liveView({cars},'','',null,true,'Inconnu'),/live-mine|is-mine/,'pilote absent du direct');

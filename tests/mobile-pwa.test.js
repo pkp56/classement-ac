@@ -20,13 +20,13 @@ test('application mobile : manifeste local, portée limitée et icônes installa
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v57/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v58/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
-  assert.match(html,/mobile\.js\?v=42/);assert.match(html,/mobile\.css\?v=26/);assert.doesNotMatch(html,/server-manager-editor\.js/,'éditeur CM non chargé au démarrage');assert.doesNotMatch(sw,/server-manager-editor/,'éditeur CM hors de la coque');assert.doesNotMatch(html,/mobile-admin\.js/,'écrans admin non chargés au démarrage');assert.doesNotMatch(sw,/mobile-admin/,'écrans admin hors de la coque');const mobileJs=fs.readFileSync(path.join(root,'mobile/mobile.js'),'utf8'),mobileAdminJs=fs.readFileSync(path.join(root,'mobile/mobile-admin.js'),'utf8');assert.match(mobileJs,/MOBILE_ADMIN_SRC='\/mobile\/mobile-admin\.js\?v=1'/);assert.doesNotMatch(mobileJs,/serverManagerPanel|server-manager-editor/,'aucun code serveur CM dans mobile.js');assert.match(mobileAdminJs,/SERVER_EDITOR_SRC='\/assets\/server-manager-editor\.js\?v=30'/);assert.match(mobileAdminJs,/await loadServerEditor\(\)/);assert.match(html,/app-update-banner/);assert.match(html,/apple-mobile-web-app-status-bar-style" content="black-translucent"/);{const css=fs.readFileSync(path.join(root,'mobile/mobile.css'),'utf8');assert.match(css,/\.app-header\{padding-top:calc\(8px \+ env\(safe-area-inset-top\)\)/,'en-tête sous la barre d’état iPhone');assert.match(css,/--title-font:Impact,'Avenir Next Condensed'/);assert.match(css,/font-synthesis:none/);}
+  assert.match(html,/mobile\.js\?v=43/);assert.match(html,/mobile\.css\?v=27/);assert.doesNotMatch(html,/server-manager-editor\.js/,'éditeur CM non chargé au démarrage');assert.doesNotMatch(sw,/server-manager-editor/,'éditeur CM hors de la coque');assert.doesNotMatch(html,/mobile-admin\.js/,'écrans admin non chargés au démarrage');assert.doesNotMatch(sw,/mobile-admin/,'écrans admin hors de la coque');const mobileJs=fs.readFileSync(path.join(root,'mobile/mobile.js'),'utf8'),mobileAdminJs=fs.readFileSync(path.join(root,'mobile/mobile-admin.js'),'utf8');assert.match(mobileJs,/MOBILE_ADMIN_SRC='\/mobile\/mobile-admin\.js\?v=2'/);assert.doesNotMatch(mobileJs,/serverManagerPanel|server-manager-editor/,'aucun code serveur CM dans mobile.js');assert.match(mobileAdminJs,/SERVER_EDITOR_SRC='\/assets\/server-manager-editor\.js\?v=30'/);assert.match(mobileAdminJs,/await loadServerEditor\(\)/);assert.match(html,/app-update-banner/);assert.match(html,/apple-mobile-web-app-status-bar-style" content="black-translucent"/);{const css=fs.readFileSync(path.join(root,'mobile/mobile.css'),'utf8');assert.match(css,/\.app-header\{padding-top:calc\(8px \+ env\(safe-area-inset-top\)\)/,'en-tête sous la barre d’état iPhone');assert.match(css,/--title-font:Impact,'Avenir Next Condensed'/);assert.match(css,/font-synthesis:none/);}
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
-  assert.equal((html.match(/data-sub="/g)||[]).length,5,'5 sections d’événement dont Replay');assert.match(html,/data-sub="replay"/);
+  assert.equal((html.match(/data-sub="/g)||[]).length,6,'6 sections d’événement : Aperçu, Résultats, Pilotes, Replay, Voiture, Circuit');assert.match(html,/data-sub="event"/);assert.match(html,/href="#hof" data-nav="hof"/);assert.match(html,/class="header-btn" href="#more" data-nav="more"/);assert.match(html,/data-sub="replay"/);
   assert.doesNotMatch(html,/[⌂▤★◉⋯]/,'plus de glyphes Unicode bruts dans la barre basse');
-  assert.match(html,/results-engine\.js\?v=9/);assert.match(html,/event-views\.js\?v=10/);assert.match(html,/profile-engine\.js\?v=12/);assert.match(html,/profile-views\.js\?v=24/);assert.match(html,/assets\/driver-flags\.js\?v=2/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
+  assert.match(html,/results-engine\.js\?v=9/);assert.match(html,/event-views\.js\?v=10/);assert.match(html,/profile-engine\.js\?v=12/);assert.match(html,/profile-views\.js\?v=25/);assert.match(html,/assets\/driver-flags\.js\?v=2/);assert.match(html,/global-rating\.js/);assert.match(html,/trueskill-rating\.js\?v=1/);assert.match(html,/trueskill-gdsp\.js\?v=1/);assert.match(html,/patches-v71\.js/);
 });
 
 test('événements mobiles : échappement, liens locaux, pas de classement inventé',()=>{
@@ -47,7 +47,7 @@ test('événements mobiles : échappement, liens locaux, pas de classement inven
   // Sans manche disputée, aucune pastille Replay ; avec une session importée, la pastille ▶ Replay rejoint « Voir les résultats »
   assert.doesNotMatch(html,/href="#replay=cup"/);
   const hub=eventDetail({slug:'cup',name:'Cup',kind:'cup',data:{sessions:[{date:'2026-11-05T20:00:00Z',track:'monza',type:'RACE',results:[]}]}});
-  assert.match(hub,/href="#replay=cup"/);assert.match(hub,/>▶ Replay<\/a>/);assert.match(hub,/href="#detail=cup"/);
+  assert.match(hub,/href="#replay=cup"/);assert.match(hub,/>Replay<\/a>/);assert.match(hub,/href="#detail=cup"/);
 });
 
 test('catalogue mobile : mêmes tombstones et doublon historique que le PC, archives conservées',()=>{
@@ -89,7 +89,7 @@ test('calendrier mobile : une manche programmée le jour d’un résultat est la
   assert.deepEqual(calendar(ev).map(x=>[x.day,x.label,x.done]),[['2026-12-03','Monza 1966 - Junior Course',true],['2026-12-10','Vallelunga - Club',false],['2026-12-17','Citta Di Aorta',false]]);
   const html=eventDetail({slug:'cup',name:'Cup',kind:'cup',data:ev});
   assert.equal((html.match(/<span class="pill">À venir<\/span>/g)||[]).length,2,'seules les deux manches restantes sont « à venir »');
-  assert.match(html,/<b>Monza 1966 - Junior Course<\/b><small>[^<]*<\/small><\/div><a class="pill" href="#detail=cup">Voir les résultats →<\/a> <a class="pill" href="#replay=cup">▶ Replay<\/a>/);
+  assert.match(html,/<b>Monza 1966 - Junior Course<\/b><small>[^<]*<\/small><\/div><span class="row-actions"><a class="pill" href="#detail=cup">Résultats<\/a><a class="pill" href="#replay=cup">Replay<\/a><\/span>/);
   assert.doesNotMatch(html,/ks_monz66/,'la manche importée prend le nom programmé');
   // Deux manches programmées le même jour, un seul résultat : la seconde reste « à venir ».
   const two=calendar({sessions:[{date:'2026-12-03T21:00:00Z',track:'ks_monz66',trackConfig:'junior'}],customCalendar:{'2026-12-03':{tracks:[{trackId:'monza_1966',trackName:'Monza 1966 - Junior Course'},{trackId:'monza_1966',trackName:'Monza 1966 - Club',layoutId:'club'}]}}});
