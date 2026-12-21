@@ -2985,7 +2985,7 @@ async function loadAdminVideos(force){
       adminVideosCache={slug,files:Array.isArray(d.files)?d.files.filter(f=>f&&f.slug===slug):[],maxUploadBytes:Number(d.maxUploadBytes)||0,directory:String(d.directory||'')};
     }catch(e){adminVideosCache={slug,files:[],error:e.message||'liste indisponible'};}
     finally{adminVideosPending=null;}
-    if(adminAuth&&currentSlug===slug&&page==='admin'&&adminTab==='events'&&eventsSubTab==='editor'){try{render();}catch(_){}}
+    if(adminAuth&&currentSlug===slug&&page==='admin'&&((adminTab==='events'&&eventsSubTab==='editor')||adminTab==='afterrace')){try{render();}catch(_){}}
   })();
   adminVideosPending=entry;
   return entry.promise;
@@ -3110,7 +3110,7 @@ function renderChampPointsPanel(){
     </div>
   </div>`;
 }
-const adminEventTools=[['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
+const adminEventTools=[['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Actualiser un circuit','Relire le mod et publier la fiche du tracé.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes','Engagés et miniatures voiture'],['teams','Équipes','Affectations des pilotes'],['adjust','Commission','Décisions et pénalités'],['data','Sauvegardes','Données de cet événement']];
 const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['replays','Replays .acreplay','Envoi et liste des fichiers'],['ah','Serveurs AssettoHosting','Découverte automatique'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page par défaut','Vignettes · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
@@ -3267,7 +3267,7 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(r.track)}</b><div class="muted">${date(r.date)} · ${info}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>${renderRaceControlLinksCard()}`
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>`:adminTab==='adjust'?`<h2>Commission</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'||adminTab==='teams'?adminRoster(adminTab==='teams'):adminTab==='refresh'?renderEventSheetTools(false):adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='ah'?`<h2>Découverte automatique depuis AssettoHosting</h2><p class="note">Scanne les deux serveurs GDSP (fr2:50648 et fr5:50145), récupère la liste des championnats/opens avec leur barème. Les PRACTICE et événements « test » sont filtrés. Clique sur « Créer » pour ajouter un événement dans le portail avec son barème, puis va sur l'onglet Imports de cet événement pour importer ses sessions.</p><div style="margin:12px 0"><button class="btn" onclick="ahScanChamps()">🔍 Scanner les serveurs AH</button></div><div id="ah-champs-result"><p class="note">Clique sur « Scanner » pour commencer.</p></div>`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><p class="note">Configure le départ, les limites de piste et les pénalités en jeu. La configuration est à appliquer manuellement au serveur choisi ; teste-la hors course officielle.</p><p><a class="btn" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Race Control →</a></p>${renderRaceControlLinksCard()}`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées en PostgreSQL (Render/Neon).</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="downloadFullPortalBackup()">💾 Sauvegarde complète du portail (1 clic)</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
 let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],drivers:[],total:0,trackFilter:''};
@@ -3914,3 +3914,132 @@ async function ahImport(){
   }catch(e){if(out)out.innerHTML=`<p class="note" style="color:#9c3021">✗ Erreur : ${esc(e.message)}</p>`}
 }
 window.__gdspAdminCode=true;
+
+// ---------- Assistant « Après la course » ----------
+// Un écran par manche qui rassemble les étapes d'après-course : résultats,
+// vidéos MP4, replays .acreplay, Commission et fiches Discord. L'état de chaque
+// étape est lu sur le site (rien à cocher à la main), sauf la publication sur
+// Discord, que le site ne peut pas voir : elle est mémorisée dans ce navigateur.
+let afterRaceRoundKey='',afterRaceReplays=null,afterRaceReplaysPending=false,afterRaceCommission=null,afterRaceCommissionPending=false;
+function afterRaceRerender(){if(adminAuth&&page==='admin'&&adminTab==='afterrace'){try{render();}catch(_){}}}
+function loadAfterRaceReplays(force){
+  if(afterRaceReplaysPending||(!force&&afterRaceReplays&&!afterRaceReplays.error))return;
+  afterRaceReplaysPending=true;
+  (async()=>{
+    try{
+      const r=await authFetch('/api/replays',{cache:'no-store'});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json();
+      afterRaceReplays={files:Array.isArray(d.files)?d.files:[]};
+    }catch(e){afterRaceReplays={files:[],error:e.message||'liste indisponible'};}
+    finally{afterRaceReplaysPending=false;}
+    afterRaceRerender();
+  })();
+}
+function loadAfterRaceCommission(force){
+  if(afterRaceCommissionPending||(!force&&afterRaceCommission&&!afterRaceCommission.error))return;
+  afterRaceCommissionPending=true;
+  (async()=>{
+    try{
+      const r=await authFetch('/api/commission/overview',{cache:'no-store'});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      afterRaceCommission=await r.json();
+    }catch(e){afterRaceCommission={error:e.message||'indisponible'};}
+    finally{afterRaceCommissionPending=false;}
+    afterRaceRerender();
+  })();
+}
+function refreshAfterRace(){loadAdminVideos(true);loadAfterRaceReplays(true);loadAfterRaceCommission(true);}
+// Manches proposées : manches importées, puis dates du calendrier déjà passées
+// (ou du jour) sans résultats, pour pouvoir commencer par l'import.
+function afterRaceRounds(today){
+  const day=today||new Date().toISOString().slice(0,10);
+  const rs=rounds(),imported=new Set(rs.map(r=>r.date));
+  const list=rs.map((r,i)=>({key:r.date,date:r.date,index:i,number:r.number,track:r.track,round:r,imported:true}));
+  const cal=customCalendar&&typeof customCalendar==='object'?customCalendar:{};
+  for(const [k,v] of Object.entries(cal)){
+    const d=String(k).slice(0,10);
+    if(!/^\d{4}-\d\d-\d\d$/.test(d)||imported.has(d)||d>day)continue;
+    list.push({key:d,date:d,index:-1,number:0,track:calendarRoundLabel(v),round:null,imported:false});
+  }
+  list.sort((a,b)=>a.date.localeCompare(b.date));
+  // Numéro de manche des fichiers (vidéos, replays) : celui des manches importées.
+  list.forEach((x,i)=>{x.number=x.imported?x.round.number:i+1;});
+  return list;
+}
+function afterRaceDiscordKey(slug,date){return 'gdsp_after_race_discord:'+slug+':'+date;}
+function afterRaceDiscordDone(slug,date){try{return localStorage.getItem(afterRaceDiscordKey(slug,date))==='1';}catch(_){return false;}}
+function toggleAfterRaceDiscord(date,checked){
+  try{if(checked)localStorage.setItem(afterRaceDiscordKey(currentSlug,date),'1');else localStorage.removeItem(afterRaceDiscordKey(currentSlug,date));}catch(_){}
+  render();
+}
+function selectAfterRaceRound(key){afterRaceRoundKey=String(key||'');render();}
+function afterRaceSessionCard(roundIndex,sessIndex){round=roundIndex;sessionIndex=sessIndex;return downloadSessionPodiumCard();}
+function afterRaceOpenVideos(){eventSheetTab='settings';eventsSubTab='editor';adminTab='events';render();setTimeout(()=>{try{document.getElementById('event-video-status')?.scrollIntoView?.({block:'center'});}catch(_){}},60);}
+// Étapes d'une manche, calculées à partir des données chargées : testable sans DOM.
+function afterRaceSteps({item,slug,videos=[],replays=null,commission=null,discordDone=false,now=Date.now()}){
+  const races=item.round?item.round.sessions.filter(s=>s.type==='RACE'):[];
+  const courses=races.length;
+  const steps=[];
+  steps.push({id:'results',title:'Résultats importés',
+    state:item.imported&&courses?'done':'todo',
+    detail:item.imported?(courses?`${item.round.sessions.length} session${item.round.sessions.length>1?'s':''} dont ${courses} course${courses>1?'s':''}`:'Aucune course dans les sessions importées'):'Pas encore importés depuis AssettoHosting'});
+  const roundNo=item.number;
+  const vids=videos.filter(v=>Number(v.round)===roundNo);
+  steps.push({id:'videos',title:'Vidéos des courses (MP4)',
+    state:!courses?'wait':vids.length>=courses?'done':'todo',
+    detail:!courses?'Après l’import des résultats':`${Math.min(vids.length,courses)} / ${courses} vidéo${courses>1?'s':''} en ligne`});
+  const prefix=`${slug}-m${roundNo}-course-`;
+  const reps=replays&&Array.isArray(replays.files)?replays.files.filter(f=>String(f.name||'').startsWith(prefix)&&/\.acreplay$/i.test(f.name)):[];
+  steps.push({id:'replays',title:'Replays .acreplay',
+    state:!courses?'wait':replays==null?'loading':replays.error?'unknown':reps.length>=courses?'done':'todo',
+    detail:!courses?'Après l’import des résultats':replays==null?'Chargement…':replays.error?'Liste indisponible':`${Math.min(reps.length,courses)} / ${courses} replay${courses>1?'s':''} envoyé${courses>1?'s':''}`});
+  let comState='loading',comDetail='Chargement…',comDeadline='';
+  if(commission&&commission.error){comState='unknown';comDetail='Données Commission indisponibles';}
+  else if(commission){
+    const cat=(commission.catalog||[]).find(e=>e.slug===slug);
+    if(!cat){comState='none';comDetail='Pas de Commission pour cet événement';}
+    else{
+      const cr=(cat.rounds||[]).find(r=>r.date===item.date);
+      comDeadline=cr&&cr.protestDeadline||'';
+      const open=(commission.cases||[]).filter(c=>c.eventSlug===slug&&(c.status==='pending'||c.status==='in_review')&&(cr?Number(c.roundIndex)===Number(cr.roundIndex):false));
+      const deadlinePassed=comDeadline?Date.parse(comDeadline)<now:true;
+      comState=open.length?'todo':(!item.imported?'wait':deadlinePassed?'done':'open');
+      comDetail=(open.length?`${open.length} dossier${open.length>1?'s':''} à juger`:'Aucun dossier en cours')
+        +(comDeadline?` · réclamations ${deadlinePassed?'closes depuis':'ouvertes jusqu’au'} ${new Date(comDeadline).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`:'');
+    }
+  }
+  steps.push({id:'commission',title:'Commission de course',state:comState,detail:comDetail,deadline:comDeadline});
+  steps.push({id:'discord',title:'Fiches Discord publiées',
+    state:!courses?'wait':discordDone?'done':'todo',
+    detail:!courses?'Après l’import des résultats':discordDone?'Marqué comme publié sur ce navigateur':'Télécharge les fiches puis coche une fois publiées'});
+  return steps;
+}
+function renderAfterRacePanel(){
+  if(!currentSlug||!eventContext)return '<h2>Après la course</h2><p class="note">Choisis d’abord un événement.</p>';
+  loadAdminVideos(false);loadAfterRaceReplays(false);loadAfterRaceCommission(false);
+  const list=afterRaceRounds();
+  if(!list.length)return '<h2>Après la course</h2><p class="note">Aucune manche courue ou passée pour cet événement. Le calendrier se remplit dans « Gérer les manches ».</p>';
+  let item=list.find(x=>x.key===afterRaceRoundKey);
+  if(!item){item=list[list.length-1];afterRaceRoundKey=item.key;}
+  const slug=currentSlug;
+  const videosLoaded=adminVideosCache&&adminVideosCache.slug===slug;
+  const steps=afterRaceSteps({item,slug,videos:videosLoaded?adminVideosFor(slug):[],replays:afterRaceReplays,commission:afterRaceCommission,discordDone:afterRaceDiscordDone(slug,item.date)});
+  if(!videosLoaded){const v=steps.find(s=>s.id==='videos');if(v.state!=='wait'){v.state='loading';v.detail='Chargement…';}}
+  const done=steps.filter(s=>s.state==='done'||s.state==='none').length;
+  const icon={done:'✓',todo:'!',open:'⏱',wait:'…',loading:'…',unknown:'?',none:'–'};
+  const color={done:'#3b6341',todo:'#9c3021',open:'#a77c25',wait:'#7a8380',loading:'#7a8380',unknown:'#7a8380',none:'#7a8380'};
+  const races=item.round?item.round.sessions.map((s,i)=>({s,i})).filter(x=>x.s.type==='RACE'):[];
+  const actions={
+    results:`<button type="button" class="btn small ${item.imported?'secondary':''}" onclick="adminOpenTool('import')">${item.imported?'Réimporter':'Importer les résultats'}</button>`,
+    videos:races.length?`<button type="button" class="btn small secondary" onclick="afterRaceOpenVideos()">Envoyer les vidéos</button>`:'',
+    replays:races.length?`<a class="btn small secondary" href="/replays">Envoyer les replays</a>`:'',
+    commission:steps.find(s=>s.id==='commission').state==='none'?'':`<a class="btn small secondary" href="/commission?event=${encodeURIComponent(slug)}">Ouvrir la Commission</a>`,
+    discord:races.length?`<span style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center">${races.map((x,n)=>`<button type="button" class="btn small secondary" onclick="afterRaceSessionCard(${item.index},${x.i})">📸 Course ${n+1}</button>`).join('')}<button type="button" class="btn small secondary" onclick="downloadRankingDiscordCard()">📸 Classement</button><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" ${afterRaceDiscordDone(slug,item.date)?'checked':''} onchange="toggleAfterRaceDiscord('${esc(item.date)}',this.checked)"> Publié</label></span>`:''
+  };
+  const dateLabel=new Date(item.date+'T12:00:00Z').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><h2>Après la course</h2><p class="note" style="margin:0">Tout ce qu’il reste à faire pour une manche, au même endroit. L’état est lu sur le site ; seule la publication Discord se coche à la main.</p></div>`
+    +`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label>Manche <select onchange="selectAfterRaceRound(this.value)">${list.map(x=>`<option value="${esc(x.key)}" ${x.key===item.key?'selected':''}>M${x.number} · ${esc(x.track||'Circuit')} · ${esc(x.date)}${x.imported?'':' (à importer)'}</option>`).join('')}</select></label><button type="button" class="btn secondary small" onclick="refreshAfterRace()">⟳ Actualiser</button></div></div>`
+    +`<p style="margin:14px 0 8px"><b>Manche ${item.number}</b> · ${esc(item.track||'Circuit')} · ${esc(dateLabel)} — <b>${done} / ${steps.length}</b> étapes terminées</p>`
+    +`<ol class="after-race-steps" style="list-style:none;margin:0;padding:0;display:grid;gap:8px">${steps.map(s=>`<li data-step="${s.id}" data-state="${s.state}" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid rgba(19,45,53,.15);border-left:4px solid ${color[s.state]};background:#fff;border-radius:4px"><div style="display:flex;gap:10px;align-items:center"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:${color[s.state]};color:#fff;font-weight:700">${icon[s.state]}</span><div><b>${esc(s.title)}</b><div class="muted" style="font-size:13px">${esc(s.detail)}</div></div></div><div>${actions[s.id]||''}</div></li>`).join('')}</ol>`;
+}

@@ -20,6 +20,12 @@ Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installatio
 - Manche importée : heure de la première session du jour, fin une heure après le départ de la dernière. Manche planifiée (`customCalendar`) : journée entière, l'horaire texte « Rendez-vous » est repris en description. Aucune heure n'est inventée.
 - Un agenda abonné relit le fichier de lui-même (indication de 6 h ; Google Agenda peut mettre plus longtemps). Mêmes données que les pages publiques, cache de 60 s, 503 si le catalogue est indisponible.
 
+## Administration : assistant « Après la course »
+
+- **Administration → Actions rapides → Après la course** : un écran par manche avec cinq étapes, leur état et le bouton qui y mène : résultats importés, vidéos MP4 (x / nombre de courses), replays `.acreplay`, Commission (dossiers à juger et fin du délai de réclamation), fiches Discord (une par course + classement).
+- L'état est lu sur le site (`/api/admin/videos`, `/api/replays`, `/api/commission/overview`). Seule la publication Discord, que le site ne voit pas, se coche à la main ; la case est gardée dans le navigateur (`localStorage`).
+- Les dates du calendrier déjà passées sans résultats apparaissent aussi (« à importer »), pour commencer par l'import.
+
 ## Commission de course : délais et modèles de décision
 
 - **Délai de réclamation** (48 h par défaut) : un pilote peut déposer une réclamation jusqu'à 48 h après le départ de la dernière session de la manche. Passé ce délai, la session est grisée dans le formulaire et le serveur refuse le dépôt (400 avec la date limite). Les commissaires peuvent toujours ouvrir un dossier d'office.

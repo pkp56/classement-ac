@@ -4653,3 +4653,61 @@ test('palmarès : un modèle unique configuré complète les courses, sans devin
     {sessions:[r()],modSelection:{cars:[{id:'lola'}]},carSheets:[{id:'alfa'}]}
   ])assert.equal(calc(ambiguous).cars.unknown,1);
 });
+
+test('Administration / Après la course : étapes d’une manche lues sur le site', async () => {
+  const res=(id,name,team,t)=>({id,name,team,grid:1,laps:12,best:89000,time:t});
+  const custom={slug:'after-race',name:'Coupe après course',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8]},data:{
+    sessions:[
+      {type:'QUALIFY',date:'2026-10-07T20:00:00Z',track:'spa',results:[res('alice','Alice','A',500000),res('bob','Bob','B',510000)],laps:[],events:[]},
+      {type:'RACE',date:'2026-10-07T20:30:00Z',track:'spa',results:[res('alice','Alice','A',1200000),res('bob','Bob','B',1210000)],laps:[],events:[]},
+      {type:'RACE',date:'2026-10-07T21:30:00Z',track:'spa',results:[res('bob','Bob','B',1200000),res('alice','Alice','A',1210000)],laps:[],events:[]}
+    ],
+    penMap:{},
+    customCalendar:{'2026-10-07':'spa','2026-10-21':{trackId:'monza',trackName:'Monza'},'2099-01-01':'imola'}
+  }};
+  const {sandbox,getElementById,storage}=makeBrowser([custom],url=>{
+    if(url==='/api/events/after-race')return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/admin/videos')return response({files:[{slug:'after-race',round:1,course:1,name:'after-race-m1-course-1.mp4',size:10}],maxUploadBytes:0});
+    if(url==='/api/replays')return response({files:[{name:'after-race-m1-course-1.acreplay'},{name:'after-race-m1-course-2.acreplay'},{name:'autre-m1-course-1.acreplay'}]});
+    if(url==='/api/commission/overview')return response({catalog:[{slug:'after-race',rounds:[{roundIndex:0,date:'2026-10-07',protestDeadline:'2026-10-09T21:30:00.000Z'}]}],
+      cases:[{eventSlug:'after-race',roundIndex:0,status:'pending'},{eventSlug:'after-race',roundIndex:0,status:'decided'}]});
+    return null;
+  });
+  await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext("switchEvent('after-race')",sandbox);
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='afterrace';page='admin';render()",sandbox);
+  for(let i=0;i<4;i++){await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));}
+  let html=getElementById('app').innerHTML;
+  assert.match(html,/Après la course/);
+  // Manche passée sans résultats proposée ; manche future absente.
+  assert.match(html,/M2 · Monza · 2026-10-21 \(à importer\)/);
+  assert.doesNotMatch(html,/2099-01-01/);
+  // Par défaut : la dernière manche passée (sans résultats) → seule l'étape import est à faire.
+  assert.match(html,/data-step="results" data-state="todo"/);
+  assert.match(html,/data-step="videos" data-state="wait"/);
+  vm.runInContext("selectAfterRaceRound('2026-10-07')",sandbox);
+  html=getElementById('app').innerHTML;
+  assert.match(html,/data-step="results" data-state="done"/);
+  assert.match(html,/3 sessions dont 2 courses/);
+  assert.match(html,/data-step="videos" data-state="todo"/);assert.match(html,/1 \/ 2 vidéos en ligne/);
+  assert.match(html,/data-step="replays" data-state="done"/);
+  assert.match(html,/data-step="commission" data-state="todo"/);assert.match(html,/1 dossier à juger/);
+  assert.match(html,/data-step="discord" data-state="todo"/);
+  assert.match(html,/afterRaceSessionCard\(0,1\)/);assert.match(html,/afterRaceSessionCard\(0,2\)/);
+  assert.match(html,/2 \/ 5<\/b> étapes terminées/);
+  vm.runInContext("toggleAfterRaceDiscord('2026-10-07',true)",sandbox);
+  assert.equal(storage.get('gdsp_after_race_discord:after-race:2026-10-07'),'1');
+  assert.match(getElementById('app').innerHTML,/data-step="discord" data-state="done"/);
+  // Le bouton d'accès figure dans les actions rapides de l'événement.
+  assert.match(vm.runInContext('adminWorkspace()',sandbox),/adminOpenTool\('afterrace'\)/);
+});
+
+test('Après la course : Commission sans dossier, délai encore ouvert puis passé', () => {
+  const {sandbox}=makeBrowser();
+  const steps=now=>JSON.parse(vm.runInContext(`JSON.stringify(afterRaceSteps({item:{date:'2026-10-07',number:1,imported:true,round:{sessions:[{type:'RACE'}]}},slug:'x',
+    commission:{catalog:[{slug:'x',rounds:[{roundIndex:0,date:'2026-10-07',protestDeadline:'2026-10-09T21:00:00.000Z'}]}],cases:[]},now:${now}}))`,sandbox));
+  assert.equal(steps(Date.parse('2026-10-08T12:00:00Z')).find(s=>s.id==='commission').state,'open');
+  assert.equal(steps(Date.parse('2026-10-10T12:00:00Z')).find(s=>s.id==='commission').state,'done');
+  const none=JSON.parse(vm.runInContext(`JSON.stringify(afterRaceSteps({item:{date:'2026-10-07',number:1,imported:true,round:{sessions:[{type:'RACE'}]}},slug:'x',commission:{catalog:[],cases:[]}}))`,sandbox));
+  assert.equal(none.find(s=>s.id==='commission').state,'none');
+});
