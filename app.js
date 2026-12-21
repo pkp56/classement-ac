@@ -2518,6 +2518,40 @@ app.get('/', async (_req,res)=>{
     sendPublicPage(res,{title:'GDSP — Open et championnat Assetto Corsa historique & vintage',description:'GDSP : open et championnat Assetto Corsa, simracing historique et vintage. Retrouvez les calendriers, résultats et classements.',content:seo.homeContent(events),canonical:PUBLIC_SITE_URL?PUBLIC_SITE_URL+'/':null});
   }catch(error){publicFailure(res,error)}
 });
+// Calendriers .ics : abonnement aux manches depuis Google Agenda, Android, iPhone ou Outlook.
+const icsCalendar=require('./tools/lib/ics-calendar');
+function sendIcs(res,filename,body){
+  res.set('Cache-Control','public, max-age=900');
+  res.set('Content-Disposition','inline; filename="'+filename+'"');
+  res.type('text/calendar; charset=utf-8').send(body);
+}
+app.get('/evenements/:slug/calendrier.ics',async(req,res)=>{
+  try {
+    const ev=await publicJson('/api/events/'+encodeURIComponent(req.params.slug));
+    if(!ev||!ev.slug||!ev.name||filterPublicCatalogEvents([ev]).length===0){const err=new Error('Not found');err.status=404;throw err;}
+    sendIcs(res,'gdsp-'+String(ev.slug).replace(/[^a-z0-9-]+/gi,'-')+'.ics',icsCalendar.buildEventCalendar(ev,{origin:PUBLIC_SITE_URL}));
+  }catch(error){
+    res.set('Cache-Control','no-store');
+    if(error.status===404)return res.status(404).type('text').send('Événement introuvable.');
+    res.set('Retry-After','60');res.status(503).type('text').send('Calendrier temporairement indisponible.');
+  }
+});
+app.get('/calendrier.ics',async(_req,res)=>{
+  try {
+    const result=await publicJson('/api/events');
+    if(!Array.isArray(result.events))throw new Error('Invalid event catalog');
+    const visible=filterPublicCatalogEvents(result.events).filter(ev=>ev.kind!=='archive');
+    const full=[];
+    for(const ev of visible){
+      try{full.push(await publicJson('/api/events/'+encodeURIComponent(ev.slug)));}
+      catch(error){if(error.status!==404)throw error;}
+    }
+    sendIcs(res,'gdsp-calendrier.ics',icsCalendar.buildGlobalCalendar(full,{origin:PUBLIC_SITE_URL}));
+  }catch(_error){
+    res.set('Cache-Control','no-store');res.set('Retry-After','60');
+    res.status(503).type('text').send('Calendrier temporairement indisponible.');
+  }
+});
 app.get(['/evenements/:slug','/evenements/:slug/circuit','/evenements/:slug/voiture','/evenements/:slug/replay','/evenements/:slug/galerie'],async(req,res)=>{
   try {
     const ev=await publicJson('/api/events/'+encodeURIComponent(req.params.slug));

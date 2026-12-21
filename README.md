@@ -14,6 +14,19 @@ Site de championnat GDSP servi par Node/Express, notamment sur le PC Windows der
 
 Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installation Windows, les vérifications Caddy, les limites et les sauvegardes. Détail API : [tools/events/README.md](tools/events/README.md).
 
+## Calendrier des manches (.ics)
+
+- Chaque événement a un calendrier à s'abonner : **`/evenements/<slug>/calendrier.ics`** ; **`/calendrier.ics`** regroupe tous les événements publics non archivés. Les liens « Ajouter à mon agenda » et « S'abonner dans Google Agenda » sont sur l'accueil de l'événement (PC) et dans le panneau Calendrier (mobile).
+- Manche importée : heure de la première session du jour, fin une heure après le départ de la dernière. Manche planifiée (`customCalendar`) : journée entière, l'horaire texte « Rendez-vous » est repris en description. Aucune heure n'est inventée.
+- Un agenda abonné relit le fichier de lui-même (indication de 6 h ; Google Agenda peut mettre plus longtemps). Mêmes données que les pages publiques, cache de 60 s, 503 si le catalogue est indisponible.
+
+## Commission de course : délais et modèles de décision
+
+- **Délai de réclamation** (48 h par défaut) : un pilote peut déposer une réclamation jusqu'à 48 h après le départ de la dernière session de la manche. Passé ce délai, la session est grisée dans le formulaire et le serveur refuse le dépôt (400 avec la date limite). Les commissaires peuvent toujours ouvrir un dossier d'office.
+- **Délai de réponse** (48 h par défaut) : le pilote mis en cause peut répondre jusqu'à 48 h après le dépôt du dossier ; la date limite est affichée sur le dossier.
+- Les deux délais se règlent dans **Espace Commissaires → Seuils d'avertissements & délais** (0 à 720 h, 0 = sans délai), enregistrés avec les seuils (`commission.settings`, colonnes ajoutées automatiquement au démarrage).
+- **Modèles de décision** : le formulaire de jugement propose une grille type (fait de course, avertissement, position de départ, drapeau jaune, retour en piste, gêne d'un pilote qui prend un tour, accrochage, conduite dangereuse, acte volontaire). Un modèle préremplit les champs et le motif ; le commissaire ajuste avant de valider. Les valeurs sont une base de travail à aligner sur le règlement GDSP.
+
 ## Vidéos des courses (onglet Replay)
 
 - Chaque événement a un onglet **Replay** : une vidéo MP4 par course (deux par manche), lue directement dans le navigateur (`<video>`, flux avec `Range`), avec le replay `.acreplay` à côté. L'accueil de l'événement ajoute un bouton **▶ Course N** au calendrier dès qu'une vidéo existe.

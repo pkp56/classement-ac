@@ -277,6 +277,14 @@
     const uid=start+'-'+ev.slug+'-'+label.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'@gdsp';
     return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GDSP//Application mobile//FR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+start,'DTEND;VALUE=DATE:'+next,'SUMMARY:'+icsEscape(text(ev.name)+' · '+label),'DESCRIPTION:'+icsEscape(description),...(origin?['URL:'+url]:[]),'END:VEVENT','END:VCALENDAR'].join('\r\n')+'\r\n';
   }
+  // Abonnement à toutes les manches de l'événement : calendrier .ics servi par le site,
+  // mis à jour par l'agenda lui-même quand une date change.
+  function icsSubscribeLinks(ev){
+    if(!validSlug(ev?.slug)||ev.kind==='archive'||typeof location==='undefined'||!location.host)return '';
+    const path='/evenements/'+encodeURIComponent(ev.slug)+'/calendrier.ics';
+    const google='https://calendar.google.com/calendar/render?cid='+encodeURIComponent('webcal://'+location.host+path);
+    return `<p class="row-actions" style="justify-content:flex-start;flex-wrap:wrap"><a class="pill" href="${esc(google)}" target="_blank" rel="noopener noreferrer">📅 S’abonner dans Google Agenda</a> <a class="pill" href="${esc(path)}">Toutes les manches (.ics)</a></p>`;
+  }
   function icsLink(ev,round,info,origin,today){
     if(round.done||!(round.day>=today))return '';
     const ics=icsFor(ev,round,info,origin);if(!ics)return '';
@@ -295,7 +303,7 @@
     return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><div class="page-actions">${shareButton(ev.name)}</div>`
       +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
       +structuredSportingPanel(ev)
-      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions"><span class="pill">À venir</span>${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
+      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?icsSubscribeLinks(ev):''}${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions"><span class="pill">À venir</span>${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
       +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${entrantFlag(ev,d)}${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;

@@ -270,6 +270,12 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const commissionFile = path.join(dir, 'commission-store.json');
+  // Les sessions de test sont passées : délais coupés au départ, puis réactivés plus bas.
+  fs.writeFileSync(commissionFile, JSON.stringify({
+    settings: { championshipWarningThreshold: 3, globalWarningThreshold: 5, protestDeadlineHours: 0, responseDeadlineHours: 0 },
+    nextCaseNumber: 1,
+    cases: []
+  }), 'utf8');
   const excFile = path.join(dir, 'exclusions.json');
   fs.writeFileSync(excFile, JSON.stringify({ ids: {} }), 'utf8');
 
@@ -525,6 +531,41 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
     body: JSON.stringify({ championshipWarningThreshold: 2, globalWarningThreshold: 3 })
   });
   assert.equal(setRes.status, 200);
+  const setJson = await setRes.json();
+  assert.equal(setJson.settings.protestDeadlineHours, 0, 'délais inchangés quand ils ne sont pas envoyés');
+
+  // Délai de réclamation : 48 h après la dernière session de la manche (7 octobre 2026) -> dépassé
+  const badDeadline = await fetch(`${base}/api/commission/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: stewardCookie, 'X-GDSP-Commission-CSRF': stewardJson.csrfToken },
+    body: JSON.stringify({ championshipWarningThreshold: 2, globalWarningThreshold: 3, protestDeadlineHours: 9999 })
+  });
+  assert.equal(badDeadline.status, 400);
+  const deadlineRes = await fetch(`${base}/api/commission/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: stewardCookie, 'X-GDSP-Commission-CSRF': stewardJson.csrfToken },
+    body: JSON.stringify({ championshipWarningThreshold: 2, globalWarningThreshold: 3, protestDeadlineHours: 48, responseDeadlineHours: 72 })
+  });
+  assert.equal(deadlineRes.status, 200);
+  assert.equal((await deadlineRes.json()).settings.responseDeadlineHours, 72);
+  const lateProtest = await fetch(`${base}/api/commission/cases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: aliceCookie, 'X-GDSP-Commission-CSRF': aliceJson.csrfToken },
+    body: JSON.stringify({
+      eventSlug: 'champ-lola-2026', roundIndex: 0, sessionIndex: 1, respondentId: ID_BOB,
+      description: 'Réclamation déposée bien après la fin du délai.'
+    })
+  });
+  assert.equal(lateProtest.status, 400);
+  const lateJson = await lateProtest.json();
+  assert.match(lateJson.error, /Délai de réclamation dépassé/);
+  assert.equal(lateJson.protestDeadline, '2026-10-09T21:00:00.000Z');
+  const deadlineOv = await (await fetch(`${base}/api/commission/overview`, { headers: { Cookie: aliceCookie } })).json();
+  const lolaCat = deadlineOv.catalog.find(e => e.slug === 'champ-lola-2026');
+  assert.equal(lolaCat.rounds[0].protestDeadline, '2026-10-09T21:00:00.000Z');
+  assert.equal(deadlineOv.settings.protestDeadlineHours, 48);
+  const aliceCase = deadlineOv.cases.find(c => c.id === createdCase.id);
+  assert.equal(aliceCase.responseDeadline, new Date(Date.parse(aliceCase.createdAt) + 72 * 3600 * 1000).toISOString());
 
   // Jugement du dossier #1 : +10s en course, -3 pts au championnat, avertissement=true, propreté major (-20) sans atténuation
   const judgeRes = await fetch(`${base}/api/commission/cases/${createdCase.id}/judge`, {

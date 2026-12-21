@@ -11,8 +11,54 @@ const crypto = require('node:crypto');
 const SCHEMA = 'commission';
 const DEFAULT_SETTINGS = Object.freeze({
   championshipWarningThreshold: 3,
-  globalWarningThreshold: 5
+  globalWarningThreshold: 5,
+  // Délais en heures ; 0 = pas de délai. Le dépôt se compte à partir du départ
+  // de la dernière session de la manche, la réponse à partir du dépôt du dossier.
+  protestDeadlineHours: 48,
+  responseDeadlineHours: 48
 });
+const MAX_DEADLINE_HOURS = 720;
+
+function clampInt(value, min, max, fallback) {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+/** Réglages complets et bornés ; `patch` l'emporte sur `current`, champ par champ. */
+function normalizeSettings(patch = {}, current = DEFAULT_SETTINGS) {
+  const base = { ...DEFAULT_SETTINGS, ...(current || {}) };
+  const p = patch || {};
+  return {
+    championshipWarningThreshold: clampInt(p.championshipWarningThreshold, 1, 50, clampInt(base.championshipWarningThreshold, 1, 50, DEFAULT_SETTINGS.championshipWarningThreshold)),
+    globalWarningThreshold: clampInt(p.globalWarningThreshold, 1, 100, clampInt(base.globalWarningThreshold, 1, 100, DEFAULT_SETTINGS.globalWarningThreshold)),
+    protestDeadlineHours: clampInt(p.protestDeadlineHours, 0, MAX_DEADLINE_HOURS, clampInt(base.protestDeadlineHours, 0, MAX_DEADLINE_HOURS, DEFAULT_SETTINGS.protestDeadlineHours)),
+    responseDeadlineHours: clampInt(p.responseDeadlineHours, 0, MAX_DEADLINE_HOURS, clampInt(base.responseDeadlineHours, 0, MAX_DEADLINE_HOURS, DEFAULT_SETTINGS.responseDeadlineHours))
+  };
+}
+
+/**
+ * Fin du délai de réclamation d'une manche (ISO) : départ de sa dernière
+ * session + `hours`. Chaîne vide si aucun délai ou aucune heure connue.
+ */
+function roundProtestDeadline(round, hours) {
+  const h = Number(hours);
+  if (!round || !Number.isFinite(h) || h <= 0) return '';
+  const times = (Array.isArray(round.sessions) ? round.sessions : [])
+    .map(sess => Date.parse(String(sess?.date || '')))
+    .filter(Number.isFinite);
+  if (!times.length) return '';
+  return new Date(Math.max(...times) + h * 3600 * 1000).toISOString();
+}
+
+/** Fin du délai de réponse du pilote mis en cause (ISO), à partir du dépôt. */
+function caseResponseDeadline(caseObj, hours) {
+  const h = Number(hours);
+  const created = Date.parse(String(caseObj?.createdAt || ''));
+  if (!Number.isFinite(h) || h <= 0 || !Number.isFinite(created)) return '';
+  return new Date(created + h * 3600 * 1000).toISOString();
+}
 
 const SCHEMA_SQL = `
 CREATE SCHEMA IF NOT EXISTS ${SCHEMA};
@@ -28,6 +74,9 @@ CREATE TABLE IF NOT EXISTS ${SCHEMA}.settings (
 INSERT INTO ${SCHEMA}.settings (id, championship_warning_threshold, global_warning_threshold)
 VALUES (1, 3, 5)
 ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE ${SCHEMA}.settings ADD COLUMN IF NOT EXISTS protest_deadline_hours INT NOT NULL DEFAULT 48 CHECK (protest_deadline_hours >= 0 AND protest_deadline_hours <= 720);
+ALTER TABLE ${SCHEMA}.settings ADD COLUMN IF NOT EXISTS response_deadline_hours INT NOT NULL DEFAULT 48 CHECK (response_deadline_hours >= 0 AND response_deadline_hours <= 720);
 
 CREATE TABLE IF NOT EXISTS ${SCHEMA}.cases (
   id              TEXT PRIMARY KEY,
@@ -441,10 +490,13 @@ function computeWarningSummary(fullEvents = [], settings = DEFAULT_SETTINGS, cas
     }))
     .sort((a, b) => b.warnings - a.warnings || b.decisionsCount - a.decisionsCount || a.name.localeCompare(b.name, 'fr'));
 
+  const deadlines = normalizeSettings({}, settings);
   return {
     settings: {
       championshipWarningThreshold: champThreshold,
-      globalWarningThreshold: globalThreshold
+      globalWarningThreshold: globalThreshold,
+      protestDeadlineHours: deadlines.protestDeadlineHours,
+      responseDeadlineHours: deadlines.responseDeadlineHours
     },
     global: {
       threshold: globalThreshold,
@@ -523,8 +575,7 @@ class FileCommissionStore {
         if (parsed && typeof parsed === 'object') {
           const s = parsed.settings || {};
           this.state.settings = {
-            championshipWarningThreshold: Math.max(1, Math.min(50, Number(s.championshipWarningThreshold) || DEFAULT_SETTINGS.championshipWarningThreshold)),
-            globalWarningThreshold: Math.max(1, Math.min(100, Number(s.globalWarningThreshold) || DEFAULT_SETTINGS.globalWarningThreshold)),
+            ...normalizeSettings(s),
             updatedAt: String(s.updatedAt || new Date().toISOString()),
             updatedBy: String(s.updatedBy || 'system')
           };
@@ -555,11 +606,8 @@ class FileCommissionStore {
   }
 
   async updateSettings(patch, user = 'steward') {
-    const champ = Math.max(1, Math.min(50, Math.round(Number(patch.championshipWarningThreshold) || this.state.settings.championshipWarningThreshold)));
-    const glob = Math.max(1, Math.min(100, Math.round(Number(patch.globalWarningThreshold) || this.state.settings.globalWarningThreshold)));
     this.state.settings = {
-      championshipWarningThreshold: champ,
-      globalWarningThreshold: glob,
+      ...normalizeSettings(patch, this.state.settings),
       updatedAt: new Date().toISOString(),
       updatedBy: String(user || 'steward')
     };
@@ -652,13 +700,18 @@ class PgCommissionStore {
 
   async getSettings() {
     const { rows } = await this.pool.query(
-      `SELECT championship_warning_threshold, global_warning_threshold, updated_at, updated_by
+      `SELECT championship_warning_threshold, global_warning_threshold,
+              protest_deadline_hours, response_deadline_hours, updated_at, updated_by
          FROM ${SCHEMA}.settings WHERE id = 1`
     );
     const r = rows[0] || {};
     return {
-      championshipWarningThreshold: Number(r.championship_warning_threshold) || DEFAULT_SETTINGS.championshipWarningThreshold,
-      globalWarningThreshold: Number(r.global_warning_threshold) || DEFAULT_SETTINGS.globalWarningThreshold,
+      ...normalizeSettings({
+        championshipWarningThreshold: r.championship_warning_threshold,
+        globalWarningThreshold: r.global_warning_threshold,
+        protestDeadlineHours: r.protest_deadline_hours,
+        responseDeadlineHours: r.response_deadline_hours
+      }),
       updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
       updatedBy: String(r.updated_by || 'system')
     };
@@ -666,23 +719,31 @@ class PgCommissionStore {
 
   async updateSettings(patch, user = 'steward') {
     const current = await this.getSettings();
-    const champ = Math.max(1, Math.min(50, Math.round(Number(patch.championshipWarningThreshold) || current.championshipWarningThreshold)));
-    const glob = Math.max(1, Math.min(100, Math.round(Number(patch.globalWarningThreshold) || current.globalWarningThreshold)));
+    const next = normalizeSettings(patch, current);
     const { rows } = await this.pool.query(
-      `INSERT INTO ${SCHEMA}.settings (id, championship_warning_threshold, global_warning_threshold, updated_at, updated_by)
-       VALUES (1, $1, $2, NOW(), $3)
+      `INSERT INTO ${SCHEMA}.settings (id, championship_warning_threshold, global_warning_threshold,
+              protest_deadline_hours, response_deadline_hours, updated_at, updated_by)
+       VALUES (1, $1, $2, $4, $5, NOW(), $3)
        ON CONFLICT (id) DO UPDATE SET
          championship_warning_threshold = EXCLUDED.championship_warning_threshold,
          global_warning_threshold = EXCLUDED.global_warning_threshold,
+         protest_deadline_hours = EXCLUDED.protest_deadline_hours,
+         response_deadline_hours = EXCLUDED.response_deadline_hours,
          updated_at = NOW(),
          updated_by = EXCLUDED.updated_by
-       RETURNING championship_warning_threshold, global_warning_threshold, updated_at, updated_by`,
-      [champ, glob, String(user || 'steward')]
+       RETURNING championship_warning_threshold, global_warning_threshold,
+                 protest_deadline_hours, response_deadline_hours, updated_at, updated_by`,
+      [next.championshipWarningThreshold, next.globalWarningThreshold, String(user || 'steward'),
+        next.protestDeadlineHours, next.responseDeadlineHours]
     );
     const r = rows[0];
     return {
-      championshipWarningThreshold: Number(r.championship_warning_threshold),
-      globalWarningThreshold: Number(r.global_warning_threshold),
+      ...normalizeSettings({
+        championshipWarningThreshold: r.championship_warning_threshold,
+        globalWarningThreshold: r.global_warning_threshold,
+        protestDeadlineHours: r.protest_deadline_hours,
+        responseDeadlineHours: r.response_deadline_hours
+      }),
       updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
       updatedBy: String(r.updated_by || 'steward')
     };
@@ -818,6 +879,10 @@ module.exports = {
   SCHEMA,
   SCHEMA_SQL,
   DEFAULT_SETTINGS,
+  MAX_DEADLINE_HOURS,
+  normalizeSettings,
+  roundProtestDeadline,
+  caseResponseDeadline,
   cleanText,
   cleanSingleLine,
   cleanSafeHttpUrl,

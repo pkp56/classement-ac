@@ -55,6 +55,13 @@ for(const configuredOrigin of ['https://gdsp.example',''])test('HTTP SEO : route
   assert.match(html,/Spa/);assert.match(html,/Monza/);assert.match(html,/name="description"/);
   res=await get('/evenements/missing');assert.equal(res.status,404);
   res=await get('/evenements/broken');assert.equal(res.status,503);assert.equal(res.headers.get('retry-after'),'60');
+  res=await get('/evenements/test-cup/calendrier.ics');assert.equal(res.status,200);
+  assert.match(res.headers.get('content-type'),/text\/calendar/);
+  const icsText=await res.text();assert.match(icsText,/BEGIN:VCALENDAR/);
+  assert.ok(icsText.includes('URL:'+origin+'/evenements/test-cup'));
+  res=await get('/evenements/missing/calendrier.ics');assert.equal(res.status,404);
+  res=await get('/evenements/broken/calendrier.ics');assert.equal(res.status,503);
+  res=await get('/calendrier.ics');assert.equal(res.status,503);// fiche Lola absente du backend simulé
   res=await get('/robots.txt');assert.ok((await res.text()).includes('Sitemap: '+origin+'/sitemap.xml'));
   res=await get('/sitemap.xml');
   const smText=await res.text();
