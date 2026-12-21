@@ -1,139 +1,95 @@
-# Serveur Assetto Corsa lancé par **Content Manager** → live timing sur le site
+# Serveur lancé par Content Manager → live timing sur le site
 
-Réponse courte : **oui.** Ton serveur tourne sur ton PC (CM le lance), donc
-l'agent installé sur ce même PC lit les données et les pousse au site. Rien à
-ouvrir sur la box, rien à héberger.
-
-Trois étapes, une seule fois à faire pour les deux premières.
-
----
-
-## 1. Une variable sur Render (2 minutes)
-
-[dashboard.render.com](https://dashboard.render.com) → service **classement-ac-1**
-→ onglet **Environment** → **Add Environment Variable** :
-
-| Nom | Valeur |
-| --- | --- |
-| `LIVE_PUSH_TOKEN` | un mot de passe long que tu inventes, ex. `gdsp-live-2026-x7k2m9` |
-
-**Save Changes** → Render redéploie (1 à 3 min). C'est ce jeton qui autorise ton
-PC à publier sur le site.
+Le site GDSP tourne sur le même PC Windows que les serveurs AC (Node derrière
+Caddy, `https://gdsp.duckdns.org`). Le collecteur du live est **intégré au
+site** : rien à installer en plus, aucun agent à lancer, aucun port à ouvrir
+sur la box. Il suffit qu'acServer envoie ses événements au site par le plugin
+UDP local.
 
 ---
 
-## 2. Node.js sur le PC + le dossier du site (5 minutes)
+## 1. Le `.env` du site
 
-1. [nodejs.org](https://nodejs.org) → version **LTS** → `.msi` → options par
-   défaut. Vérifie avec `node -v` dans une invite de commandes.
-2. GitHub [github.com/pkp56/classement-ac](https://github.com/pkp56/classement-ac)
-   → **Code** → **Download ZIP** → extraire dans `Documents\classement-ac`.
-   (Pas de `npm install` : l'agent n'utilise que des modules intégrés.)
-
----
-
-## 3. Les deux lignes de plugin dans `server_cfg.ini` (le point qui bloque le plus)
-
-Un serveur lancé par Content Manager **écrit lui-même** `server/cfg/server_cfg.ini`
-à chaque démarrage. Il n'y a pas de case « plugin UDP » dans CM, donc il faut
-ajouter à la main, dans la section `[SERVER]` :
+Le live est actif avec `LIVE_TIMING_ENABLED=1`. Ports par défaut du serveur 1 :
 
 ```ini
-UDP_PLUGIN_ADDRESS    = 127.0.0.1:12000
-UDP_PLUGIN_LOCAL_PORT = 12001
+AC_LISTEN_PORT=12000   # où le site écoute (acServer y envoie)
+AC_PLUGIN_PORT=12001   # où acServer écoute (le site y envoie ses demandes)
 ```
 
-* `UDP_PLUGIN_ADDRESS` = là où le serveur **envoie** les événements (l'agent écoute).
-* `UDP_PLUGIN_LOCAL_PORT` = là où le serveur **écoute** les demandes (l'agent écrit).
-* Les deux doivent être **différents**, et restent en **local** (rien à ouvrir).
-
-### Le script qui le fait pour toi
-
-```bat
-:: 1. arrête le serveur dans Content Manager
-:: 2. puis, dans le dossier du site :
-node tools\live-timing\set-plugin-ports.js --find
-:: ou en donnant le chemin exact :
-node tools\live-timing\set-plugin-ports.js "C:\Users\toi\Documents\Assetto Corsa\server\cfg\server_cfg.ini"
-```
-
-Le script affiche ce qu'il change, garde une copie `server_cfg.ini.bak`, ne
-touche à aucune autre ligne, et refait les fins de ligne CRLF de Windows.
-`--check` en fin de commande montre les changements sans écrire.
-
-**Puis relance le serveur depuis CM.** Si CM réécrit le fichier et que le live
-redevient vide, relance simplement le script : il est rejouable à volonté.
-
-> Plusieurs serveurs dans CM (un `server_cfg.ini` par preset) ? Lance le script
-> sur celui du serveur utilisé. `--find` liste aussi les autres fichiers trouvés.
+Pour le serveur 2, voir [DEUX-SERVEURS-CM.md](DEUX-SERVEURS-CM.md)
+(`AC_SECOND_LISTEN_PORT` / `AC_SECOND_PLUGIN_PORT`, par exemple 12002 / 12003).
+Redémarrer le site après une modification du `.env`.
 
 ---
 
-## 4. Lancer l'agent (à chaque session)
+## 2. Les deux lignes de plugin dans le préréglage CM
 
-Le plus simple : un double-clic.
+Content Manager recopie `server\presets\SERVER_00\server_cfg.ini` (serveur 1)
+ou `SERVER_01` (serveur 2) vers `server\cfg\` à chaque lancement : c'est donc
+**le fichier du préréglage** qu'il faut modifier, pas celui de `cfg`. Section
+`[SERVER]` :
 
-1. Ouvre `tools\live-timing\AGENT-gdsp.bat` avec le **Bloc-notes**.
-2. Remplace `set PUSH_TOKEN=change-moi` par ton jeton de l'étape 1.
-3. Enregistre, puis **double-clique** le `.bat`.
+```ini
+UDP_PLUGIN_ADDRESS=127.0.0.1:12000
+UDP_PLUGIN_LOCAL_PORT=12001
+```
 
-Ligne de commande équivalente, si tu préfères :
+* `UDP_PLUGIN_ADDRESS` = là où acServer **envoie** les événements (le site écoute).
+* `UDP_PLUGIN_LOCAL_PORT` = là où acServer **écoute** les demandes du site.
+* Les deux doivent être différents et rester en local : ce ne sont pas des
+  ports de jeu, ne pas les rediriger sur Internet.
+
+Le script qui le fait pour toi (Content Manager fermé, serveur arrêté) :
 
 ```bat
-cd /d %USERPROFILE%\Documents\classement-ac
-set SITE_URL=https://classement-ac-1.onrender.com
-set PUSH_TOKEN=gdsp-live-2026-x7k2m9
-node tools\live-timing\agent.js
+node tools\live-timing\set-plugin-ports.js "C:\...\server\presets\SERVER_00\server_cfg.ini"
+:: --check montre les changements sans écrire ; --find cherche les server_cfg.ini
 ```
 
-Ce que tu dois voir :
+Il garde une copie `server_cfg.ini.bak`, ne touche à aucune autre ligne et
+respecte les fins de ligne Windows. Ses ports par défaut sont ceux du serveur
+1 : pour le serveur 2, ajouter les lignes à la main avec ses propres ports.
 
-```
-GDSP live timing — agent local
-  serveur AC   : 127.0.0.1:12001 (écoute UDP 12000)
-  site         : https://classement-ac-1.onrender.com/api/live/push
-  fréquence    : 1 envoi / 1000 ms
-· Session practice : Practice
-✓ Premier envoi accepté par https://classement-ac-1.onrender.com/api/live/push
-```
+Si le plugin interne de CM (« conditions réelles », section `__CM_PLUGIN`) est
+actif, CM chaîne lui-même les plugins : vérifier dans CM que les deux lignes
+ci-dessus sont conservées après enregistrement du préréglage.
 
-Laisse la fenêtre ouverte pendant la session (réduite, ça suffit). Fermer la
-fenêtre arrête le direct.
+**Puis lance le serveur depuis CM.**
 
 ---
 
-## 5. Vérifier sur le site
+## 3. Vérifier sur le site
 
-`https://classement-ac-1.onrender.com/live-timing` → badge **« Direct (PC distant) »**.
-En mode UDP (donc CM sur le même PC), la page a **tout** : classement, écarts,
-tours, meilleurs tours, **vitesses**, positions en piste et fil des événements —
-contrairement au mode HTTP distant qui n'a que les temps.
+`https://gdsp.duckdns.org/live-timing` → choisir « Serveur CM 1 » ou
+« Serveur CM 2 ». En UDP local, la page a tout : classement, écarts, tours,
+meilleurs tours, vitesses, positions en piste, stands et fil des événements.
+Les commandes admin (chat, kick, séance suivante, relancer la séance) et le
+prototype de course 2 à durée différente sans redémarrage (onglet Serveurs CM,
+bloc 07) passent aussi par ce canal.
 
 | Ce que tu vois | Cause | Correctif |
 | --- | --- | --- |
-| `⚠ Aucun paquet reçu d'acServer` | les deux lignes manquent ou CM les a effacées | refais l'étape 3, relance le serveur **puis** l'agent |
-| `✓ Premier envoi accepté` mais page vide | personne en piste / session pas lancée | normal : l'agent n'envoie rien à vide |
-| `401 jeton invalide` | `PUSH_TOKEN` ≠ `LIVE_PUSH_TOKEN` | recopie la valeur exacte de Render |
-| `503 mode push non activé` | Render n'a pas fini de redéployer | attends la fin du déploiement |
-| `✗ SITE_URL manquant` | les `set` n'ont pas été faits dans la même fenêtre | utilise le `.bat` |
+| Page vide, aucun paquet reçu | lignes absentes du préréglage, ou CM les a réécrites | refais l'étape 2 sur `presets\SERVER_0x`, relance le serveur depuis CM |
+| Le serveur 2 n'apparaît pas | `AC_SECOND_*` absents ou identiques aux ports du serveur 1 | voir DEUX-SERVEURS-CM.md, redémarre le site |
+| « Live timing désactivé » | `LIVE_TIMING_ENABLED` différent de 1 | corrige le `.env`, redémarre le site |
+| Paquets reçus mais page vide | personne en piste ou session pas lancée | normal |
 
 ---
 
 ## Et si deux outils veulent le même port ?
 
-Le plugin UDP d'acServer n'accepte qu'un destinataire. Si tu fais tourner
-**stracker** (ou KissMyRank, ou le live timing d'un autre outil) **en même temps**,
-il faut chaîner les deux avec **ACSRelay**, ou donner à l'agent un autre couple
-de ports. Dans le cas le plus courant — un seul outil, le nôtre — rien à faire.
+Le plugin UDP d'acServer n'accepte qu'un destinataire. Si un autre outil
+(stracker, KissMyRank…) écoute déjà ce serveur, il faut un relais (ACSRelay)
+ou donner au site un autre couple de ports. Avec le site seul, rien à faire.
 
 ---
 
-## Ce que l'agent fait exactement
+## Ancien mode « push » (site hébergé ailleurs)
 
-* il écoute l'UDP d'acServer (protocole ACSP v4) sur `127.0.0.1:12000` ;
-* il renvoie les demandes de positions sur `127.0.0.1:12001` ;
-* une fois par seconde, il envoie un instantané JSON au site (quelques Ko) ;
-* il n'envoie **rien** s'il n'y a ni voiture ni session : le site ne peut pas
-  afficher un faux direct ;
-* aucune commande (chat, kick, changement de session) ne passe par là : le site
-  ne peut pas piloter ton serveur, c'est volontaire.
+Quand le site était hébergé hors du PC, un agent local
+(`tools\live-timing\agent.js`, `AGENT-gdsp.bat`) poussait le live vers
+`/api/live/push` avec un jeton `LIVE_PUSH_TOKEN`. Ce mode reste disponible
+(voir [README.md](README.md), section 2 bis) mais n'est plus utile quand le
+site et les serveurs AC sont sur le même PC. En mode push, aucune commande
+admin ne passe vers le serveur.

@@ -161,7 +161,7 @@ Deux cas de figure :
 
 * **site et serveur AC sur le même PC** → le collecteur du site lit acServer en
   UDP local directement ;
-* **site hébergé (Render) et serveur AC sur un PC à la maison** → lancer
+* **site hébergé ailleurs et serveur AC sur un PC à la maison** → lancer
   `node tools/live-timing/agent.js` sur ce PC avec `SITE_URL` et `PUSH_TOKEN`
   (même valeur que `LIVE_PUSH_TOKEN` sur le site) ; le PC pousse un instantané
   par seconde en HTTPS, sans ouvrir de port entrant. Serveur lancé par Content

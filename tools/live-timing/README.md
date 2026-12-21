@@ -17,7 +17,7 @@ mode local : acServer.exe ──UDP (ACSP v4)──► collector.js ──SSE─
              (même PC que le site)          (dans app.js)
 
 mode push  : acServer.exe ─UDP─► agent.js ─HTTPS POST /api/live/push─► site ─SSE─► navigateur
-             (ton PC)              (ton PC)                            (Render)
+             (ton PC)              (ton PC)                            (site distant)
 ```
 
 * `acServer` possède une **interface de plugin UDP** (le même canal que celui
@@ -38,7 +38,7 @@ lignes dans `server_cfg.ini`.
 | Situation | Ce qu'il faut faire |
 | --- | --- |
 | **Le site et le serveur AC tournent sur le même PC** (ou sur le même réseau local, ex. `npm start` sur ta machine) | rien de plus : le collecteur du site lit acServer en UDP localement (section 2). |
-| **Le site est hébergé ailleurs** (Render) et le serveur AC tourne sur ton PC | le PC pousse les données vers le site avec l'agent (section 2 bis) : aucun port entrant, aucune IP publique, ça marche derrière une box ou un partage 4G. |
+| **Le site est hébergé ailleurs** (hébergeur distant) et le serveur AC tourne sur ton PC | le PC pousse les données vers le site avec l'agent (section 2 bis) : aucun port entrant, aucune IP publique, ça marche derrière une box ou un partage 4G. |
 | **Tu veux suivre un serveur public** dont tu n'as pas la main (celui d'un ami, un serveur d'open) | donne son adresse HTTP (`LIVE_HTTP_SOURCES`, section 1 ter) : lecture seule, mais immédiat. |
 
 En mode « push », le site affiche en priorité ce que l'agent lui envoie ; s'il
@@ -80,7 +80,7 @@ et explique quoi faire. Deux solutions :
 1. lire depuis un PC, pas depuis l'hébergeur : lance l'agent (§ 2 bis) sur ton
    PC, il interroge `/INFO` + `/ENTRY` et pousse le résultat au site ;
 2. héberger le live timing sur une machine « résidentielle » (le PC du serveur
-   ou un petit serveur à la maison) plutôt que sur Render ;
+   ou un petit serveur à la maison) plutôt que chez un hébergeur distant ;
 3. **capture enregistrée** (dépannage, affichage immédiat) : depuis un PC qui
    voit le serveur, on enregistre `/INFO` + `/ENTRY` dans un fichier, et le site
    rejoue cette capture.
@@ -104,7 +104,7 @@ direct » et l'âge de la capture. L'agent reste la seule façon d'avoir du dire
 
 ## 2 bis. Site distant + serveur AC sur ton PC (mode push)
 
-1. Sur le site (Render → Environment) ajoute un secret, par exemple :
+1. Sur le site distant (variables d'environnement de l'hébergeur) ajoute un secret, par exemple :
    `LIVE_PUSH_TOKEN=un-mot-de-passe-long-et-unique`
 2. Rien d'autre à changer côté site : l'endpoint `POST /api/live/push` s'active
    dès que cette variable existe (sinon il répond 503).
@@ -117,13 +117,13 @@ direct » et l'âge de la capture. L'agent reste la seule façon d'avoir du dire
    ```
    ```bat
    :: Windows : lancer l'agent (à laisser tourner pendant la session)
-   set SITE_URL=https://classement-ac-1.onrender.com
+   set SITE_URL=https://ton-site.example
    set PUSH_TOKEN=un-mot-de-passe-long-et-unique
    node tools/live-timing/agent.js
    ```
    ```bash
    # Linux / macOS
-   SITE_URL=https://classement-ac-1.onrender.com PUSH_TOKEN=… node tools/live-timing/agent.js
+   SITE_URL=https://ton-site.example PUSH_TOKEN=… node tools/live-timing/agent.js
    ```
 4. Ouvre `/live-timing` sur le site : le badge passe « Direct (PC distant) » dès
    le premier envoi accepté. Si plus rien n'arrive pendant 20 s, la page indique
@@ -147,7 +147,7 @@ Notes pratiques :
 * Les commandes admin (chat, kick, changement de session) ne sont **pas**
   disponibles en mode push : le site ne peut pas joindre le PC. Lance-les depuis
   la console acServer ou depuis l'agent sur place.
-* Render peut mettre le service en veille : au réveil, la page repart dès
+* Un hébergeur distant peut mettre le service en veille : au réveil, la page repart dès
   l'envoi suivant (l'agent réessaie automatiquement).
 
 ## 1 quater. Historique persistant
