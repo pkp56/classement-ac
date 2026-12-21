@@ -28,10 +28,16 @@
     if (text && !isError) setTimeout(() => { if (f.textContent === text) f.hidden = true; }, 6000);
   }
   async function json(url, opts) {
-    const res = await api(url, opts);
+    // Le site répond toujours en moins de 25 s ; au-delà, on le dit au lieu d'une page vide.
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+    let res;
+    try { res = await api(url, Object.assign({}, opts || {}, ctrl ? { signal: ctrl.signal } : {})); }
+    catch (e) { throw new Error(e && e.name === 'AbortError' ? 'Le site ne répond pas (plus de 25 s).' : 'Site injoignable : ' + (e && e.message || e)); }
+    finally { if (timer) clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) { showLogin(); throw new Error('Connexion administrateur requise.'); }
-    if (!res.ok) throw new Error(data.error || ('Erreur ' + res.status));
+    if (!res.ok) throw new Error(data.error || (res.status === 404 ? 'Page introuvable sur le site (404) : le site a-t-il bien redémarré après la mise à jour ?' : 'Erreur ' + res.status));
     return data;
   }
   const post = (url, body, method) => json(url, { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -67,7 +73,9 @@
 
   // ── État ───────────────────────────────────────────────────────────────────
   async function loadState() {
-    const data = await json('/api/rc/state');
+    if (S.loadingState) return S.loadingState;
+    S.loadingState = json('/api/rc/state').finally(() => { S.loadingState = null; });
+    const data = await S.loadingState;
     S.events = data.events || []; S.servers = data.servers || []; S.caps = data.capabilities || {};
     renderEvents(); renderServers();
   }
@@ -286,13 +294,20 @@
 
   // ── Démarrage ──────────────────────────────────────────────────────────────
   async function boot() {
+    const loading = $('loading');
+    if (loading) loading.hidden = false;
     try {
       await loadState();
+      if (loading) loading.hidden = true;
       $('tabs').hidden = false; $('login').hidden = true;
       show(S.tab === 'editor' ? 'events' : S.tab);
       clearInterval(S.stateTimer);
       S.stateTimer = setInterval(() => { if (S.tab === 'servers' || S.tab === 'events') loadState().catch(() => {}); if (S.tab === 'servers') refreshLog(); }, 4000);
-    } catch (err) { if (!$('login').hidden) return; flash(err.message, true); }
+    } catch (err) {
+      if (loading) loading.hidden = true;
+      if (!$('login').hidden) return;
+      flash(err.message + ' Recharge la page pour réessayer.', true);
+    }
   }
   boot();
   window.GDSPRaceControlApp = { readForm, openEditor, state: S };
