@@ -357,7 +357,7 @@ function sanitizeConfig(input = {}) {
     .slice(0, 23) || 'safety';
 
   // Pace car IA : le systeme de safety car humaine reste inchange.
-  c.aiPaceMode = ['off', 'grid', 'any'].includes(c.aiPaceMode) ? c.aiPaceMode : 'off';
+  c.aiPaceMode = ['off', 'grid', 'any', 'ghost'].includes(c.aiPaceMode) ? c.aiPaceMode : 'off';
   c.aiPaceName = String(c.aiPaceName || 'Pace Car')
     .replace(/[\r\n\t"'`]/g, '')
     .trim()

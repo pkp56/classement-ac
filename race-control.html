@@ -541,12 +541,18 @@
           </div>
 
           <div class="card">
-            <h2>3 bis. Pace Car IA (optionnel)</h2>
+            <h2>3 bis. Pace Car IA ou fantôme (optionnel)</h2>
             <p class="hint" style="margin-bottom:10px">
               Le système de safety car humaine ci-dessus reste inchangé. En plus, le script peut
               <strong>piloter lui-même</strong> une voiture déjà présente sur la grille (voiture IA du serveur)
               pendant le tour de formation, puis la renvoyer aux stands au drapeau vert.
               Le serveur doit donc inscrire cette voiture dans sa liste d'entrées.
+            </p>
+            <p class="hint" style="margin-bottom:10px">
+              <strong>Voiture fantôme</strong> : le script dessine le modèle choisi ci-dessous (liste tirée de ton
+              dossier <code>content/cars</code>) à la place du pace car virtuel, à la vitesse de formation. Elle n'est
+              pas sur le serveur et ne touche personne. Chaque pilote doit avoir installé ce modèle avant
+              de rejoindre : sans lui, il ne voit que la flèche PACE. Elle disparaît au drapeau vert.
             </p>
             <div class="grid">
               <div class="field">
@@ -555,6 +561,7 @@
                   <option value="off">Désactivé (safety car humaine uniquement)</option>
                   <option value="grid">Voiture IA de la grille (recommandé)</option>
                   <option value="any">N'importe quelle voiture correspondante</option>
+                  <option value="ghost">Voiture fantôme (modèle ci-dessous, à installer par chaque pilote)</option>
                 </select>
               </div>
               <div class="field">

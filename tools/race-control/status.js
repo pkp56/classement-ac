@@ -48,6 +48,7 @@ function normalizeReport(raw, now = Date.now()) {
   if (!/^GDSP-RS /.test(version)) return null;
   const slot = cleanNumber(raw.slot);
   const penaltyNative = raw.penaltyNative === 'ok' || raw.penaltyNative === 'absent' ? raw.penaltyNative : null;
+  const ghostPace = raw.ghostPace === 'ok' || raw.ghostPace === 'absent' ? raw.ghostPace : null;
   return {
     version,
     slot: Number.isInteger(slot) && slot >= 1 && slot <= 4 ? slot : null,
@@ -68,6 +69,7 @@ function normalizeReport(raw, now = Date.now()) {
     jump: raw.jump === true,
     cuts: raw.cuts === true,
     penaltyNative,
+    ghostPace,
     cfg: cleanConfig(raw.cfg),
     receivedAt: new Date(now).toISOString()
   };

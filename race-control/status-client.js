@@ -72,7 +72,12 @@ function rcStatusFacts(report) {
     : report.penaltyNative === 'absent' ? 'NON appliquées par le jeu (fonction CSP absente)'
       : 'pas encore de pénalité donnée';
   facts.push(['Pénalités', pen]);
-  facts.push(['Pace car IA', c.aiPaceMode && c.aiPaceMode !== 'off' ? c.aiPaceMode + ' (' + (c.aiPaceName || '') + ')' : 'aucune']);
+  if (c.aiPaceMode === 'ghost') {
+    const ghost = report.ghostPace === 'ok' ? 'affichée' : report.ghostPace === 'absent' ? 'modèle introuvable chez le pilote, flèche seule' : 'pas encore affichée';
+    facts.push(['Pace car', 'fantôme ' + (c.aiPaceModel || '') + ' (' + ghost + ')']);
+  } else {
+    facts.push(['Pace car IA', c.aiPaceMode && c.aiPaceMode !== 'off' ? c.aiPaceMode + ' (' + (c.aiPaceName || '') + ')' : 'aucune']);
+  }
   return facts;
 }
 
@@ -116,6 +121,7 @@ function rcRenderStatus(servers, presets) {
     }
     line.appendChild(rcStatusBadge((RC_SESSION_LABELS[report.session] || 'Séance ?') + ' · ' + (RC_PHASE_LABELS[report.phase] || 'phase ?'), 'blue'));
     if (report.penaltyNative === 'absent') line.appendChild(rcStatusBadge('Pénalités du jeu inactives', 'err'));
+    if (report.ghostPace === 'absent') line.appendChild(rcStatusBadge('Pace car fantôme introuvable', 'err'));
     item.appendChild(line);
 
     const facts = rcStatusEl('ul');

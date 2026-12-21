@@ -62,6 +62,22 @@ au préalable la configuration et le message existants avant remplacement.
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
+## Pace car fantôme (GDSP-RS 1.5.0)
+
+- Dans « 3 bis », choisis **Voiture fantôme** et le modèle dans la liste
+  (tirée du dossier `content/cars` du PC, comme pour le pace car IA).
+- Pendant la formation, la mise en grille et la neutralisation, le script
+  dessine ce modèle à la position du pace car virtuel (vitesse `paceKmh`).
+  Aucune voiture en plus sur le serveur, aucune collision. Il disparaît au vert.
+- Le site indique dans `__GDSP_RS_SERVED__` le fichier 3D principal du modèle
+  (`paceModel`, `paceKn5`, trouvé dans ses dossiers `content`). Le script essaie
+  ce fichier, puis les `.kn5` du dossier si CSP permet de le lister, puis
+  `<modèle>.kn5` et le nom sans `ks_`.
+- **Chaque pilote doit avoir installé le modèle avant de rejoindre** (mod à
+  télécharger). Sans lui, il ne voit que la flèche PACE ; la page « En place »
+  affiche « Pace car fantôme introuvable » si le pilote qui envoie l'état ne l'a pas.
+- Commande chat admin : `!rs aipace ghost <modèle>`.
+
 ## Cuts et pénalités (GDSP-RS 1.4.0)
 
 - **Les cuts comptent dans toute séance où le système est actif** (essais,

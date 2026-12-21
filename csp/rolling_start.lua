@@ -9,9 +9,10 @@
 --     and automatic Last-Lap / Finish time added to total race time
 --   * Optional AI pace car (aiPaceMode) driving a server AI car during the formation lap,
 --     alongside the unchanged human safety-car system (safetyCarKey / paceKmh)
+--   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.4.0'
+local VERSION = 'GDSP-RS 1.5.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -140,7 +141,7 @@ local CFG_DEFAULTS = {
 
   -- Pace car IA (optionnel) : le script pilote une voiture deja presente sur la grille
   -- en autopilote CSP. Le systeme de safety car humaine reste inchange.
-  aiPaceMode = 'off',      -- off | grid (voiture IA deja sur la grille) | any (n'importe quelle voiture)
+  aiPaceMode = 'off',      -- off | grid (voiture IA deja sur la grille) | any (n'importe quelle voiture) | ghost (voiture fantome dessinee, modele aiPaceModel)
   aiPaceName = 'Pace Car', -- nom du pilote / ID de voiture servant de pace car
   aiPaceModel = 'dodge_monaco_police', -- ID du dossier voiture (entry_list MODEL=)
   aiPaceKmh = 90,          -- vitesse de consigne du pace car IA (plafond si aiPaceFollow = 1)
@@ -176,7 +177,7 @@ local CHOICES = {
   CUT_PEN_CHOICES = { 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty' },
   ESC_PEN_CHOICES = { 'none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty' },
   SC_FALLBACK_CHOICES = { 'admin', 'p1', 'off' },
-  AI_PACE_MODE_CHOICES = { 'off', 'grid', 'any' },
+  AI_PACE_MODE_CHOICES = { 'off', 'grid', 'any', 'ghost' },
 }
 
 local function utf8Trunc(s, maxBytes)
@@ -1804,7 +1805,86 @@ end
 -- pres de la limite Lua de 200 variables locales.
 
 function G_AI.active()
-  return cfg.aiPaceMode ~= 'off'
+  return cfg.aiPaceMode ~= 'off' and cfg.aiPaceMode ~= 'ghost'
+end
+
+-- ── Pace car fantome (aiPaceMode = 'ghost') ──────────────────────────────────
+-- Le script dessine le modele 3D aiPaceModel (dossier content/cars du pilote) a
+-- la position du pace car virtuel (paceSpline, vitesse paceKmh). Aucune voiture
+-- en plus sur le serveur, aucune collision : chaque pilote doit avoir installe
+-- ce modele. Sans modele trouve, la fleche PACE reste seule.
+G_AI.ghost = { model = nil, node = nil, failed = false, visible = false }
+
+function G_AI.ghostFiles(model)
+  local files, seen = {}, {}
+  local function add(name)
+    if type(name) == 'string' and name ~= '' and not seen[name:lower()] then
+      seen[name:lower()] = true
+      files[#files + 1] = name
+    end
+  end
+  -- 1. Fichier principal indique par le site (lu dans son dossier content/cars).
+  local served = G_ST and G_ST.served and G_ST.served() or nil
+  if served and type(served.paceKn5) == 'string' and tostring(served.paceModel or ''):lower() == model:lower() then
+    add(served.paceKn5)
+  end
+  -- 2. Fichiers .kn5 du dossier, si CSP permet de le lister (LOD exclus).
+  pcall(function()
+    local dir = ac.getFolder(ac.FolderID.ContentCars) .. '/' .. model
+    for _, name in ipairs(io.scanDir(dir, '*.kn5') or {}) do
+      if not name:lower():find('lod', 1, true) then add(name) end
+    end
+  end)
+  -- 3. Noms habituels : <modele>.kn5, puis sans le prefixe ks_.
+  add(model .. '.kn5')
+  add((model:gsub('^ks_', '')) .. '.kn5')
+  return files
+end
+
+function G_AI.ghostLoad(model)
+  local g = G_AI.ghost
+  if g.node then pcall(function() g.node:dispose() end) end
+  g.node, g.model, g.failed, g.visible = nil, model, false, false
+  local okRoot, root = pcall(ac.findNodes, 'carsRoot:yes')
+  if not okRoot or not root then g.failed = true return end
+  local okHolder, holder = pcall(function() return root:createBoundingSphereNode('gdspGhostPace', 3) end)
+  if not okHolder or not holder then holder = root end
+  local base = ac.getFolder(ac.FolderID.ContentCars) .. '/' .. model .. '/'
+  for _, file in ipairs(G_AI.ghostFiles(model)) do
+    for _, path in ipairs({ base .. file, 'content/cars/' .. model .. '/' .. file }) do
+      local ok, node = pcall(function() return holder:loadKN5(path) end)
+      if ok and node then
+        g.node = holder ~= root and holder or node
+        safeLog('pace car fantome : ' .. path)
+        return
+      end
+    end
+  end
+  g.failed = true
+  safeLog('pace car fantome : modele introuvable (' .. model .. '), fleche seule')
+end
+
+-- Appele a chaque image (draw3D). Retourne true si le fantome est affiche.
+function G_AI.ghostDraw(show, s)
+  local g = G_AI.ghost
+  local model = tostring(cfg.aiPaceModel or ''):gsub('[^%w%._%-]', '')
+  if not show or cfg.aiPaceMode ~= 'ghost' or model == '' then
+    if g.node and g.visible then pcall(function() g.node:setVisible(false) end) g.visible = false end
+    return false
+  end
+  if g.model ~= model then G_AI.ghostLoad(model) end
+  if g.failed or not g.node then return false end
+  local ok = pcall(function()
+    local len = trackLen()
+    local p = ac.trackCoordinateToWorld(vec3(0, 0, s))
+    local pAhead = ac.trackCoordinateToWorld(vec3(0, 0, frac(s + 4 / len)))
+    local dir = (pAhead - p):normalize()
+    -- La ligne IA du circuit suit le revetement : la voiture y est posee.
+    g.node:setPosition(p)
+    g.node:setOrientation(dir, vec3(0, 1, 0))
+    if not g.visible then g.node:setVisible(true) g.visible = true end
+  end)
+  return ok
 end
 
 -- La voiture de pace car doit rester hors du classement du depart lance.
@@ -3135,6 +3215,9 @@ local function handleChatCommand(msg)
       elseif modeArg == 'grid' then
         nc.aiPaceMode = 'grid'
         if rest ~= '' then nc.aiPaceName = rest end
+      elseif modeArg == 'ghost' then
+        nc.aiPaceMode = 'ghost'
+        if rest ~= '' then nc.aiPaceModel = rest end
       elseif speedArg then
         nc.aiPaceMode = nc.aiPaceMode == 'off' and 'any' or nc.aiPaceMode
         nc.aiPaceKmh = speedArg
@@ -3343,6 +3426,7 @@ function G_ST.payload()
     jump = isJumpSessionActive(),
     cuts = isCutSessionActive(),
     penaltyNative = G_ST.penNative,
+    ghostPace = cfg.aiPaceMode ~= 'ghost' and '' or (G_AI.ghost.node and 'ok' or (G_AI.ghost.failed and 'absent' or '')),
     cfg = cfg,
   }
 end
@@ -3891,14 +3975,20 @@ end
 
 function script.draw3D()
   guard(function()
-    if not isRollingSessionActive() then return end
-    if S.phase ~= PHASE_FORMATION and S.phase ~= PHASE_READY and S.phase ~= PHASE_CAUTION then return end
+    if not isRollingSessionActive() or (S.phase ~= PHASE_FORMATION and S.phase ~= PHASE_READY and S.phase ~= PHASE_CAUTION) then
+      if G_AI.ghost.visible then G_AI.ghostDraw(false) end
+      return
+    end
+    local s = paceSpline()
+    local ghost = G_AI.ghostDraw(true, s)
     if cfg.hideHudWhenAppOpen == 1 and bridge and bridge.appVisible == 1 and appRecentlyAlive(bridge) then
       return
     end
-    local p = ac.trackCoordinateToWorld(vec3(0, 0, paceSpline()))
-    render.debugArrow(p + vec3(0, 10, 0), p + vec3(0, 1.6, 0), 1.2, G_HUD.COL_AMBER)
-    render.debugText(p + vec3(0, 11.5, 0), string.format('PACE %d KM/H', cfg.paceKmh), G_HUD.COL_AMBER, 1.4)
+    local p = ac.trackCoordinateToWorld(vec3(0, 0, s))
+    -- Avec le fantome, la fleche monte au-dessus de la voiture et se fait discrete.
+    local top = ghost and 6 or 10
+    render.debugArrow(p + vec3(0, top, 0), p + vec3(0, ghost and 3 or 1.6, 0), ghost and 0.6 or 1.2, G_HUD.COL_AMBER)
+    render.debugText(p + vec3(0, top + 1.5, 0), string.format('PACE %d KM/H', cfg.paceKmh), G_HUD.COL_AMBER, 1.4)
   end)()
 end
 

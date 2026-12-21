@@ -53,7 +53,7 @@ const ENUMS = {
   jumpEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
   cutPenaltyType: ['warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
   cutEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
-  aiPaceMode: ['off', 'grid', 'any'],
+  aiPaceMode: ['off', 'grid', 'any', 'ghost'],
   aiPaceDriver: ['local', 'remote']
 };
 
@@ -343,6 +343,12 @@ function servedTrailer(meta = {}) {
     statusUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.statusUrl || '')) ? String(meta.statusUrl) : '',
     penaltyUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.penaltyUrl || '')) ? String(meta.penaltyUrl) : ''
   };
+  // Pace car fantôme : fichier 3D du modèle, trouvé dans content/cars du site.
+  if (meta.pace && /^[A-Za-z0-9._-]{1,64}$/.test(String(meta.pace.paceModel || ''))
+    && /^[A-Za-z0-9 ._()-]{1,120}$/.test(String(meta.pace.paceKn5 || ''))) {
+    info.paceModel = String(meta.pace.paceModel);
+    info.paceKn5 = String(meta.pace.paceKn5);
+  }
   return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
 }
 
