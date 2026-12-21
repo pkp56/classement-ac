@@ -76,7 +76,8 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  // Journal : les écritures refusées sont notées, pas les requêtes sans connexion ni les aperçus.
  assert.equal((await fetch(base+'/api/server-manager/audit')).status,401);
  let journal=[];
- for(let i=0;i<20&&journal.length<5;i++){journal=(await (await fetch(base+'/api/server-manager/audit',{headers})).json()).entries;if(journal.length<5)await new Promise(r=>setTimeout(r,50));}
+ const expected=['save','start','restore','mod-extract','mod-install','mod-rollback'];const complete=()=>expected.every(a=>journal.some(e=>e.action===a));
+ for(let i=0;i<100&&!complete();i++){journal=(await (await fetch(base+'/api/server-manager/audit',{headers})).json()).entries;if(!complete())await new Promise(r=>setTimeout(r,50));}
  const actions=journal.map(e=>e.action);
  assert.ok(actions.includes('restore')&&actions.includes('mod-rollback')&&actions.includes('save'),actions.join(','));
  assert.ok(journal.every(e=>e.result==='refus'));assert.ok(!actions.includes('preview'));
@@ -84,4 +85,17 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  assert.match(journal.find(e=>e.action==='mod-extract').detail.error,/désactivée/);
  assert.equal(journal.filter(e=>e.action==='mod-extract').length,1);
  assert.doesNotMatch(JSON.stringify(journal),/top-secret|secret-guid/);
+ // Course 2 : liste et aperçu admin, écriture fermée sans interrupteur ni Windows.
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/race-results')).status,401);
+ assert.deepEqual((await (await fetch(base+'/api/server-manager/presets/local1/race-results',{headers})).json()).results,[]);
+ await fs.mkdir(path.join(dir,'results'));
+ await fs.writeFile(path.join(dir,'results','2026_12_20_RACE.json'),JSON.stringify({Type:'RACE',TrackName:'sugo',TrackConfig:'',Result:[{CarId:0,DriverGuid:'secret-guid',DriverName:'Pilote',CarModel:'car_a',TotalTime:900000}]}));
+ const races=await (await fetch(base+'/api/server-manager/presets/local1/race-results',{headers})).json();assert.equal(races.results[0].file,'2026_12_20_RACE.json');
+ await fs.appendFile(path.join(dir,'presets','SERVER_00','server_cfg.ini'),'[RACE]\nNAME=Course\nLAPS=0\nTIME=15\n');
+ const r2body={file:'2026_12_20_RACE.json',raceMode:{mode:'time',value:'25'},reverse:0};
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/race2/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(r2body)})).status,401);
+ const r2=await fetch(base+'/api/server-manager/presets/local1/race2/preview',{method:'POST',headers:jsonHeaders,body:JSON.stringify(r2body)});
+ const r2text=await r2.text();assert.equal(r2.status,200,r2text);assert.match(r2text,/Pilote/);assert.doesNotMatch(r2text,/secret-guid|top-secret|9600/);
+ const bad=await fetch(base+'/api/server-manager/presets/local1/race2/preview',{method:'POST',headers:jsonHeaders,body:JSON.stringify({...r2body,file:'../x.json'})});assert.equal(bad.status,400);assert.match((await bad.json()).error,/invalide/);
+ assert.equal((await fetch(base+'/api/server-manager/presets/local1/race2/save',{method:'POST',headers:jsonHeaders,body:JSON.stringify({...r2body,confirmation:'local1',cmClosed:true})})).status,503);
 });
