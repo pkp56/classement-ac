@@ -373,7 +373,7 @@
   }
   // L'éditeur des serveurs CM (54 Ko) n'est utile qu'aux administrateurs :
   // il est chargé à la première ouverture de Plus → Serveurs, pas au démarrage.
-  const SERVER_EDITOR_SRC='/assets/server-manager-editor.js?v=29';
+  const SERVER_EDITOR_SRC='/assets/server-manager-editor.js?v=30';
   let serverEditorPromise=null;
   function loadServerEditor(){
     if(window.gdspServerEditor)return Promise.resolve();

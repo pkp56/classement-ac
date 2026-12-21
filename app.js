@@ -1341,6 +1341,48 @@ app.get('/api/server-manager/presets/:id',async(req,res)=>{
   }catch(e){res.status(503).json({error:'Préréglage indisponible ou illisible. Aucun fichier modifié.'});}
 });
 
+// Sauvegardes d'un préréglage : liste (lecture seule) et restauration. La
+// restauration suit les mêmes conditions que l'enregistrement et sauvegarde
+// d'abord l'état courant ; le message CSP (scripts compris) est remis tel quel.
+app.get('/api/server-manager/presets/:id/backups',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  try{res.json({backups:await require('./tools/server-manager/restore').listBackups(cmBackupRoot(root),id),writesEnabled:process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32'});}
+  catch(e){res.status(503).json({error:'Liste des sauvegardes indisponible.'});}
+});
+const CM_RESTORE_ERRORS=/^(Confirmation du serveur nécessaire\.|Sauvegarde introuvable pour ce serveur\.|Sauvegarde incomplète\.|Sauvegarde invalide ou non sûre\.|Un lancement précédent|Ferme Content Manager|Dossier de sauvegarde|Fichier du préréglage non sûr\.|Message CM non configuré|Chemin du message|Une opération serveur est déjà en cours\.)/;
+app.post('/api/server-manager/presets/:id/restore',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Restauration désactivée : configuration et essais Windows requis.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const body=req.body||{};
+  if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
+  try{
+    const result=await cmExclusive(()=>require('./tools/server-manager/restore').restoreBackup({root,backupRoot:cmBackupRoot(root),publicRoot:ROOT,id,name:String(body.name||''),confirmation:body.confirmation},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
+    res.json(result);
+  }catch(e){
+    if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:e.message,code:e.code});
+    const msg=String(e&&e.message||'');
+    res.status(400).json({error:CM_RESTORE_ERRORS.test(msg)?msg:'Restauration refusée : aucun fichier modifié.'});
+  }
+});
+// Vignette d'un skin installé (preview.jpg/png), pour choisir visuellement.
+app.get('/api/server-manager/skin-preview',async(req,res)=>{
+  if(!(await verifyAdmin(req)))return res.status(401).end();
+  try{
+    const found=await require('./tools/server-manager/skin-preview').findSkinPreview(require('./tools/lib/content-roots').allContentRoots(),String(req.query.car||''),String(req.query.skin||''));
+    if(!found)return res.status(404).end();
+    res.set({'Content-Type':found.type,'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});
+    return res.sendFile(found.file);
+  }catch(_){return res.status(404).end();}
+});
+
 // --- DISTRIBUTION DES MODS MANQUANTS POUR CONTENT MANAGER ("Install missing content") ---
 function cmContentRootsFor(){return require('./tools/lib/content-roots').allContentRoots();}
 // cm_content/content.json est lu par Content Manager dans le préréglage : on ne
