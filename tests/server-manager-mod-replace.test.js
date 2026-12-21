@@ -235,3 +235,45 @@ test('un identifiant ou un type de mod douteux est refusé', async () => {
     );
   }
 });
+
+// Jonction Windows : `content` et les sauvegardes sur deux disques. On simule
+// le refus de rename entre volumes (EXDEV) que Windows renvoie alors.
+async function withTwoDisks(world, fn) {
+  const fsp = require('node:fs/promises');
+  const original = fsp.rename;
+  const disk = p => path.relative(world.base, path.resolve(p)).split(path.sep)[0];
+  fsp.rename = async (from, to) => {
+    if (disk(from) !== disk(to)) { const e = new Error('cross-device link not permitted'); e.code = 'EXDEV'; throw e; }
+    return original(from, to);
+  };
+  try { return await fn(); } finally { fsp.rename = original; }
+}
+
+test('remplacer puis annuler fonctionne quand content et les sauvegardes sont sur deux disques', async () => {
+  const world = await makeWorld();
+  await makeCarTree(world.contentRoot, 'ks_deux_disques', 'ancienne');
+  const importRoot = await makeImport(world, 'pack', 'ks_deux_disques', 'nouvelle');
+  await withTwoDisks(world, async () => {
+    const replaced = await modReplace.replace({ ...base(world), importRoot, folder: 'pack', kind: 'cars', id: 'ks_deux_disques' });
+    assert.equal((await readTree(path.join(world.contentRoot, 'cars', 'ks_deux_disques')))['data.acd'], 'acd:nouvelle');
+    await modReplace.rollback({ ...base(world), historyId: replaced.history.id });
+  });
+  const restored = await readTree(path.join(world.contentRoot, 'cars', 'ks_deux_disques'));
+  assert.equal(restored['data.acd'], 'acd:ancienne');
+  assert.equal(restored['skins/gdsp_01/skins.dds'], 'dds:ancienne');
+});
+
+test('une copie entre disques interrompue est retirée et la source reste intacte', async () => {
+  const world = await makeWorld();
+  const { moveDir } = require('../tools/server-manager/mods/imports');
+  const source = await makeCarTree(world.contentRoot, 'ks_source', 'v1');
+  const target = path.join(world.backupRoot, 'ks_source');
+  const fsp = require('node:fs/promises');
+  const cp = fsp.cp;
+  fsp.cp = async (from, to, opts) => { await cp(from, to, opts); throw Object.assign(new Error('disque plein'), { code: 'ENOSPC' }); };
+  try {
+    await withTwoDisks(world, () => assert.rejects(() => moveDir(source, target), /disque plein/));
+  } finally { fsp.cp = cp; }
+  assert.equal(await fsp.lstat(target).catch(() => null), null);
+  assert.equal((await readTree(source))['data.acd'], 'acd:v1');
+});

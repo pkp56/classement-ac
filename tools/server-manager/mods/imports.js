@@ -25,12 +25,29 @@ async function dirs(parent, valid = VALID_ID) {
   return items.filter(e => e.isDirectory() && !e.isSymbolicLink() && valid.test(e.name)).map(e => e.name).sort();
 }
 // Déplacement d'un dossier, y compris vers un autre disque (copie puis suppression).
+// Déplacement d'un dossier, y compris vers un autre disque (jonction Windows
+// de `content` ou sauvegardes ailleurs) : copie puis suppression de la source.
+// Une copie interrompue est retirée et la source reste intacte.
 async function moveDir(source, target) {
   try { await fs.rename(source, target); }
   catch (error) {
     if (error.code !== 'EXDEV') throw error;
-    await fs.cp(source, target, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
-    await fs.rm(source, { recursive: true, force: true });
+    if (await fs.lstat(target).catch(() => null)) throw new Error('Le dossier cible existe déjà : déplacement refusé');
+    try {
+      await fs.cp(source, target, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });
+    } catch (copyError) {
+      await fs.rm(target, { recursive: true, force: true }).catch(() => {});
+      throw copyError;
+    }
+    try { await fs.rm(source, { recursive: true, force: true }); }
+    catch (rmError) {
+      // La copie est complète mais la source n'a pu être effacée : on garde
+      // les deux plutôt que de risquer de perdre l'une ou l'autre.
+      const partial = new Error('Déplacement incomplet : la copie est faite mais l’ancien dossier n’a pas pu être effacé');
+      partial.code = 'MOVE_PARTIAL';
+      partial.cause = rmError;
+      throw partial;
+    }
   }
 }
 
@@ -228,4 +245,4 @@ async function extractImport({ importRoot, file, limits = {} }) {
   }
 }
 
-module.exports = { inspectImport, listImports, install, listArchives, extractImport, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };
+module.exports = { inspectImport, listImports, install, listArchives, extractImport, moveDir, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };
