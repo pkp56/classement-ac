@@ -83,6 +83,14 @@ L'essai est refusé si les conditions réelles CM sont activées ou ambiguës, s
 
 Une seconde racine `content` peut être configurée avec `GDSP_AC_EXTRA_CONTENT_ROOT` (chemin absolu) en plus de `GDSP_AC_CONTENT_ROOT` ou de la racine par défaut. L'inventaire, l'aperçu et l'enregistrement utilisent les mêmes deux racines. Une racine configurée mais inaccessible rend l'inventaire indisponible, au lieu de cacher silencieusement des éléments. Les identifiants identiques sont regroupés, ainsi que leurs variantes et skins : cette présence dans l'inventaire ne garantit pas que le serveur AC ou Content Manager peut effectivement accéder à ce contenu ni quelle copie il utilisera. Vérifier en jeu les contenus sur le second disque ; aucun fichier n'est déplacé ou lié automatiquement.
 
+### Sauvegardes et restauration
+
+L'onglet « Serveurs CM » liste les sauvegardes du serveur sélectionné (bloc « 04 / Sauvegardes ») et permet d'en restaurer une. Conditions identiques à l'enregistrement : `GDSP_CM_WRITES_ENABLED=1`, Windows, Content Manager fermé, serveur arrêté, aucun lancement en attente. L'état courant est d'abord sauvegardé, puis `server_cfg.ini`, `entry_list.ini` et, si la sauvegarde le contient, le message d'accueil CM (options et scripts Lua CSP) sont remis à l'octet près et relus. Une restauration réussie lève le marqueur `local1.pending`/`local2.pending` laissé par une écriture interrompue : c'est la reprise prévue. Si la restauration s'interrompt après le début des écritures, le marqueur reste : relancer la même restauration.
+
+### Vignettes de skins
+
+Chaque place de l'éditeur affiche la vignette `preview.jpg` (ou `.png`) du skin choisi, lue dans les dossiers de contenu configurés (admin seulement, 4 Mo maximum, sans lien symbolique). Un skin sans vignette reste choisissable.
+
 ### Mods manquants (`cm_content/content.json`)
 
 Les archives ZIP des mods sont publiées sans toucher aux préréglages. L'écriture ou la suppression de `cm_content/content.json` n'a lieu que si la case correspondante est cochée et que `GDSP_CM_WRITES_ENABLED=1`, sous Windows, Content Manager fermé, serveur arrêté et sans blocage en attente, comme pour les INI. La version précédente est d'abord copiée dans le dossier de sauvegarde (`local1-cm-content-….json`). Le fichier n'est écrit que dans le dossier du préréglage visé : `server/cfg` est commun aux deux serveurs et n'est plus utilisé. Un ancien `server/cfg/cm_content/content.json` n'est retiré (après sauvegarde) que par le vidage des deux serveurs.

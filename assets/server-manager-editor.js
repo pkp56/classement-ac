@@ -8,6 +8,9 @@
     ...[['PRACTICE','Essais'],['QUALIFY','Qualifications'],['RACE','Course']].map(([section,title])=>({title,section,fields:[['NAME','Nom'],['TIME','Durée (min)'],['LAPS','Tours'],['WAIT_TIME','Attente (s)'],['IS_OPEN','Entrée en session']]})),
   ];
   const weatherLabels={GRAPHICS:'Météo',__CM_GRAPHICS:'Météo CM',BASE_TEMPERATURE_AMBIENT:'Température ambiante',BASE_TEMPERATURE_ROAD:'Écart de température piste',VARIATION_AMBIENT:'Variation ambiante',VARIATION_ROAD:'Variation piste',WIND_BASE_SPEED_MIN:'Vent minimum',WIND_BASE_SPEED_MAX:'Vent maximum',WIND_BASE_DIRECTION:'Direction du vent',WIND_VARIATION_DIRECTION:'Variation du vent'};
+  // Vignette preview.jpg/png du skin installé, servie par le site (admin).
+  function skinThumbUrl(model,skin){return model&&skin?'/api/server-manager/skin-preview?car='+encodeURIComponent(model)+'&skin='+encodeURIComponent(skin):'';}
+  function skinThumb(slotId,model,skin){const src=skinThumbUrl(model,skin);return `<img class="cm-skin-thumb" data-cm-skin-thumb="${Number(slotId)}" alt="" width="96" height="54" loading="lazy" style="display:${src?'block':'none'};width:96px;height:54px;object-fit:cover;border-radius:4px;margin-top:4px;background:#eee8da"${src?` src="${esc(src)}"`:''}>`;}
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function normaliseCsp(value){return String(value??'').replace(/\r\n?/g,'\n');}
   function cspChanged(current,original){return normaliseCsp(current)!==normaliseCsp(original);}
@@ -108,7 +111,7 @@
       const models=ids.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" ${slot.cspSkin?'disabled':''}>${!slot.reserved?'<option value="">— Choisir une voiture —</option>':''}${modelOptions(ids,slot.model)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="model" data-cm-original="${esc(slot.model)}" value="${esc(slot.model)}" ${slot.cspSkin?'disabled':''}>`;
       const skins=car?.skins||[];
       const skin=skins.length?`<select class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" ${slot.skinEditable===false?'data-cm-force="1"':''}><option value="">—</option>${options(skins,slot.skin)}</select>`:`<input class="admin-input" data-cm-slot="${Number(slot.id)}" data-cm-slot-field="skin" data-cm-original="${esc(slot.skin)}" value="${esc(slot.skin)}" ${slot.skinEditable===false?'data-cm-force="1"':''}>`;
-      return `<div class="cm-slot"><b>Place ${Number(slot.id)+1}${slot.reserved?' · réservée':''}${slot.cspSkin?' · options CSP conservées':''}${slot.skinEditable===false?' · options CM/CSP spéciales (modifiable / supprimable si non réservée)':''}</b><label>Voiture ${models}</label><label>Skin ${skin}</label><label><input type="checkbox" data-cm-remove="${Number(slot.id)}" ${slot.cspSkin||slot.skinEditable===false?'data-cm-force-remove="1"':''} ${slot.reserved?'disabled':''}> Supprimer</label></div>`;
+      return `<div class="cm-slot"><b>Place ${Number(slot.id)+1}${slot.reserved?' · réservée':''}${slot.cspSkin?' · options CSP conservées':''}${slot.skinEditable===false?' · options CM/CSP spéciales (modifiable / supprimable si non réservée)':''}</b><label>Voiture ${models}</label><label>Skin ${skin}${skinThumb(slot.id,slot.model,slot.skin)}</label><label><input type="checkbox" data-cm-remove="${Number(slot.id)}" ${slot.cspSkin||slot.skinEditable===false?'data-cm-force-remove="1"':''} ${slot.reserved?'disabled':''}> Supprimer</label></div>`;
     }).join('');
     const cup=cupOptions(event);
     const cupPanel=event?.kind==='cup'?`<section class="panel"><h3>Préparer une manche de ${esc(event.name||'la Cup')}</h3>
@@ -348,6 +351,8 @@
       showAdded(count>1?`${count} places ajoutées au brouillon, aucun fichier modifié.`:'Place ajoutée au brouillon, aucun fichier modifié.');
     });
     container.addEventListener('click',event=>{
+      // Les boutons du brouillon changent voitures et skins sans événement « change ».
+      if(global.setTimeout)global.setTimeout(refreshSkinThumbs,0);
       const button=event.target.closest?.('[data-cm-undo-add]');
       if(!button)return;
       const index=Number(button.dataset.cmUndoAdd);
@@ -359,8 +364,21 @@
     // Initialiser explicitement : le parseur HTML peut retirer le premier saut de ligne.
     const cspInput=container.querySelector('[data-cm-csp]');
     if(cspInput&&data.cspWelcome?.available)cspInput.value=normaliseCsp(data.cspWelcome.config);
+    function refreshSkinThumbs(){
+      for(const img of container.querySelectorAll('[data-cm-skin-thumb]')){
+        const id=img.getAttribute('data-cm-skin-thumb');
+        const model=container.querySelector(`[data-cm-slot="${id}"][data-cm-slot-field="model"]`)?.value||'';
+        const skin=container.querySelector(`[data-cm-slot="${id}"][data-cm-slot-field="skin"]`)?.value||'';
+        const src=skinThumbUrl(model,skin);
+        if(!src){img.style.display='none';img.removeAttribute('src');continue;}
+        if(img.getAttribute('src')!==src){img.style.display='block';img.setAttribute('src',src);}
+      }
+    }
+    // Un skin sans vignette reste choisissable : l'image est simplement masquée.
+    container.addEventListener?.('error',event=>{if(event.target?.matches?.('[data-cm-skin-thumb]'))event.target.style.display='none';},true);
     container.addEventListener('change',event=>{
       const el=event.target;
+      if(el.matches?.('[data-cm-slot-field]'))refreshSkinThumbs();
       if(el.matches?.('[data-cm-remove]')||el.matches?.('[data-cm-section="SERVER"][data-cm-key="MAX_CLIENTS"]')){showAdded();return;}
       if(el.matches?.('[data-cm-allowed]')){
         const chosen=[...el.selectedOptions].map(option=>option.value),hidden=container.querySelector('[data-cm-cars]');
