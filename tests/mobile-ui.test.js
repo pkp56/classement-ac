@@ -5,6 +5,8 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
+// Écrans d'administration chargés à la demande par mobile.js (Plus → Serveurs / Administration).
+const adminSource=fs.readFileSync(path.join(__dirname,'../mobile/mobile-admin.js'),'utf8');
 function browser(fetch){
   const listeners={},content={innerHTML:'',querySelector(){return null;},addEventListener(name,fn){listeners['content:'+name]=fn;}},output={innerHTML:'',textContent:''};
   const nav=['home','events','live','more'].map(value=>({dataset:{nav:value},attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}));
@@ -18,7 +20,7 @@ function browser(fetch){
   sandbox.window.gdspMobileProfileViews=require('../mobile/profile-views');
   sandbox.window.gdspMobileEventViews=require('../mobile/event-views');
   sandbox.window.gdspMobileResults={calculate:()=>({standings:[],rounds:[]})};
-  vm.createContext(sandbox);vm.runInContext(source,sandbox);
+  vm.createContext(sandbox);vm.runInContext(adminSource,sandbox);vm.runInContext(source,sandbox);
   return {sandbox,content,output,listeners,nav,subnav,subnavAnchors,body};
 }
 const reply=(value,status=200)=>({ok:status>=200&&status<300,status,json:async()=>value});
@@ -77,6 +79,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   assert.equal(b.nav[2].attrs['aria-current'],'page');
 });
 test('administration mobile : le panneau CM est intégré et aucun basculement vers /admin PC n’est proposé',()=>{
+  const source=adminSource;
   assert.match(source,/mobile-cm-editor/);
   assert.match(source,/data-mobile-cm-load/);
   assert.match(source,/api\/server-manager\/presets\/.*\/preview/);
