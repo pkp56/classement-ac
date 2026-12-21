@@ -23,7 +23,8 @@ const { inspectIni, inspectCmServerDetails, trackParts } = require('./ini');
 const { readFiles } = require('./presets');
 
 const VALID_ID = /^(?!\.+$)(?!.*\.\.)[a-zA-Z0-9_. -]{1,120}$/;
-const MAX_MOD_BYTES = 1024 * 1024 * 1024; // 1 Gio max par archive mod
+// 3 Gio max par mod : reste sous la limite de 4 Gio des ZIP sans ZIP64 écrits ici.
+const MAX_MOD_BYTES = 3 * 1024 * 1024 * 1024;
 const MAX_MOD_FILES = 15000;
 
 // Table CRC-32 IEEE 802.3 standard pour le format ZIP (PKWARE)
@@ -87,9 +88,9 @@ async function buildModZip(sourceDir, zipRootPrefix, destZipPath) {
       if (lst.isDirectory()) {
         await walk(full, rel);
       } else if (lst.isFile()) {
-        if (entries.length >= MAX_MOD_FILES) throw new Error('Ce mod contient trop de fichiers.');
+        if (entries.length >= MAX_MOD_FILES) throw Object.assign(new Error('Ce mod contient trop de fichiers.'), { code: 'MOD_TOO_MANY_FILES' });
         totalUncompressed += lst.size;
-        if (totalUncompressed > MAX_MOD_BYTES) throw new Error('Ce mod dépasse la taille maximale autorisée (1 Gio).');
+        if (totalUncompressed > MAX_MOD_BYTES) throw Object.assign(new Error('Ce mod dépasse la taille maximale autorisée (3 Gio).'), { code: 'MOD_TOO_LARGE' });
         entries.push({ full, zipPath: `${zipRootPrefix}/${rel}`.replace(/\/+/g, '/'), mtime: lst.mtime, size: lst.size });
       }
     }
@@ -489,7 +490,17 @@ async function publishServerMods({ serverRoot, contentRoots, cacheDir, serverId,
     const zipFilename = `${cand.kind}-${cand.id}.zip`;
     const zipPath = path.join(serverCacheDir, zipFilename);
     const prefix = cand.kind === 'car' ? `content/cars/${cand.id}` : `content/tracks/${cand.id}`;
-    const built = await buildModZip(dir, prefix, zipPath);
+    let built;
+    try {
+      built = await buildModZip(dir, prefix, zipPath);
+    } catch (e) {
+      // Un mod trop lourd n'empêche pas de publier les autres : il est signalé
+      // et doit être fourni aux pilotes par un autre moyen (lien externe).
+      if (e.code !== 'MOD_TOO_LARGE' && e.code !== 'MOD_TOO_MANY_FILES') throw e;
+      builtItems.push({ kind: cand.kind, id: cand.id, version, downloadable: false, tooLarge: true,
+        reason: e.code === 'MOD_TOO_LARGE' ? 'trop volumineux (plus de 3 Gio)' : 'trop de fichiers' });
+      continue;
+    }
     keepFiles.add(zipFilename);
     builtItems.push({
       kind: cand.kind,
