@@ -260,19 +260,42 @@
     rows.push(...clean(st.extra));if(st.free&&typeof st.free==='object')for(const r of clean(st.free.rows))rows.push({label:(text(st.free.title)||'Rubrique libre')+' · '+text(r.label),value:r.value});
     return `<section class="panel"><div class="eyebrow">Règlement sportif</div><h2>Format &amp; Barème</h2>${rows.map(r=>`<div class="row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</section>`;
   }
+  // Bouton « Partager » : menu de partage du téléphone, sinon copie du lien.
+  function shareButton(title){return `<button type="button" class="btn secondary share-btn" data-share data-share-title="${esc(title)}">Partager</button>`;}
+  // Insère des boutons juste sous le titre principal d'une page déjà construite.
+  function afterTitle(html,extra){const i=html.indexOf('</h1>');return i<0?html+extra:html.slice(0,i+5)+extra+html.slice(i+5);}
+  // Manche à venir → fichier agenda (.ics) d'une journée entière : l'heure de départ
+  // n'est pas enregistrée de façon structurée, le « rendez-vous » est repris en description.
+  function icsEscape(value){return String(value||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');}
+  function icsFor(ev,round,info,origin,now=Date.now()){
+    if(!/^\d{4}-\d\d-\d\d$/.test(round?.day||'')||!validSlug(ev?.slug))return '';
+    const start=round.day.replace(/-/g,''),next=new Date(Date.parse(round.day+'T00:00:00Z')+864e5).toISOString().slice(0,10).replace(/-/g,'');
+    const stamp=new Date(now).toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
+    const url=(origin||'')+'/mobile/#event='+encodeURIComponent(ev.slug);
+    const label=text(round.label)||'Manche';
+    const description=[text(info?.schedule)?'Rendez-vous : '+text(info.schedule):'',url].filter(Boolean).join('\n');
+    const uid=start+'-'+ev.slug+'-'+label.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)+'@gdsp';
+    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//GDSP//Application mobile//FR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+start,'DTEND;VALUE=DATE:'+next,'SUMMARY:'+icsEscape(text(ev.name)+' · '+label),'DESCRIPTION:'+icsEscape(description),...(origin?['URL:'+url]:[]),'END:VEVENT','END:VCALENDAR'].join('\r\n')+'\r\n';
+  }
+  function icsLink(ev,round,info,origin,today){
+    if(round.done||!(round.day>=today))return '';
+    const ics=icsFor(ev,round,info,origin);if(!ics)return '';
+    return ` <a class="pill" href="data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}" download="gdsp-${esc(ev.slug)}-${esc(round.day)}.ics">📅 Agenda</a>`;
+  }
   function eventDetail(ev,defaults){
     const data=ev.data&&typeof ev.data==='object'?ev.data:{},info=data.eventInfo&&typeof data.eventInfo==='object'?data.eventInfo:{};
     const allEntries=Array.isArray(data.ahEntrants)?data.ahEntrants.filter(x=>x&&text(x.name)).slice(0,500):[];
     const entries=entrantRoles.drivers(allEntries),services=entrantRoles.services(allEntries);
     const thumb=entrantThumbSize(ev,defaults),thumbStyle=`--entrant-skin-w:${thumb.w}px;--entrant-skin-h:${thumb.h}px`;
     const rounds=calendar(data),slug=encodeURIComponent(ev.slug);
+    const origin=typeof location!=='undefined'&&/^https?:\/\//.test(location.origin||'')?location.origin:'',today=new Date().toISOString().slice(0,10);
     const defaultBriefing=['lola-t290-2026','lola-t290-gdsp-championnat-2026'].includes(ev.slug)
       ?"Six manches historiques, l’esprit Gentleman Driver et tout le suivi du championnat réunis au même endroit : calendrier, classements, résultats et fiches pilotes."
       :"Retrouvez ici les informations pratiques, le calendrier, les classements et les résultats de l’événement.";
-    return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1>`
+    return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><div class="page-actions">${shareButton(ev.name)}</div>`
       +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
       +structuredSportingPanel(ev)
-      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a> <a class="pill" href="#replay=${slug}">▶ Replay</a>`:'<span class="pill">À venir</span>'}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
+      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<a class="pill" href="#detail=${slug}">Voir les résultats →</a> <a class="pill" href="#replay=${slug}">▶ Replay</a>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions"><span class="pill">À venir</span>${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
       +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${entrantFlag(ev,d)}${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
@@ -309,7 +332,7 @@
     const cards=cars.map(c=>`<section class="panel"><h2>${esc(c.car||'Voiture')}</h2><p class="muted">${esc([c.track,c.trackConfig,c.driverName].filter(Boolean).join(' · '))}</p><dl class="spec-list">${[['Tours',c.laps],['Meilleur tour',window.gdspMobileEventViews.formatTime(c.bestLapMs)],['Tour médian',window.gdspMobileEventViews.formatTime(c.medianLapMs)],['Carburant par tour',c.fuelPerLap==null?'—':c.fuelPerLap+' L'],['Usure par tour',c.tyreWearPerLap==null?'—':c.tyreWearPerLap+' %'],['Vitesse maximale',c.speedMaxKmh==null?'—':c.speedMaxKmh+' km/h']].map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v??'—')}</dd></div>`).join('')}</dl></section>`).join('');
     return `<a class="back" href="#more">← Retour à Plus</a><div class="eyebrow">Administration sécurisée</div><h1 class="page-title">Télémétrie</h1><p>${esc(summary?.rows??0)} tours mesurés · synthèse globale</p>${cards||'<section class="panel"><p>Aucun tour enregistré.</p></section>'}<p class="muted">Filtres, export et modification des séances restent sur le site complet.</p><a class="more-link" href="/telemetry" target="_blank" rel="noopener noreferrer">Ouvrir la télémétrie complète ↗</a>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
+  if(typeof module!=='undefined'&&module.exports)module.exports={esc,validSlug,icsFor,shareButton,afterTitle,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-cache',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};
@@ -371,6 +394,36 @@
     }).catch(error=>{mobileAdminPromise=null;throw error;});
     return mobileAdminPromise;
   }
+  // « Mon pilote » : choix mémorisé uniquement sur ce téléphone (aucun compte, rien d'envoyé).
+  const myDriverKey='gdsp_my_driver';
+  function readMyDriver(){
+    try{const v=JSON.parse(localStorage.getItem(myDriverKey)||'null');
+      return v&&typeof v.id==='string'&&v.id&&v.id.length<=500&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=200?{id:v.id,name:v.name.trim()}:null;}
+    catch(_){return null;}
+  }
+  function writeMyDriver(v){try{if(v)localStorage.setItem(myDriverKey,JSON.stringify({id:v.id,name:v.name}));else localStorage.removeItem(myDriverKey);return true;}catch(_){return false;}}
+  function myDriverButton(id,name){
+    const mine=readMyDriver()?.id===id;
+    return `<button type="button" class="btn secondary my-driver-btn" data-my-driver="${esc(id)}" data-my-driver-name="${esc(name)}" aria-pressed="${mine?'true':'false'}">${mine?'★ Mon pilote · retirer':'☆ C’est moi'}</button>`;
+  }
+  function myDriverHome(){
+    const me=readMyDriver();if(!me)return '';
+    return `<section class="panel my-driver-card"><div class="eyebrow">Mon pilote</div><h2>${esc(me.name)}</h2><p class="muted" data-my-driver-rank role="status">Classement global : chargement…</p><a class="btn" href="#global-driver=${encodeURIComponent(me.id)}">Ma fiche pilote →</a></section>`;
+  }
+  // Le classement global demande tous les événements : le résultat est gardé deux minutes
+  // en mémoire pour l'accueil (les requêtes sont de toute façon revalidées par ETag).
+  let globalCache=null;
+  function rememberGlobal(promise){const entry={at:Date.now(),promise};globalCache=entry;promise.catch(()=>{if(globalCache===entry)globalCache=null;});return promise;}
+  function cachedGlobalProfiles(){return globalCache&&Date.now()-globalCache.at<120000?globalCache.promise:rememberGlobal(loadGlobalProfiles());}
+  async function fillMyDriverRank(version){
+    const me=readMyDriver();if(!me)return;let message;
+    try{
+      const computed=await cachedGlobalProfiles(),ratings=computed.ratings||[],index=ratings.findIndex(r=>r.id===me.id),r=ratings[index];
+      message=r?`Classement global : ${index+1}ᵉ sur ${ratings.length} · Niveau ${r.level} · ${r.score.toFixed(0)} / 100${r.provisional?' · provisoire':''}`:'Pas encore au classement global (5 courses minimum).';
+    }catch(_){message='Classement global indisponible pour le moment.';}
+    if(version!==serial)return;
+    const target=content.querySelector&&content.querySelector('[data-my-driver-rank]');if(target)target.textContent=message;
+  }
   const fail=message=>`<div class="error"><b>Impossible de charger les données.</b><p>${esc(message||'Vérifie ta connexion puis réessaie.')}</p><button class="btn secondary" type="button" data-retry>Réessayer</button></div>`;
   // Barre des sections d'un événement (mobile uniquement).
   const subnav=document.getElementById&&document.getElementById('event-subnav');
@@ -404,11 +457,12 @@
     try{
       let html='';
       if(globalRoute){
-        const computed=await loadGlobalProfiles(),views=window.gdspMobileProfileViews;
+        const computed=await rememberGlobal(loadGlobalProfiles()),views=window.gdspMobileProfileViews;
         if(globalDriver!==null){
           if(!globalDriver||globalDriver.length>500)throw new Error('Pilote invalide.');
           const rating=computed.ratings.find(r=>r.id===globalDriver);if(!rating)throw new Error('Pilote introuvable ou pas assez de courses pour figurer au classement global.');
           html=views.profile(rating,rating,computed.history(globalDriver),{global:true,trueskill:computed.trueskill,highlights:computed.highlights(globalDriver),ratedIds:computed.ratings.map(x=>x.id),medians:window.GDSPGlobalRating.profileMedians(computed.ratings),trendHtml:window.GDSPGlobalRating.profileTrendMarkup(computed.trend(globalDriver)),rhythm:computed.rhythm?.(globalDriver)||[],reperes:computed.reperes?.(globalDriver)||null});
+          html=afterTitle(html,`<div class="page-actions">${myDriverButton(rating.id,rating.name)}${shareButton(rating.name+' · GDSP')}</div>`);
         }else html=views.globalList(computed);
       }else if(driverRoute||view&&view[1]==='pilots'){
         const slug=driverRoute?driverSlug:view[2];if(!validSlug(slug)||driverRoute&&(!driverId||driverId.length>500))throw new Error('Pilote ou événement invalide.');
@@ -417,7 +471,7 @@
         const engine=window.gdspMobileProfiles,views=window.gdspMobileProfileViews;if(!engine||!views)throw new Error('Moteur de profils indisponible. Recharge l’application.');
         const computed=engine.event(ev);
         if(driverRoute){const driver=computed.drivers.find(d=>d.id===driverId);if(!driver)throw new Error('Pilote introuvable dans cet événement.');
-          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,event:ev,photo:views.driverImage(ev,driver,computed.drivers),rhythm:computed.rhythm?.(driverId)||[]});
+          html=views.profile(driver,computed.ratings.find(r=>r.id===driverId),computed.history(driverId),{slug,eventName:ev.name,event:ev,photo:views.driverImage(ev,driver,computed.drivers),rhythm:computed.rhythm?.(driverId)||[]});html=afterTitle(html,`<div class="page-actions">${shareButton(driver.name+' · '+ev.name)}</div>`);
         }else html=views.eventList(ev,computed);
       }else if(view&&['detail','car','circuit','replay'].includes(view[1])){
         const slug=view[2];if(!validSlug(slug))throw new Error('Événement invalide.');
@@ -427,7 +481,7 @@
         if(!views)throw new Error('Vues mobiles indisponibles. Recharge l’application.');
         if(view[1]==='detail'){
           if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
-          html=views.resultView(ev,window.gdspMobileResults.calculate(ev));
+          html=afterTitle(views.resultView(ev,window.gdspMobileResults.calculate(ev)),`<div class="page-actions">${shareButton('Résultats · '+ev.name)}</div>`);
         }else if(view[1]==='car')html=views.carView(ev);
         else if(view[1]==='replay'){
           if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
@@ -484,7 +538,7 @@
         const cards=events.map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>';
         const archived=archivesSectionHtml(rawArchives);
         const home=classifyHomeEvents(events);
-        html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentlemen Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#global">Classement pilotes</a><a class="btn secondary" href="#events">Voir les événements</a></div></section><div class="section-title"><h2>En cours</h2><a href="#events">Tout voir →</a></div>${home.started.length?homeEventGroups(home.started):'<div class="panel">Aucun événement en cours.</div>'}<div class="section-title"><h2>À venir</h2><span class="muted">${home.upcoming.length} événement(s)</span></div>${home.upcoming.length?homeEventGroups(home.upcoming):'<div class="panel">Aucun événement à venir.</div>'}${home.finished.length?`<details class="panel home-finished"><summary>Saisons terminées · ${home.finished.length}</summary>${homeEventGroups(home.finished)}</details>`:''}`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
+        html=tab==='home'?`<section class="hero"><div class="eyebrow">Gentlemen Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#global">Classement pilotes</a><a class="btn secondary" href="#events">Voir les événements</a></div></section>${myDriverHome()}<div class="section-title"><h2>En cours</h2><a href="#events">Tout voir →</a></div>${home.started.length?homeEventGroups(home.started):'<div class="panel">Aucun événement en cours.</div>'}<div class="section-title"><h2>À venir</h2><span class="muted">${home.upcoming.length} événement(s)</span></div>${home.upcoming.length?homeEventGroups(home.upcoming):'<div class="panel">Aucun événement à venir.</div>'}${home.finished.length?`<details class="panel home-finished"><summary>Saisons terminées · ${home.finished.length}</summary>${homeEventGroups(home.finished)}</details>`:''}`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
       }else if(tab==='live'){
         const source=liveSource(),cfg=await request('/api/live/config').catch(()=>null);
         const data=await request(liveUrl('/api/live/status',source));
@@ -493,7 +547,7 @@
       }else{
         html=`<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Plus</h1><section class="panel"><h2>Accès rapides</h2><a class="more-link" href="/commission">⚖️ Commission de course ↗</a><a class="more-link" href="/">Site complet ↗</a><a class="more-link" href="#service=admin">Administration →</a><a class="more-link" href="#service=servers">Gestion des serveurs AC →</a><a class="more-link" href="#service=telemetry">Télémétrie →</a></section><section class="panel"><h2>Installer l’application</h2><p>Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${installPrompt?'<button class="btn" type="button" data-install>Installer GDSP</button>':''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
       }
-      if(version===serial){content.innerHTML=html;if(mobileAdmin&&view)mobileAdmin.afterRender(view[1]);}
+      if(version===serial){content.innerHTML=html;if(mobileAdmin&&view)mobileAdmin.afterRender(view[1]);if(tab==='home'&&!view&&!match&&readMyDriver())fillMyDriverRank(version);}
     }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
     finally{if(version===serial){if(view&&view[1]==='live')liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
@@ -503,6 +557,24 @@
     const profileJump=event.target.closest('[data-profile-jump]');
     if(profileJump){const id=profileJump.dataset.profileJump;if(!/^mobile-profile-(scores|rythme|evolution|palmares|historique)$/.test(id))return;const target=document.getElementById(id);if(target){target.scrollIntoView({block:'start'});try{target.focus({preventScroll:true});}catch(_){}}return;}
     if(mobileAdmin&&await mobileAdmin.click(event))return;
+    const shareBtn=event.target.closest('[data-share]');
+    if(shareBtn){
+      const title=shareBtn.dataset.shareTitle||document.title,url=location.href,label=shareBtn.textContent;
+      const flash=message=>{shareBtn.textContent=message;setTimeout(()=>{shareBtn.textContent=label;},2500);};
+      try{
+        if(navigator.share){await navigator.share({title,url});return;}
+        if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);flash('Lien copié ✓');return;}
+        flash('Partage indisponible');
+      }catch(error){if(error?.name!=='AbortError')flash('Partage indisponible');}
+      return;
+    }
+    const myDriver=event.target.closest('[data-my-driver]');
+    if(myDriver){
+      const id=myDriver.dataset.myDriver,name=myDriver.dataset.myDriverName,mine=readMyDriver()?.id===id;
+      if(!writeMyDriver(mine?null:{id,name})){myDriver.textContent='Mémorisation impossible sur ce navigateur';return;}
+      myDriver.setAttribute('aria-pressed',mine?'false':'true');myDriver.textContent=mine?'☆ C’est moi':'★ Mon pilote · retirer';
+      return;
+    }
     if(event.target.closest('[data-scroll-results]')){const target=document.getElementById('mobile-round-results');if(target){target.scrollIntoView();target.focus({preventScroll:true});}}
     if(event.target.closest('[data-retry]'))show();
     if(event.target.closest('[data-install]')&&installPrompt){const prompt=installPrompt;installPrompt=null;await prompt.prompt();show();}

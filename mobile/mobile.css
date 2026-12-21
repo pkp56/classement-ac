@@ -48,3 +48,13 @@ body{-webkit-tap-highlight-color:transparent}
 /* iPhone en mode appli : la barre d'état est posée sur l'en-tête (black-translucent). */
 .app-header{padding-top:calc(8px + env(safe-area-inset-top));padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right));min-height:calc(66px + env(safe-area-inset-top))}
 [id^="mobile-profile-"]{scroll-margin-top:calc(80px + env(safe-area-inset-top))}
+/* Partager, « Mon pilote » et agenda */
+.page-actions{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.profile-hero .page-actions{margin:10px 0 6px}
+.profile-hero .btn.secondary{border-color:#bba98a;color:#fff}
+.my-driver-btn[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+.profile-hero .my-driver-btn[aria-pressed="true"]{color:#e8b35c}
+.my-driver-card{border-left:4px solid var(--gold)}
+.my-driver-card h2{margin-bottom:2px}
+.my-driver-card .btn{margin-top:6px}
+.row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px}.row-actions .pill+.pill{margin-left:0}
