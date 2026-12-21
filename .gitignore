@@ -211,6 +211,8 @@ data/race-control-presets.json
 data/race-control-presets.json.*
 data/race-control-status.json
 data/race-control-status.json.*
+data/race-control-penalties.json
+data/race-control-penalties.json.*
 # Réglages locaux et fichiers replay générés/chargés via la page /replays
 data/replays-settings.json
 data/replays/

@@ -30,6 +30,7 @@ app.use('/api/telemetry/push', telemetryGuard.createRateLimiter({limit:telemetry
 app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }));
 app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
 app.use('/api/race-control/status', express.json({ limit: '32kb' }));
+app.use('/api/race-control/penalty', express.json({ limit: '32kb' }));
 require('./tools/lib/json-body-limits').mountJsonBodyLimits(app);
 require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
 app.use((req, res, next) => {
@@ -1846,7 +1847,7 @@ function sendRacePreset(req,res,slot){
     // Fin du script servi : emplacement, empreinte des réglages et adresse où le
     // script renvoie ce qu'il applique (page « En place »).
     const trailer=racePresets.servedTrailer({slot,label:preset.label||preset.name,config:preset.config,
-      statusUrl:origin?origin+'/api/race-control/status':''});
+      statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':''});
     res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name})+trailer);
   }catch(e){
     console.error('race-control preset: injection impossible —',e.message);
@@ -1882,6 +1883,24 @@ app.post('/api/race-control/status',express.text({type:()=>true,limit:'32kb'}),(
 app.get('/api/race-control/status',(_req,res)=>{
   res.set('Cache-Control','no-store');
   res.json({servers:raceStatusStore.list()});
+});
+// Journal des pénalités : chaque pilote envoie les siennes. Consultatif : la
+// Commission reporte elle-même temps ajoutés et disqualifications.
+const racePenaltyJournal=require('./tools/race-control/penalties').createPenaltyJournal({
+  file:process.env.RC_PENALTIES_FILE?path.resolve(process.env.RC_PENALTIES_FILE):path.join(ROOT,'data','race-control-penalties.json')
+});
+app.post('/api/race-control/penalty',express.text({type:()=>true,limit:'32kb'}),(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!racePenaltyJournal.allowRate(req.ip))return res.set('Retry-After','60').status(429).json({error:'Trop d’envois.'});
+  let body=req.body;
+  if(typeof body==='string'){try{body=JSON.parse(body)}catch(_){return res.status(400).json({error:'JSON invalide.'})}}
+  const result=racePenaltyJournal.record(body);
+  if(!result.ok)return res.status(400).json({error:result.error});
+  res.json({ok:true,added:result.added});
+});
+app.get('/api/race-control/penalties',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.json({items:racePenaltyJournal.list({limit:Number(req.query.limit)||200})});
 });
 app.put('/api/race-control/presets/:slot',async(req,res)=>{
   res.set('Cache-Control','no-store');

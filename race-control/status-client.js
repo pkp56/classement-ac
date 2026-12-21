@@ -17,6 +17,8 @@ const RC_PENALTY_LABELS = { drive_through: 'drive-through', stop_and_go: 'stop &
   black_flag: 'drapeau noir', slow_cut: 'ralentissement', time_penalty: 'temps ajouté' };
 
 let rcStatusTimer = null;
+const RC_PEN_ACTION_LABELS = { issued: 'Pénalité donnée', served: 'Purgée', time: 'Temps ajouté', dq: 'Disqualification', warning: 'Avertissement', slowdown: 'Coupure des gaz' };
+const RC_PEN_REASON_LABELS = { cut: 'cuts', jump: 'faux départ', formation: 'formation', escalated: '2e pénalité', admin: 'direction de course' };
 
 function rcStatusEl(tag, text, className) {
   const el = document.createElement(tag);
@@ -140,13 +142,41 @@ function rcRenderStatus(servers, presets) {
   }
 }
 
+function rcRenderPenalties(items) {
+  const box = document.getElementById('rcPenaltyList');
+  if (!box) return;
+  box.replaceChildren();
+  if (!items.length) {
+    box.appendChild(rcStatusEl('p', 'Aucune pénalité reçue pour l’instant.', 'hint'));
+    return;
+  }
+  const ul = rcStatusEl('ul');
+  ul.style.cssText = 'margin:0;padding-left:18px;font-size:0.86rem';
+  for (const it of items.slice(0, 30)) {
+    const li = rcStatusEl('li');
+    const when = it.receivedAt ? new Date(it.receivedAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    li.appendChild(rcStatusEl('b', it.driver + ' '));
+    let what = (RC_PEN_ACTION_LABELS[it.action] || it.action);
+    if (it.action === 'time') what += ' +' + it.value + ' s';
+    else if (it.penalty && it.penalty !== 'warn') what += ' · ' + (RC_PENALTY_LABELS[it.penalty] || it.penalty);
+    const reason = RC_PEN_REASON_LABELS[it.reason];
+    li.appendChild(document.createTextNode(what + (reason ? ' (' + reason + ')' : '') + ', tour ' + it.lap + ' · ' + (it.track || '') + ' · ' + when + ' '));
+    if (it.needsCommission) li.appendChild(rcStatusBadge('à reporter', 'err'));
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+}
+
 async function rcLoadStatus() {
   const note = document.getElementById('rcStatusNote');
   try {
-    const [statusRes, presetsRes] = await Promise.all([
+    const [statusRes, presetsRes, penRes] = await Promise.all([
       fetch('/api/race-control/status', { credentials: 'same-origin', cache: 'no-store' }),
-      fetch('/api/race-control/presets', { credentials: 'same-origin', cache: 'no-store' })
+      fetch('/api/race-control/presets', { credentials: 'same-origin', cache: 'no-store' }),
+      fetch('/api/race-control/penalties?limit=30', { credentials: 'same-origin', cache: 'no-store' })
     ]);
+    const pens = await penRes.json().catch(() => ({}));
+    rcRenderPenalties(Array.isArray(pens.items) ? pens.items : []);
     const status = await statusRes.json().catch(() => ({}));
     const presets = await presetsRes.json().catch(() => ({}));
     if (!statusRes.ok) throw new Error(status.error || ('HTTP ' + statusRes.status));
@@ -168,6 +198,7 @@ if (typeof window !== 'undefined') {
   window.rcLoadStatus = rcLoadStatus;
   window.rcStatusDiffs = rcStatusDiffs;
   window.rcStatusFacts = rcStatusFacts;
+  window.rcRenderPenalties = rcRenderPenalties;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rcStartStatus);
   else rcStartStatus();
 }

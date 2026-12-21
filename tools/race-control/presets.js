@@ -340,7 +340,8 @@ function servedTrailer(meta = {}) {
     label: String(meta.label || '').replace(/[\u0000-\u001f"\\]+/g, ' ').trim().slice(0, 90),
     configHash: configHash(meta.config),
     servedAt: new Date().toISOString(),
-    statusUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.statusUrl || '')) ? String(meta.statusUrl) : ''
+    statusUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.statusUrl || '')) ? String(meta.statusUrl) : '',
+    penaltyUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.penaltyUrl || '')) ? String(meta.penaltyUrl) : ''
   };
   return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
 }

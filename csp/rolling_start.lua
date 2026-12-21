@@ -11,7 +11,7 @@
 --     alongside the unchanged human safety-car system (safetyCarKey / paceKmh)
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.3.0'
+local VERSION = 'GDSP-RS 1.4.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1106,6 +1106,7 @@ local function addTimePenalty(sec, why)
       tostring(name), add, tostring(why), pen.totalTimePenaltySec))
   end
   safeLog(string.format('%s — %s (totalAdded=%ds)', title, tostring(why), pen.totalTimePenaltySec))
+  if G_ST then G_ST.event('time', 'time_penalty', nil, why, add) end
   syncLocalStewardRecord(true)
 end
 
@@ -1140,6 +1141,7 @@ local function activatePitPenalty(kind, reasonCode, serveLaps, holdSec, escKind,
   pen.note = { title = title, why = why, untilT = uiTime + 7 }
   pcall(ac.setMessage, title, why, 'illegal', 7)
   safeLog(string.format('issued %s deadlineLap=%d (%s)', kind, pen.active.deadlineLap, why))
+  if G_ST then G_ST.event('issued', kind, reasonCode, why, (kind == 'stop_and_go') and holdSec or 0) end
   syncLocalStewardRecord(true)
 end
 
@@ -1157,6 +1159,7 @@ local function assignStewardPenalty(kind, reasonCode, serveLaps, holdSec, escKin
   local me = ac.getCar(0)
   if not me or kind == 'off' then return end
   if kind == 'warn' then
+    if G_ST then G_ST.event('warning', 'warn', reasonCode, why, 0) end
     pen.note = { title = 'AVERTISSEMENT STEWARD', why = why, untilT = uiTime + 5 }
     pcall(ac.setMessage, 'AVERTISSEMENT STEWARD', why, 'illegal', 5)
     syncLocalStewardRecord(true)
@@ -1165,6 +1168,7 @@ local function assignStewardPenalty(kind, reasonCode, serveLaps, holdSec, escKin
   if kind == 'slow_cut' then
     local s = (reasonCode == PEN_REASON_CUT) and cfg.cutSlowSec or cfg.slowSec
     pcall(function() physics.forceUserThrottleFor(s, 0) end)
+    if G_ST then G_ST.event('slowdown', 'slow_cut', reasonCode, why, s) end
     local title = string.format('COUPURE GAZ %ds', s)
     pen.note = { title = title, why = why, untilT = uiTime + s + 1 }
     pcall(ac.setMessage, title, why, 'illegal', s + 1)
@@ -1176,7 +1180,12 @@ local function assignStewardPenalty(kind, reasonCode, serveLaps, holdSec, escKin
     return
   end
   if kind == 'teleport_pits' then
-    setGamePenalty('TeleportToPits', holdSec)
+    if not setGamePenalty('TeleportToPits', holdSec) then
+      -- Le jeu n'applique pas le retour aux stands : temps ajoute a la place, signale a la Commission.
+      addTimePenalty(directTimeSec, why .. ' (retour aux stands indisponible)')
+      return
+    end
+    if G_ST then G_ST.event('issued', 'teleport_pits', reasonCode, why, holdSec) end
     local title = string.format('RETOUR AUX STANDS (%ds)', holdSec)
     pen.note = { title = title, why = why, untilT = uiTime + 6 }
     pcall(ac.setMessage, title, why, 'illegal', 6)
@@ -1185,6 +1194,7 @@ local function assignStewardPenalty(kind, reasonCode, serveLaps, holdSec, escKin
   end
   if kind == 'black_flag' then
     setGamePenalty('BlackFlag', 0)
+    if G_ST then G_ST.event('dq', 'black_flag', reasonCode, why, 0) end
     pen.disqualified = true
     pen.active = nil
     pen.queue = {}
@@ -2317,6 +2327,7 @@ local function updateActiveStewardPenalty(me, dt)
           pen.note = { title = 'STOP & GO EFFECTUE', why = 'Vous pouvez repartir !', untilT = uiTime + 4 }
           pcall(ac.setMessage, 'STOP & GO EFFECTUE', 'Penalite purgee — Vous pouvez repartir !', 'info', 4)
           safeLog('stop_and_go served')
+          if G_ST then G_ST.event('served', 'stop_and_go', nil, 'Stop & go effectue', 0) end
           syncLocalStewardRecord(true)
           return
         end
@@ -2331,6 +2342,7 @@ local function updateActiveStewardPenalty(me, dt)
         pen.note = { title = 'DRIVE-THROUGH EFFECTUE', why = 'Penalite purgee — Bonne course !', untilT = uiTime + 4 }
         pcall(ac.setMessage, 'DRIVE-THROUGH EFFECTUE', 'Penalite purgee — Bonne course !', 'info', 4)
         safeLog('drive_through served')
+        if G_ST then G_ST.event('served', 'drive_through', nil, 'Drive-through effectue', 0) end
         syncLocalStewardRecord(true)
         return
       else
@@ -2365,12 +2377,17 @@ local function updateActiveStewardPenalty(me, dt)
       addTimePenalty(cfg.cutTimePenaltySec > 0 and cfg.cutTimePenaltySec or finSec, '2e penalite : delai stand depasse')
     elseif esc == 'black_flag' then
       setGamePenalty('BlackFlag', 0)
+      if G_ST then G_ST.event('dq', 'black_flag', PEN_REASON_ESCALATED, 'Penalite non effectuee a temps', 0) end
       pen.disqualified = true
       pen.note = { title = 'DRAPEAU NOIR (2e PENALITE)', why = 'Penalite non effectuee dans les ' .. serveL .. ' tours', untilT = uiTime + 8 }
       pcall(ac.setMessage, 'DRAPEAU NOIR (2e PENALITE)', 'Penalite non effectuee a temps', 'illegal', 8)
       syncLocalStewardRecord(true)
     elseif esc == 'teleport_pits' then
-      setGamePenalty('TeleportToPits', escHold)
+      if not setGamePenalty('TeleportToPits', escHold) then
+        addTimePenalty(finSec, '2e penalite : retour aux stands indisponible')
+        return
+      end
+      if G_ST then G_ST.event('issued', 'teleport_pits', PEN_REASON_ESCALATED, 'Penalite non effectuee a temps', escHold) end
       pen.note = { title = '2e PENALITE : STANDS (' .. escHold .. 's)', why = 'Penalite non effectuee dans les ' .. serveL .. ' tours', untilT = uiTime + 6 }
       pcall(ac.setMessage, '2e PENALITE : STANDS', 'Delai depasse — ' .. escHold .. 's aux stands', 'illegal', 6)
       syncLocalStewardRecord(true)
@@ -2502,8 +2519,10 @@ local function updateTrackCuts(me, dt)
     cutTrack.offTime = 0
     return
   end
-  -- Do not count cuts during rolling start formation laps before Green Flag
-  if cfg.enabled == 1 and S.phase ~= PHASE_GREEN then
+  -- Pas de cut pendant le tour de formation lui-meme (formation, pret, neutralisation).
+  -- Avant : tout etat different du vert bloquait les cuts, donc jamais en essais ni en
+  -- qualif, ni en course tant que le script n'avait pas vu le vert.
+  if isRollingSessionActive() and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY or S.phase == PHASE_CAUTION) then
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
     return
@@ -3218,7 +3237,31 @@ end
 -- applique vraiment : version, emplacement, seance, phase et reglages effectifs.
 -- Table globale, comme G_AI et G_HUD : le bloc principal est a la limite des
 -- 200 variables locales.
-G_ST = { nextAt = 8, interval = 30, inFlight = false, sent = 0, lastErr = nil, penNative = nil }
+G_ST = { nextAt = 8, interval = 30, inFlight = false, sent = 0, lastErr = nil, penNative = nil,
+  events = {}, evInFlight = false, evNextAt = 0, evSeq = 0 }
+
+-- Journal des penalites : chaque pilote envoie les siennes au site, pour la
+-- Commission (temps ajoutes, disqualifications, penalites purgees ou non).
+G_ST.REASONS = { [1] = 'cut', [2] = 'jump', [3] = 'formation', [4] = 'escalated', [5] = 'admin' }
+
+function G_ST.event(action, penalty, reasonCode, why, value)
+  if #G_ST.events >= 30 then table.remove(G_ST.events, 1) end
+  G_ST.evSeq = G_ST.evSeq + 1
+  local me = ac.getCar(0)
+  G_ST.events[#G_ST.events + 1] = {
+    seq = G_ST.evSeq,
+    action = action,
+    penalty = penalty,
+    reason = G_ST.REASONS[tonumber(reasonCode) or 0] or '',
+    why = tostring(why or ''),
+    value = tonumber(value) or 0,
+    lap = me and tonumber(me.lapCount) or 0,
+    sessionTimeMs = math.floor(clock()),
+    cuts = pen.cuts or 0,
+    totalTimeSec = pen.totalTimePenaltySec or 0,
+    native = G_ST.penNative,
+  }
+end
 
 function G_ST.served()
   local ok, t = pcall(function() return __GDSP_RS_SERVED__ end)
@@ -3304,7 +3347,50 @@ function G_ST.payload()
   }
 end
 
+function G_ST.flushEvents()
+  if #G_ST.events == 0 then return end
+  if G_ST.evInFlight and uiTime - (G_ST.evSentAt or 0) > 20 then G_ST.evInFlight = false end
+  if G_ST.evInFlight or uiTime < G_ST.evNextAt then return end
+  local served = G_ST.served()
+  local url = served and type(served.penaltyUrl) == 'string' and served.penaltyUrl or ''
+  if url == '' then G_ST.events = {} return end
+  local okWeb, post = pcall(function() return web.post end)
+  if not okWeb or type(post) ~= 'function' then return end
+  local me = ac.getCar(0)
+  local batch = {}
+  for i = 1, math.min(#G_ST.events, 10) do batch[i] = G_ST.events[i] end
+  local okBody, body = pcall(function()
+    return G_ST.json({
+      v = VERSION,
+      slot = served.slot,
+      server = G_ST.str('getServerName') or tostring(simField('serverName') or ''),
+      track = G_ST.str('getTrackID') or '',
+      session = tonumber(sessionType()) or -1,
+      sessionIndex = tonumber(sim.currentSessionIndex) or -1,
+      driver = me and tostring(ac.getDriverName(me.index) or '') or '',
+      car = safeCarId(me),
+      sessionId = me and me.sessionID or -1,
+      events = batch,
+    })
+  end)
+  if not okBody then G_ST.events = {} return end
+  local lastSeq = batch[#batch].seq
+  G_ST.evInFlight, G_ST.evSentAt, G_ST.evNextAt = true, uiTime, uiTime + 2
+  local okSend = pcall(post, url, { ['Content-Type'] = 'application/json', ['User-Agent'] = VERSION }, body, function(err)
+    G_ST.evInFlight = false
+    if err then
+      G_ST.evNextAt = uiTime + 10
+      return
+    end
+    local keep = {}
+    for _, e in ipairs(G_ST.events) do if e.seq > lastSeq then keep[#keep + 1] = e end end
+    G_ST.events = keep
+  end)
+  if not okSend then G_ST.evInFlight = false end
+end
+
 function G_ST.tick()
+  pcall(G_ST.flushEvents)
   -- Une reponse qui ne vient jamais ne doit pas bloquer les envois suivants.
   if G_ST.inFlight and uiTime - (G_ST.sentAt or 0) > 20 then G_ST.inFlight = false end
   if G_ST.inFlight or uiTime < G_ST.nextAt then return end
