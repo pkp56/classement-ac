@@ -1435,6 +1435,24 @@ app.get('/api/server-manager/inventory',async(req,res)=>{
   try{res.json(await require('./tools/server-manager/inventory').inventory(content,cmExtraContentRoots(),cmOptionalContentRoots()));}
   catch(e){res.status(503).json({error:'Inventaire des voitures et circuits indisponible.'});}
 });
+// Réglages du PC serveur, pour que l'interface grise d'avance les boutons qui
+// seraient refusés (et dise pourquoi). Aucun chemin n'est renvoyé.
+app.get('/api/server-manager/capabilities',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),rootOk=path.isAbsolute(root);
+  const windows=process.platform==='win32';
+  const backupRoot=rootOk?cmBackupRoot(root):'';
+  res.json({
+    windows,
+    serverRoot:rootOk,
+    backupRoot:path.isAbsolute(backupRoot),
+    writes:process.env.GDSP_CM_WRITES_ENABLED==='1',
+    control:process.env.GDSP_CM_CONTROL_ENABLED==='1',
+    canWrite:windows&&rootOk&&process.env.GDSP_CM_WRITES_ENABLED==='1'&&path.isAbsolute(backupRoot),
+    canControl:windows&&rootOk&&process.env.GDSP_CM_CONTROL_ENABLED==='1'
+  });
+});
 app.get('/api/server-manager/state',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

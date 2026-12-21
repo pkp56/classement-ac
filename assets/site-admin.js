@@ -801,8 +801,9 @@ async function previewCmRace2(id){
     cmRace2Preview={id,body,configRevision:data.configRevision,entryRevision:data.entryRevision};
     const rows=data.grid.map(g=>`<tr><td>${g.position}</td><td>${esc(g.name||'—')}</td><td><code>${esc(g.model)}</code></td><td>${esc(g.status)}${g.reserved?' · place réservée':''}</td></tr>`).join('');
     const fmt=data.raceMode.mode==='laps'?data.raceMode.value+' tours':data.raceMode.value+' min';
-    out.innerHTML=`<p><b>Course 2 :</b> ${esc(fmt)}${data.sessionsOff.length?' · séances coupées : '+data.sessionsOff.map(s=>s==='PRACTICE'?'essais':'qualifications').join(', '):''} · pas de course supplémentaire à grille inversée.</p><table style="width:100%"><thead><tr><th>Grille</th><th>Pilote</th><th>Voiture</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table><div class="cm-actions" style="margin-top:8px"><button type="button" class="btn small" id="cm-race2-save-btn">Écrire la course 2 sur ${id==='local1'?'Serveur CM 1':'Serveur CM 2'}</button></div>`;
+    out.innerHTML=`<p><b>Course 2 :</b> ${esc(fmt)}${data.sessionsOff.length?' · séances coupées : '+data.sessionsOff.map(s=>s==='PRACTICE'?'essais':'qualifications').join(', '):''} · pas de course supplémentaire à grille inversée.</p><table style="width:100%"><thead><tr><th>Grille</th><th>Pilote</th><th>Voiture</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table><div class="cm-actions" style="margin-top:8px"><button type="button" class="btn small" id="cm-race2-save-btn" data-cm-needs="write">Écrire la course 2 sur ${id==='local1'?'Serveur CM 1':'Serveur CM 2'}</button></div>`;
     document.getElementById('cm-race2-save-btn').addEventListener('click',()=>saveCmRace2());
+    applyCmCapabilities(out);
   }catch(e){out.textContent='Erreur : '+(e.message||'Aperçu impossible.');}
 }
 async function saveCmRace2(){
@@ -1088,8 +1089,45 @@ function copyAdminToolLink(tool,prefix,button){
     else done(false);
   }catch(_){done(false)}
 }
+// Réglages du PC serveur : les boutons d'écriture ou de commande sont grisés
+// d'avance, avec la raison, au lieu d'échouer après le clic. Le serveur garde
+// ses propres vérifications : ceci n'est qu'un affichage.
+let cmCaps=null,cmCapsRequest=null;
+function cmCapsReason(kind){
+  if(!cmCaps)return '';
+  if(!cmCaps.windows)return 'Disponible seulement sur le PC Windows qui héberge les serveurs.';
+  if(!cmCaps.serverRoot)return 'GDSP_AC_SERVER_ROOT n’est pas configuré sur le PC serveur.';
+  if(kind==='write'&&!cmCaps.writes)return 'Écriture désactivée : mets GDSP_CM_WRITES_ENABLED=1 dans le .env du PC serveur.';
+  if(kind==='write'&&!cmCaps.backupRoot)return 'Dossier de sauvegarde non configuré (GDSP_AC_BACKUP_ROOT).';
+  if(kind==='control'&&!cmCaps.control)return 'Commandes désactivées : mets GDSP_CM_CONTROL_ENABLED=1 dans le .env du PC serveur.';
+  return '';
+}
+function paintCmCapabilities(root=document){
+  if(!cmCaps)return;
+  const targets=[...root.querySelectorAll('[data-cm-needs]')];
+  const save=root.querySelector?.('#cm-save-btn');if(save&&!save.hasAttribute('data-cm-needs'))save.setAttribute('data-cm-needs','write'),targets.push(save);
+  for(const el of targets){
+    const reason=cmCapsReason(el.getAttribute('data-cm-needs'));
+    if(reason){el.disabled=true;el.title=reason;el.setAttribute('data-cm-blocked','1');}
+    else if(el.getAttribute('data-cm-blocked')==='1'){el.disabled=false;el.removeAttribute('title');el.removeAttribute('data-cm-blocked');}
+  }
+  const banner=document.getElementById('cm-caps-banner');
+  if(banner){
+    const w=cmCapsReason('write'),c=cmCapsReason('control');
+    banner.innerHTML=!w&&!c?'':`<b>Réglages du PC serveur :</b> ${w?esc(w):'écriture activée.'} ${c?esc(c):'commandes activées.'}`;
+  }
+}
+async function applyCmCapabilities(root=document){
+  if(!cmCaps){
+    cmCapsRequest=cmCapsRequest||apiGet('/api/server-manager/capabilities').then(r=>r.ok?r.json():null).catch(()=>null);
+    cmCaps=await cmCapsRequest;cmCapsRequest=null;
+    if(!cmCaps)return;
+  }
+  paintCmCapabilities(root);
+}
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}${renderCmAuditPanel()}${renderCmRace2Panel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  if(typeof setTimeout==='function')setTimeout(()=>applyCmCapabilities(),0);
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div id="cm-caps-banner" class="note" role="status"></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}${renderCmAuditPanel()}${renderCmRace2Panel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 async function checkCmPreflight(button){
   const id=document.getElementById('cm-server-select')?.value,target=document.getElementById('cm-preflight');
@@ -1199,6 +1237,7 @@ async function loadCmPreset(){
       const ir=await apiGet('/api/server-manager/inventory');
       const fresh=await ir.json();if(!ir.ok)throw Error(fresh.error||'Inventaire indisponible.');return fresh;
     });
+    applyCmCapabilities(target);
   }catch(e){if(request===cmPresetRequest&&document.getElementById('cm-server-select')?.value===id){const el=document.getElementById('cm-server-result');if(el)el.textContent=e.message;}}
 }
 // L'URL garde l'onglet ouvert quand il vient d'un lien direct (/admin?tool=…) :
