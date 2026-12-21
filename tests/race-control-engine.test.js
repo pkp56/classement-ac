@@ -181,3 +181,18 @@ test('HTTP : admin requis, événements, aperçu sans mot de passe, lancement re
     assert.equal((await call('/api/rc/events/lola-spa-dimanche-2', 'DELETE')).status, 200);
   } finally { srv.close(); }
 });
+
+test('la page GDSP Race Control ne référence aucun fichier bloqué par le site', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const forbidden = new RegExp(src.match(/const FORBIDDEN = \/(.+)\/i;/)[1], 'i');
+  const html = fs.readFileSync(path.join(root, 'race-control', 'app.html'), 'utf8');
+  const refs = [...html.matchAll(/(?:src|href)="(\/[^"?#]+)/g)].map(m => m[1]).filter(p => /\.(?:js|css)$/.test(p));
+  assert.ok(refs.includes('/race-control/rc-console.js'));
+  for (const ref of refs) {
+    assert.equal(forbidden.test(ref), false, ref + ' serait refusé (404) par le site');
+    assert.ok(fs.existsSync(path.join(root, ref)), ref + ' absent');
+  }
+});
