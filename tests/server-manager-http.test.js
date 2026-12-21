@@ -73,4 +73,15 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
   assert.equal((await fetch(base+'/api/server-manager/content/'+route,{method:'POST',headers:jsonHeaders,body:JSON.stringify(body)})).status,503,route);
  }
  assert.deepEqual((await fs.readdir(path.join(dir,'imports'))).sort(),['autre.7z','mon-mod.zip']);
+ // Journal : les écritures refusées sont notées, pas les requêtes sans connexion ni les aperçus.
+ assert.equal((await fetch(base+'/api/server-manager/audit')).status,401);
+ let journal=[];
+ for(let i=0;i<20&&journal.length<5;i++){journal=(await (await fetch(base+'/api/server-manager/audit',{headers})).json()).entries;if(journal.length<5)await new Promise(r=>setTimeout(r,50));}
+ const actions=journal.map(e=>e.action);
+ assert.ok(actions.includes('restore')&&actions.includes('mod-rollback')&&actions.includes('save'),actions.join(','));
+ assert.ok(journal.every(e=>e.result==='refus'));assert.ok(!actions.includes('preview'));
+ assert.equal(journal.find(e=>e.action==='restore').server,'local1');
+ assert.match(journal.find(e=>e.action==='mod-extract').detail.error,/désactivée/);
+ assert.equal(journal.filter(e=>e.action==='mod-extract').length,1);
+ assert.doesNotMatch(JSON.stringify(journal),/top-secret|secret-guid/);
 });
