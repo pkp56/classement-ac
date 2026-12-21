@@ -48,6 +48,10 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  assert.equal((await fetch(base+'/api/server-manager/presets/local1/start',{method:'POST',headers:jsonHeaders,body:JSON.stringify({confirmation:'local1'})})).status,503);
  assert.equal((await fetch(base+'/api/server-manager/presets/local2/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
  assert.equal((await fetch(base+'/api/server-manager/presets/local1',{method:'POST',headers})).status,404);
+ // Réglages exposés à l'interface : sans Windows ni interrupteurs, rien n'est autorisé, aucun chemin.
+ assert.equal((await fetch(base+'/api/server-manager/capabilities')).status,401);
+ const caps=await (await fetch(base+'/api/server-manager/capabilities',{headers})).json();
+ assert.equal(caps.serverRoot,true);assert.equal(caps.canControl,false);assert.equal(caps.canWrite,false);assert.doesNotMatch(JSON.stringify(caps),/gdsp-cm-api|[\\/]/);
  // Sauvegardes : liste admin seulement, restauration fermée sans interrupteur ni Windows.
  assert.equal((await fetch(base+'/api/server-manager/presets/local1/backups')).status,401);
  const backups=await fetch(base+'/api/server-manager/presets/local1/backups',{headers});assert.equal(backups.status,200);
