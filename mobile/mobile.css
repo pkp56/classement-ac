@@ -58,3 +58,4 @@ body{-webkit-tap-highlight-color:transparent}
 .my-driver-card h2{margin-bottom:2px}
 .my-driver-card .btn{margin-top:6px}
 .row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px}.row-actions .pill+.pill{margin-left:0}
+.result-row.is-mine{padding-left:10px;background:#f7e5b6;box-shadow:inset 4px 0 0 var(--gold)}.live-mine{border-left:4px solid var(--gold)}.live-mine h2{margin-bottom:2px}
