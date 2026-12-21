@@ -15,11 +15,12 @@ test('application mobile : manifeste local, portée limitée et icônes installa
     assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
     const [w,h]=icon.sizes.split('x').map(Number);assert.equal(bytes.readUInt32BE(16),w);assert.equal(bytes.readUInt32BE(20),h);
   }
+  for(const icon of ['icon-192','icon-512','icon-maskable-512']){const size=fs.statSync(path.join(root,'mobile/icons',icon+'.png')).size;assert.ok(size<60*1024,`${icon}.png compressée (${size} octets)`);}
   const introBytes=fs.statSync(path.join(root,'intro.webp')).size;
   assert.ok(introBytes<260*1024,`intro.webp compressée (${introBytes} octets)`);
   const sw=fs.readFileSync(path.join(root,'mobile/sw.js'),'utf8');
   assert.match(sw,/req\.method!==\x27GET\x27/);assert.match(sw,/SHELL\.includes/);assert.doesNotMatch(sw,/['"]\/api\//);
-  assert.match(sw,/gdsp-mobile-shell-v53/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.match(sw,/gdsp-mobile-shell-v54/);assert.match(sw,/icon-maskable-512\.png/);assert.match(sw,/self\.skipWaiting\(\)/);assert.match(sw,/self\.clients\.claim\(\)/);
   const html=fs.readFileSync(path.join(root,'mobile/index.html'),'utf8');
   assert.match(html,/mobile\.js\?v=40/);assert.match(html,/mobile\.css\?v=23/);assert.doesNotMatch(html,/server-manager-editor\.js/,'éditeur CM non chargé au démarrage');assert.doesNotMatch(sw,/server-manager-editor/,'éditeur CM hors de la coque');assert.doesNotMatch(html,/mobile-admin\.js/,'écrans admin non chargés au démarrage');assert.doesNotMatch(sw,/mobile-admin/,'écrans admin hors de la coque');const mobileJs=fs.readFileSync(path.join(root,'mobile/mobile.js'),'utf8'),mobileAdminJs=fs.readFileSync(path.join(root,'mobile/mobile-admin.js'),'utf8');assert.match(mobileJs,/MOBILE_ADMIN_SRC='\/mobile\/mobile-admin\.js\?v=1'/);assert.doesNotMatch(mobileJs,/serverManagerPanel|server-manager-editor/,'aucun code serveur CM dans mobile.js');assert.match(mobileAdminJs,/SERVER_EDITOR_SRC='\/assets\/server-manager-editor\.js\?v=30'/);assert.match(mobileAdminJs,/await loadServerEditor\(\)/);assert.match(html,/app-update-banner/);
   assert.equal((html.match(/<svg class="nav-ico"/g)||[]).length,5,'5 icônes SVG dans la barre basse');
