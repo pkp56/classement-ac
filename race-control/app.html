@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GDSP Race Control</title>
+  <link rel="stylesheet" href="/race-control/app.css?v=1" />
+</head>
+<body>
+  <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
+  <header>
+    <div class="brand">
+      <img class="brand-logo" src="/race-control/gdsp-logo.png" alt="" />
+      <div>
+        <div class="brand-eyebrow">GDSP · serveurs Assetto Corsa</div>
+        <h1>GDSP Race Control</h1>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs" hidden>
+      <button type="button" data-tab="events" class="active">Événements</button>
+      <button type="button" data-tab="editor">Éditeur</button>
+      <button type="button" data-tab="servers">Serveurs</button>
+      <button type="button" data-tab="journal">Journal</button>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <p class="flash" id="flash" role="status" hidden></p>
+
+    <section id="login" class="card" hidden>
+      <h2>Connexion</h2>
+      <p class="hint">Identifiant et mot de passe administrateur du site GDSP.</p>
+      <form id="loginForm" class="grid">
+        <label>Identifiant <input name="username" autocomplete="username" required /></label>
+        <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required /></label>
+        <div><button class="btn btn-gold" type="submit">Se connecter</button></div>
+      </form>
+    </section>
+
+    <section id="tab-events" class="tab" hidden>
+      <div class="card">
+        <div class="row-between">
+          <h2>Événements serveur</h2>
+          <button class="btn btn-gold" type="button" id="newEventBtn">Nouvel événement</button>
+        </div>
+        <p class="hint">Un événement réunit circuit, voitures, séances, météo, règles et script Race Control. Lance-le sur CM1 ou CM2.</p>
+        <div id="eventList" class="list"></div>
+      </div>
+    </section>
+
+    <section id="tab-editor" class="tab" hidden>
+      <form id="eventForm">
+        <div class="card">
+          <h2>1. Nom et circuit</h2>
+          <div class="grid">
+            <label>Nom de l’événement <input name="name" maxlength="60" required placeholder="ex. Lola Spa dimanche" /></label>
+            <label>Circuit (dossier content/tracks) <input name="track" list="trackList" required /></label>
+            <label>Variante <select name="layout"><option value="">— aucune —</option></select></label>
+          </div>
+          <datalist id="trackList"></datalist>
+          <p class="hint" id="inventoryHint"></p>
+        </div>
+
+        <div class="card">
+          <h2>2. Voitures et places</h2>
+          <div id="carRows"></div>
+          <button class="btn btn-sm" type="button" id="addCarBtn">+ Ajouter une voiture</button>
+          <p class="hint">Total : <b id="slotTotal">0</b> places. Les pilotes choisissent leur place à l’arrivée.</p>
+          <datalist id="carList"></datalist>
+        </div>
+
+        <div class="card">
+          <h2>3. Séances</h2>
+          <div class="grid">
+            <label class="check"><input type="checkbox" name="practiceOn" checked /> Essais</label>
+            <label>Durée des essais (min) <input name="practiceMin" type="number" min="1" max="600" value="20" /></label>
+            <label class="check"><input type="checkbox" name="qualifyOn" checked /> Qualification</label>
+            <label>Durée de la qualif (min) <input name="qualifyMin" type="number" min="1" max="600" value="10" /></label>
+            <label class="check"><input type="checkbox" name="raceOn" checked /> Course</label>
+            <label>Course en <select name="raceMode"><option value="laps">tours</option><option value="time">temps</option></select></label>
+            <label>Nombre de tours <input name="raceLaps" type="number" min="1" max="200" value="10" /></label>
+            <label>Durée de course (min) <input name="raceMin" type="number" min="1" max="600" value="20" /></label>
+            <label class="check"><input type="checkbox" name="extraLap" /> Tour en plus après le temps</label>
+            <label>Attente avant le départ (s) <input name="waitSec" type="number" min="0" max="600" value="60" /></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>4. Météo et heure</h2>
+          <div class="grid">
+            <label>Temps <select name="graphics">
+              <option value="3_clear">Dégagé</option><option value="4_mid_clear">Peu nuageux</option>
+              <option value="5_light_clouds">Quelques nuages</option><option value="6_mid_clouds">Nuageux</option>
+              <option value="7_heavy_clouds">Couvert</option><option value="2_light_fog">Brume</option><option value="1_heavy_fog">Brouillard</option>
+            </select></label>
+            <label>Température de l’air (°C) <input name="ambient" type="number" min="-10" max="45" value="22" /></label>
+            <label>Piste plus chaude de (°C) <input name="roadDelta" type="number" min="0" max="36" value="8" /></label>
+            <label>Heure de départ <input name="hour" type="number" min="8" max="18" value="14" /></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>5. Race Control</h2>
+          <div class="grid">
+            <label>Script du départ lancé <select name="scriptUrl" id="scriptSelect"></select></label>
+            <label>Version CSP minimale (0 = aucune) <input name="cspMinBuild" type="number" min="0" max="99999" value="0" /></label>
+          </div>
+          <p class="hint">Pour l’instant, le script reprend les réglages d’un des 4 emplacements de la page Rolling Start. À l’étape 3, ses réglages seront dans l’événement.</p>
+        </div>
+
+        <div class="card">
+          <h2>6. Règles</h2>
+          <div class="grid">
+            <label>ABS <select name="abs"><option value="0">interdit</option><option value="1" selected>d’origine</option><option value="2">forcé</option></select></label>
+            <label>Antipatinage <select name="tc"><option value="0">interdit</option><option value="1" selected>d’origine</option><option value="2">forcé</option></select></label>
+            <label class="check"><input type="checkbox" name="stability" /> Contrôle de stabilité</label>
+            <label class="check"><input type="checkbox" name="autoclutch" checked /> Embrayage auto</label>
+            <label class="check"><input type="checkbox" name="tyreBlankets" checked /> Couvertures chauffantes</label>
+            <label>Dégâts (%) <input name="damage" type="number" min="0" max="100" value="50" /></label>
+            <label>Consommation (%) <input name="fuelRate" type="number" min="0" max="500" value="100" /></label>
+            <label>Usure des pneus (%) <input name="tyreWear" type="number" min="0" max="500" value="100" /></label>
+            <label>Roues hors piste tolérées <input name="tyresOut" type="number" min="-1" max="4" value="2" /></label>
+          </div>
+          <label>Message d’accueil <textarea name="welcome" maxlength="400" rows="2" placeholder="ex. Bienvenue sur GDSP. Mods : lien Discord"></textarea></label>
+        </div>
+
+        <div class="card actions">
+          <button class="btn btn-gold" type="submit">Enregistrer l’événement</button>
+          <button class="btn" type="button" id="cancelEditBtn">Annuler</button>
+          <span class="hint" id="editorStatus"></span>
+        </div>
+      </form>
+    </section>
+
+    <section id="tab-servers" class="tab" hidden>
+      <p class="hint" id="capsHint"></p>
+      <div id="serverCards" class="servers"></div>
+      <div class="card">
+        <div class="row-between">
+          <h2>Journal de <span id="logServerLabel">acServer</span></h2>
+          <div>
+            <select id="logServer"><option value="local1">CM1</option><option value="local2">CM2</option></select>
+            <label class="check inline"><input type="checkbox" id="logFollow" checked /> Suivre</label>
+          </div>
+        </div>
+        <pre id="logText" class="log">Aucun journal.</pre>
+      </div>
+    </section>
+
+    <section id="tab-journal" class="tab" hidden>
+      <div class="card">
+        <h2>Pénalités en jeu</h2>
+        <p class="hint">Pénalités envoyées par le script. Les pénalités en temps et les DQ sont à reporter par la Commission.</p>
+        <div id="penaltyList" class="list"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="previewDialog">
+    <h2>Fichiers qui seront écrits</h2>
+    <pre id="previewText" class="log"></pre>
+    <form method="dialog"><button class="btn">Fermer</button></form>
+  </dialog>
+
+  <script src="/assets/admin-session.js"></script>
+  <script src="/race-control/app.js?v=1"></script>
+</body>
+</html>

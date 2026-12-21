@@ -1,0 +1,114 @@
+'use strict';
+// GDSP Race Control — API d'admin : événements, réglages de CM1/CM2,
+// lancement, arrêt, état et journal. Toutes les routes exigent l'admin.
+const path = require('node:path');
+const { createEventStore } = require('./events');
+const { SERVERS, createProfileStore, profileFromPreset, publicProfile } = require('./profiles');
+const { createRunner } = require('./runner');
+
+const SAFE = /^(Serveur inconnu\.|.*tourne déjà.*|.*ne tourne pas\.|Contenu introuvable.*|Un acServer inconnu.*|Impossible de lire.*|Lancement possible uniquement.*|Ports déjà utilisés.*|Une opération serveur est déjà en cours\.|Identité du processus indisponible\.|Arrêt non confirmé\.)$/;
+
+function mountRaceControlEngine(app, deps) {
+  const {
+    verifyAdmin, exclusive = fn => fn(), dataDir, serverRoot = () => '', sourceRoots = () => [],
+    controlEnabled = () => false, adapter = null, platform = process.platform, presetConfig = async () => null
+  } = deps;
+  const events = createEventStore({ dir: path.join(dataDir, 'events') });
+  const profiles = createProfileStore({ file: path.join(dataDir, 'servers.json') });
+  let runner = null, runnerRoot = '';
+  function getRunner() {
+    const root = String(serverRoot() || '');
+    if (!root || !path.isAbsolute(root)) return null;
+    if (!runner || runnerRoot !== root) {
+      runner = createRunner({ serverRoot: root, adapter: adapter || require('../server-manager/windows-adapter').createWindowsAdapter(), platform });
+      runnerRoot = root;
+    }
+    return runner;
+  }
+  const guard = handler => async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!(await verifyAdmin(req))) return res.status(401).json({ error: 'Connexion administrateur requise.' });
+    try { await handler(req, res); }
+    catch (e) {
+      const msg = String(e && e.message || '');
+      res.status(e.status || 409).json({ error: SAFE.test(msg) ? msg : 'Action refusée : ' + (msg.length < 160 && !/[\\/]/.test(msg) ? msg : 'erreur interne') });
+    }
+  };
+  const serverId = req => {
+    const id = req.params.id;
+    if (!SERVERS[id]) { const e = new Error('Serveur inconnu.'); e.status = 404; throw e; }
+    return id;
+  };
+  const canControl = () => platform === 'win32' && controlEnabled() && !!getRunner();
+
+  app.get('/api/rc/state', guard(async (_req, res) => {
+    const r = getRunner();
+    const servers = [];
+    const status = r ? await r.status() : {};
+    for (const id of Object.keys(SERVERS)) {
+      servers.push({ ...publicProfile(id, await profiles.get(id)), status: status[id] || { phase: 'unknown', reason: 'Dossier serveur non configuré (GDSP_AC_SERVER_ROOT).' } });
+    }
+    res.json({
+      capabilities: { windows: platform === 'win32', control: controlEnabled(), serverRoot: !!r, canControl: canControl() },
+      servers,
+      events: await events.list()
+    });
+  }));
+  app.post('/api/rc/events', guard(async (req, res) => {
+    const out = await events.save({ ...(req.body || {}), id: req.body && req.body.id || '' });
+    if (out.error) return res.status(400).json({ error: out.error });
+    res.json({ ok: true, event: out.event });
+  }));
+  app.delete('/api/rc/events/:eventId', guard(async (req, res) => {
+    if (!(await events.get(req.params.eventId))) return res.status(404).json({ error: 'Événement introuvable.' });
+    await events.remove(req.params.eventId);
+    res.json({ ok: true });
+  }));
+  app.post('/api/rc/servers/:id/import', guard(async (req, res) => {
+    const id = serverId(req);
+    const text = await presetConfig(id);
+    if (!text) return res.status(404).json({ error: 'Preset Content Manager ' + SERVERS[id].preset + ' introuvable.' });
+    const prev = await profiles.get(id);
+    const imported = profileFromPreset(id, text);
+    const saved = await profiles.set(id, { ...prev, ...imported });
+    res.json({ ok: true, server: publicProfile(id, saved) });
+  }));
+  app.put('/api/rc/servers/:id/profile', guard(async (req, res) => {
+    const id = serverId(req);
+    const body = req.body || {};
+    const saved = await profiles.set(id, { ...body, password: body.password === '' ? undefined : body.password });
+    res.json({ ok: true, server: publicProfile(id, saved) });
+  }));
+  app.get('/api/rc/servers/:id/preview', guard(async (req, res) => {
+    const id = serverId(req);
+    const ev = await events.get(String(req.query.event || ''));
+    if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
+    const r = getRunner() || createRunner({ serverRoot: path.resolve(dataDir), adapter: {}, platform });
+    res.json(r.preview(id, ev, await profiles.get(id)));
+  }));
+  app.post('/api/rc/servers/:id/start', guard(async (req, res) => {
+    const id = serverId(req);
+    if (!canControl()) return res.status(503).json({ error: 'Lancement désactivé : il faut le PC Windows des serveurs avec GDSP_CM_CONTROL_ENABLED=1.' });
+    if (!req.body || req.body.confirmation !== id) return res.status(400).json({ error: 'Confirmation du serveur nécessaire.' });
+    const ev = await events.get(String(req.body.eventId || ''));
+    if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
+    const profile = await profiles.get(id);
+    const out = await exclusive(() => getRunner().start(id, ev, profile, { sourceRoots: sourceRoots() }));
+    res.json({ ok: true, ...out });
+  }));
+  app.post('/api/rc/servers/:id/stop', guard(async (req, res) => {
+    const id = serverId(req);
+    if (!canControl()) return res.status(503).json({ error: 'Arrêt désactivé : il faut le PC Windows des serveurs avec GDSP_CM_CONTROL_ENABLED=1.' });
+    if (!req.body || req.body.confirmation !== id) return res.status(400).json({ error: 'Confirmation du serveur nécessaire.' });
+    const out = await exclusive(() => getRunner().stop(id));
+    res.json({ ok: true, ...out });
+  }));
+  app.get('/api/rc/servers/:id/log', guard(async (req, res) => {
+    const id = serverId(req);
+    const r = getRunner();
+    if (!r) return res.json({ file: '', text: '' });
+    res.json(await r.log(id));
+  }));
+}
+
+module.exports = { mountRaceControlEngine };

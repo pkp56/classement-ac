@@ -234,3 +234,4 @@ GDSP-Backups/
 .env.local
 *.tmp
 *.orig
+data/race-control-engine/

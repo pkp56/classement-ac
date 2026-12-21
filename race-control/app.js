@@ -1,0 +1,299 @@
+/* GDSP Race Control — page unique : événements, éditeur, serveurs CM1/CM2, journal.
+   Même page pour l'admin du site et pour l'appli Windows. Texte inséré par
+   textContent uniquement. */
+(function () {
+  'use strict';
+  const api = (url, opts) => (window.gdspAuth ? window.gdspAuth.fetch(url, opts) : fetch(url, opts));
+  const $ = id => document.getElementById(id);
+  const S = { tab: 'events', events: [], servers: [], caps: {}, inventory: null, editing: null, pick: {}, logTimer: null, stateTimer: null };
+  const PHASES = {
+    running: ['En marche', 'ok'], starting: ['Démarrage…', 'warn'], crashed: ['Arrêté tout seul', 'err'],
+    stopped: ['Arrêté', ''], 'running-cm': ['Lancé hors Race Control', 'info'], unknown: ['État inconnu', 'warn']
+  };
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : String(k));
+    return n;
+  }
+  function flash(text, isError) {
+    const f = $('flash');
+    f.hidden = !text; f.textContent = text || ''; f.className = 'flash' + (isError ? ' err' : '');
+    if (text && !isError) setTimeout(() => { if (f.textContent === text) f.hidden = true; }, 6000);
+  }
+  async function json(url, opts) {
+    const res = await api(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) { showLogin(); throw new Error('Connexion administrateur requise.'); }
+    if (!res.ok) throw new Error(data.error || ('Erreur ' + res.status));
+    return data;
+  }
+  const post = (url, body, method) => json(url, { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+  // ── Connexion ──────────────────────────────────────────────────────────────
+  function showLogin() {
+    $('login').hidden = false; $('tabs').hidden = true;
+    document.querySelectorAll('.tab').forEach(t => { t.hidden = true; });
+  }
+  $('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const res = await api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: fd.get('username'), password: fd.get('password') }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Connexion refusée.');
+      $('login').hidden = true; boot();
+    } catch (err) { flash(err.message, true); }
+  });
+
+  // ── Onglets ────────────────────────────────────────────────────────────────
+  function show(tab) {
+    S.tab = tab;
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab').forEach(t => { t.hidden = t.id !== 'tab-' + tab; });
+    if (tab === 'servers') refreshLog();
+    if (tab === 'journal') loadPenalties();
+  }
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'editor' && !S.editing) openEditor(null);
+    else show(b.dataset.tab);
+  }));
+
+  // ── État ───────────────────────────────────────────────────────────────────
+  async function loadState() {
+    const data = await json('/api/rc/state');
+    S.events = data.events || []; S.servers = data.servers || []; S.caps = data.capabilities || {};
+    renderEvents(); renderServers();
+  }
+
+  function eventSummary(ev) {
+    const s = ev.sessions, parts = [];
+    if (s.practice.enabled) parts.push('Essais ' + s.practice.minutes + ' min');
+    if (s.qualify.enabled) parts.push('Qualif ' + s.qualify.minutes + ' min');
+    if (s.race.enabled) parts.push('Course ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min'));
+    return ev.track + (ev.layout ? ' (' + ev.layout + ')' : '') + ' · ' + ev.cars.map(c => c.model + ' ×' + c.count).join(', ') + ' · ' + parts.join(', ');
+  }
+  function renderEvents() {
+    const list = $('eventList'); list.replaceChildren();
+    if (!S.events.length) { list.append(el('p', { class: 'hint' }, 'Aucun événement. Crée le premier avec « Nouvel événement ».')); return; }
+    for (const ev of S.events) {
+      list.append(el('div', { class: 'item' },
+        el('div', {}, el('b', {}, ev.name), el('div', { class: 'meta' }, eventSummary(ev))),
+        el('div', { class: 'acts' },
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEditor(ev) }, 'Modifier'),
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEditor({ ...ev, id: '', name: ev.name + ' (copie)' }) }, 'Dupliquer'),
+          ...S.servers.map(sv => el('button', { class: 'btn btn-sm btn-gold', type: 'button', disabled: !S.caps.canControl || null, title: S.caps.canControl ? '' : 'Lancement possible seulement sur le PC des serveurs', onclick: () => startServer(sv, ev) }, 'Lancer sur ' + sv.label)),
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: () => previewFiles(ev) }, 'Voir les fichiers'),
+          el('button', { class: 'btn btn-sm btn-red', type: 'button', onclick: () => removeEvent(ev) }, 'Supprimer'))));
+    }
+  }
+
+  // ── Éditeur ────────────────────────────────────────────────────────────────
+  async function loadInventory() {
+    if (S.inventory) return S.inventory;
+    try {
+      S.inventory = await json('/api/server-manager/inventory');
+      $('inventoryHint').textContent = S.inventory.tracks.length + ' circuits et ' + S.inventory.cars.length + ' voitures trouvés dans tes dossiers content.';
+    } catch (e) {
+      S.inventory = { cars: [], tracks: [] };
+      $('inventoryHint').textContent = 'Liste des circuits et voitures indisponible (' + e.message + ') : saisie manuelle.';
+    }
+    $('trackList').replaceChildren(...S.inventory.tracks.map(t => el('option', { value: t.id })));
+    $('carList').replaceChildren(...S.inventory.cars.map(c => el('option', { value: c.id })));
+    return S.inventory;
+  }
+  function fillLayouts(trackId, selected) {
+    const sel = $('eventForm').elements.layout;
+    const t = (S.inventory && S.inventory.tracks || []).find(x => x.id === trackId);
+    const layouts = t ? t.layouts : [];
+    sel.replaceChildren(el('option', { value: '' }, '— aucune —'), ...layouts.map(l => el('option', { value: l }, l)));
+    if (selected && !layouts.includes(selected)) sel.append(el('option', { value: selected }, selected));
+    sel.value = selected || '';
+  }
+  function carRow(car) {
+    const skins = el('datalist', { id: 'skins-' + Math.random().toString(36).slice(2) });
+    const model = el('input', { list: 'carList', value: car.model || '', placeholder: 'dossier de la voiture', required: true });
+    const skin = el('input', { list: skins.id, value: car.skin || '', placeholder: 'skin par défaut' });
+    const count = el('input', { type: 'number', min: 1, max: 60, value: car.count || 1 });
+    const updateSkins = () => {
+      const c = (S.inventory && S.inventory.cars || []).find(x => x.id === model.value.trim());
+      skins.replaceChildren(...(c ? c.skins : []).map(s => el('option', { value: s })));
+    };
+    model.addEventListener('change', updateSkins); count.addEventListener('input', updateTotal);
+    const row = el('div', { class: 'car-row' },
+      el('label', {}, 'Voiture', model), el('label', {}, 'Skin', skin), el('label', {}, 'Places', count),
+      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { row.remove(); updateTotal(); } }, 'Retirer'), skins);
+    row._get = () => ({ model: model.value.trim(), skin: skin.value.trim(), count: Number(count.value) || 1 });
+    updateSkins();
+    return row;
+  }
+  function updateTotal() {
+    $('slotTotal').textContent = [...$('carRows').children].reduce((n, r) => n + (r._get ? r._get().count : 0), 0);
+  }
+  function scriptOptions(selected) {
+    const origin = window.location.origin, sel = $('scriptSelect');
+    const urls = [['', 'Aucun script'], [origin + '/csp/rolling_start.lua', 'Emplacement 1'], [origin + '/csp/rolling_start/p2.lua', 'Emplacement 2'], [origin + '/csp/rolling_start/p3.lua', 'Emplacement 3'], [origin + '/csp/rolling_start/p4.lua', 'Emplacement 4']];
+    if (selected && !urls.some(u => u[0] === selected)) urls.push([selected, selected]);
+    sel.replaceChildren(...urls.map(([v, l]) => el('option', { value: v }, l + (v ? ' — ' + v : ''))));
+    sel.value = selected || '';
+  }
+  async function openEditor(ev) {
+    await loadInventory();
+    const base = ev || {
+      name: '', track: '', layout: '', cars: [{ model: 'lola_t290', skin: '', count: 20 }],
+      sessions: { practice: { enabled: 1, minutes: 20 }, qualify: { enabled: 1, minutes: 10 }, race: { enabled: 1, mode: 'laps', laps: 10, minutes: 20, waitSec: 60, extraLap: 0 } },
+      weather: { graphics: '3_clear', ambient: 22, roadDelta: 8, hour: 14 },
+      rules: { abs: 1, tc: 1, stability: 0, autoclutch: 1, tyreBlankets: 1, damage: 50, fuelRate: 100, tyreWear: 100, tyresOut: 2 },
+      raceControl: { scriptUrl: window.location.origin + '/csp/rolling_start.lua', cspMinBuild: 0 }, welcome: ''
+    };
+    S.editing = base;
+    const f = $('eventForm').elements, s = base.sessions;
+    f.name.value = base.name; f.track.value = base.track; fillLayouts(base.track, base.layout);
+    $('carRows').replaceChildren(...base.cars.map(carRow)); updateTotal();
+    f.practiceOn.checked = !!s.practice.enabled; f.practiceMin.value = s.practice.minutes;
+    f.qualifyOn.checked = !!s.qualify.enabled; f.qualifyMin.value = s.qualify.minutes;
+    f.raceOn.checked = !!s.race.enabled; f.raceMode.value = s.race.mode; f.raceLaps.value = s.race.laps;
+    f.raceMin.value = s.race.minutes; f.extraLap.checked = !!s.race.extraLap; f.waitSec.value = s.race.waitSec;
+    for (const k of ['graphics', 'ambient', 'roadDelta', 'hour']) f[k].value = base.weather[k];
+    for (const k of ['abs', 'tc', 'damage', 'fuelRate', 'tyreWear', 'tyresOut']) f[k].value = base.rules[k];
+    for (const k of ['stability', 'autoclutch', 'tyreBlankets']) f[k].checked = !!base.rules[k];
+    scriptOptions(base.raceControl.scriptUrl); f.cspMinBuild.value = base.raceControl.cspMinBuild || 0;
+    f.welcome.value = base.welcome || '';
+    $('editorStatus').textContent = base.id ? 'Modification de « ' + base.name + ' »' : 'Nouvel événement';
+    show('editor');
+  }
+  function readForm() {
+    const f = $('eventForm').elements, n = k => Number(f[k].value);
+    return {
+      id: S.editing && S.editing.id || '',
+      name: f.name.value, track: f.track.value.trim(), layout: f.layout.value,
+      cars: [...$('carRows').children].map(r => r._get()),
+      sessions: {
+        practice: { enabled: f.practiceOn.checked ? 1 : 0, minutes: n('practiceMin') },
+        qualify: { enabled: f.qualifyOn.checked ? 1 : 0, minutes: n('qualifyMin') },
+        race: { enabled: f.raceOn.checked ? 1 : 0, mode: f.raceMode.value, laps: n('raceLaps'), minutes: n('raceMin'), waitSec: n('waitSec'), extraLap: f.extraLap.checked ? 1 : 0 }
+      },
+      weather: { graphics: f.graphics.value, ambient: n('ambient'), roadDelta: n('roadDelta'), hour: n('hour') },
+      rules: { abs: n('abs'), tc: n('tc'), stability: f.stability.checked ? 1 : 0, autoclutch: f.autoclutch.checked ? 1 : 0, tyreBlankets: f.tyreBlankets.checked ? 1 : 0, damage: n('damage'), fuelRate: n('fuelRate'), tyreWear: n('tyreWear'), tyresOut: n('tyresOut') },
+      raceControl: { scriptUrl: f.scriptUrl.value, cspMinBuild: n('cspMinBuild') },
+      welcome: f.welcome.value
+    };
+  }
+  $('eventForm').elements.track.addEventListener('change', e => fillLayouts(e.target.value.trim(), ''));
+  $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });
+  $('newEventBtn').addEventListener('click', () => openEditor(null));
+  $('cancelEditBtn').addEventListener('click', () => { S.editing = null; show('events'); });
+  $('eventForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      const out = await post('/api/rc/events', readForm());
+      S.editing = null; flash('Événement « ' + out.event.name + ' » enregistré.');
+      await loadState(); show('events');
+    } catch (err) { flash(err.message, true); }
+  });
+  async function removeEvent(ev) {
+    if (!confirm('Supprimer l’événement « ' + ev.name + ' » ?')) return;
+    try { await json('/api/rc/events/' + encodeURIComponent(ev.id), { method: 'DELETE' }); await loadState(); }
+    catch (err) { flash(err.message, true); }
+  }
+  async function previewFiles(ev, serverId) {
+    try {
+      const p = await json('/api/rc/servers/' + (serverId || 'local2') + '/preview?event=' + encodeURIComponent(ev.id));
+      $('previewText').textContent = '; server_cfg.ini\n' + p.serverCfg + '\n; entry_list.ini\n' + p.entryList + (p.cspConfig ? '\n; Options CSP (message d’accueil)\n' + p.cspConfig : '');
+      $('previewDialog').showModal();
+    } catch (err) { flash(err.message, true); }
+  }
+
+  // ── Serveurs ───────────────────────────────────────────────────────────────
+  function renderServers() {
+    const caps = S.caps;
+    $('capsHint').textContent = caps.canControl ? 'Lancement et arrêt actifs sur ce PC.'
+      : !caps.serverRoot ? 'Dossier des serveurs non configuré sur le PC (GDSP_AC_SERVER_ROOT) : lancement impossible.'
+        : !caps.windows ? 'Ce site ne tourne pas sur le PC Windows des serveurs : lancement impossible d’ici.'
+          : 'Lancement désactivé : ajoute GDSP_CM_CONTROL_ENABLED=1 dans la configuration du site.';
+    const box = $('serverCards'); box.replaceChildren();
+    for (const sv of S.servers) {
+      const st = sv.status || {}, [label, kind] = PHASES[st.phase] || PHASES.unknown;
+      const running = ['running', 'starting', 'running-cm'].includes(st.phase);
+      const pick = el('select', { onchange: e => { S.pick[sv.id] = e.target.value; } }, ...S.events.map(ev => el('option', { value: ev.id }, ev.name)));
+      if (S.pick[sv.id] || st.eventId) pick.value = S.pick[sv.id] || st.eventId;
+      box.append(el('div', { class: 'server phase-' + (st.phase || 'unknown') },
+        el('div', { class: 'row-between' }, el('h2', {}, sv.label + ' · ' + sv.name), el('span', { class: 'badge ' + kind }, label)),
+        el('p', { class: 'hint' }, st.eventName ? 'Événement : ' + st.eventName + (st.startedAt ? ' · lancé le ' + new Date(st.startedAt).toLocaleString('fr-FR') : '') : 'Aucun événement lancé depuis Race Control.'),
+        st.reason ? el('p', { class: 'hint' }, st.reason) : null,
+        el('p', { class: 'hint' }, 'Ports : UDP ' + sv.udpPort + ' · TCP ' + sv.tcpPort + ' · HTTP ' + sv.httpPort + (sv.pluginAddress ? ' · live timing ' + sv.pluginAddress : '') + (sv.importedFrom ? ' · repris de ' + sv.importedFrom : ' · réglages par défaut')),
+        st.phase === 'crashed' ? el('p', { class: 'hint' }, 'Le serveur s’est arrêté sans qu’on le lui demande. Les dernières lignes du journal disent pourquoi :') : null,
+        st.lastLines && st.lastLines.length ? el('pre', { class: 'log small' }, st.lastLines.join('\n')) : null,
+        el('div', { class: 'actions' },
+          pick,
+          el('button', { class: 'btn btn-gold', type: 'button', disabled: !caps.canControl || running || !S.events.length || null, onclick: () => { const ev = S.events.find(x => x.id === pick.value); if (ev) startServer(sv, ev); } }, 'Lancer'),
+          el('button', { class: 'btn btn-red', type: 'button', disabled: !caps.canControl || !running || null, onclick: () => stopServer(sv) }, 'Arrêter'),
+          el('button', { class: 'btn', type: 'button', onclick: () => importProfile(sv) }, 'Reprendre ports et mots de passe du preset CM'),
+          el('button', { class: 'btn', type: 'button', onclick: () => { $('logServer').value = sv.id; show('servers'); refreshLog(); } }, 'Journal'))));
+    }
+  }
+  async function startServer(sv, ev) {
+    if (!confirm('Lancer « ' + ev.name + ' » sur ' + sv.label + ' ?')) return;
+    try {
+      const out = await post('/api/rc/servers/' + sv.id + '/start', { confirmation: sv.id, eventId: ev.id });
+      const c = out.content || {};
+      flash(sv.label + ' lancé avec « ' + ev.name + ' ». Contenu serveur : ' + (c.copied || 0) + ' fichier(s) copié(s).' + (c.warnings && c.warnings.length ? ' ' + c.warnings.join(' ; ') : ''));
+      $('logServer').value = sv.id; show('servers'); await loadState();
+    } catch (err) { flash(err.message, true); }
+  }
+  async function stopServer(sv) {
+    if (!confirm('Arrêter ' + sv.label + ' ? Les pilotes connectés seront déconnectés.')) return;
+    try { await post('/api/rc/servers/' + sv.id + '/stop', { confirmation: sv.id }); flash(sv.label + ' arrêté.'); await loadState(); }
+    catch (err) { flash(err.message, true); }
+  }
+  async function importProfile(sv) {
+    try { await post('/api/rc/servers/' + sv.id + '/import', {}); flash('Réglages de ' + sv.label + ' repris du preset Content Manager.'); await loadState(); }
+    catch (err) { flash(err.message, true); }
+  }
+  async function refreshLog() {
+    const id = $('logServer').value;
+    $('logServerLabel').textContent = (S.servers.find(s => s.id === id) || {}).label || id;
+    try {
+      const out = await json('/api/rc/servers/' + id + '/log');
+      const pre = $('logText');
+      pre.textContent = out.text || 'Aucun journal : ce serveur n’a pas encore été lancé depuis Race Control.';
+      if ($('logFollow').checked) pre.scrollTop = pre.scrollHeight;
+    } catch (_) { /* déjà signalé */ }
+  }
+  $('logServer').addEventListener('change', refreshLog);
+
+  // ── Journal ────────────────────────────────────────────────────────────────
+  async function loadPenalties() {
+    const list = $('penaltyList'); list.replaceChildren();
+    try {
+      const data = await json('/api/race-control/penalties?limit=50');
+      const items = data.items || [];
+      if (!items.length) { list.append(el('p', { class: 'hint' }, 'Aucune pénalité reçue.')); return; }
+      for (const it of items) {
+        list.append(el('div', { class: 'item' },
+          el('div', {}, el('b', {}, it.driver), ' — ', it.penalty, it.value ? ' (' + it.value + ' s)' : '',
+            el('div', { class: 'meta' }, [it.server, it.track, 'tour ' + it.lap, it.why].filter(Boolean).join(' · '))),
+          it.needsCommission ? el('span', { class: 'badge err' }, 'à reporter') : null));
+      }
+    } catch (err) { list.append(el('p', { class: 'hint' }, err.message)); }
+  }
+
+  // ── Démarrage ──────────────────────────────────────────────────────────────
+  async function boot() {
+    try {
+      await loadState();
+      $('tabs').hidden = false; $('login').hidden = true;
+      show(S.tab === 'editor' ? 'events' : S.tab);
+      clearInterval(S.stateTimer);
+      S.stateTimer = setInterval(() => { if (S.tab === 'servers' || S.tab === 'events') loadState().catch(() => {}); if (S.tab === 'servers') refreshLog(); }, 4000);
+    } catch (err) { if (!$('login').hidden) return; flash(err.message, true); }
+  }
+  boot();
+  window.GDSPRaceControlApp = { readForm, openEditor, state: S };
+})();
