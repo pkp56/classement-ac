@@ -1460,7 +1460,12 @@ app.get('/api/server-manager/presets/:id',async(req,res)=>{
   try{
     const result=await require('./tools/server-manager/presets').readPreset(root,req.params.id);
     res.json(result);
-  }catch(e){res.status(503).json({error:'Préréglage indisponible ou illisible. Aucun fichier modifié.'});}
+  }catch(e){
+    // Raison précise (fichier, lien, encodage, clé en double), jamais de chemin complet.
+    const msg=String(e&&e.message||'');
+    const safe=e&&e.code==='PRESET_UNREADABLE'&&msg.length<=200&&!/\b[A-Za-z]:|\/|\.\./.test(msg);
+    res.status(503).json({error:safe?'Préréglage illisible : '+msg.replace(/\.$/,'')+'. Aucun fichier modifié.':'Préréglage indisponible ou illisible. Aucun fichier modifié.'});
+  }
 });
 
 // Sauvegardes d'un préréglage : liste (lecture seule) et restauration. La
