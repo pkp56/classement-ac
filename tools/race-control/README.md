@@ -62,6 +62,32 @@ au préalable la configuration et le message existants avant remplacement.
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
+## Page « En place » (GDSP-RS 1.3.0)
+
+La carte **En place sur les serveurs**, en haut de `/race-control.html`, montre
+ce que le script applique vraiment sur chaque serveur, AssettoHosting comme CM.
+
+- Le site ajoute en fin de script servi la table globale `__GDSP_RS_SERVED__` :
+  emplacement, libellé, empreinte des réglages (`configHash`), date et adresse
+  d'envoi. Aucun jeton ni secret : le script est public. Rien n'est à changer
+  dans les snippets.
+- 8 s après le chargement, puis toutes les 30 s, **un seul pilote par serveur**
+  (le plus petit identifiant connecté) envoie `POST /api/race-control/status` :
+  version, emplacement, serveur, circuit, séance, phase du départ, systèmes
+  actifs dans la séance (départ lancé, faux départs, cuts), réglages effectifs
+  et `penaltyNative` (`ok` si le jeu a accepté une pénalité, `absent` si la
+  fonction CSP n'existe pas).
+- La page compare l'empreinte à celle de l'emplacement enregistré
+  (« Réglages à jour » ou « redémarre ce serveur ») et liste les valeurs
+  appliquées qui diffèrent de l'emplacement.
+- `GET /api/race-control/status` est public, comme les réglages. Le site garde
+  la dernière photo de 30 serveurs au plus, 7 jours, dans
+  `data/race-control-status.json` (hors Git, `RC_STATUS_FILE`), sans adresse IP.
+  Une même adresse ne peut envoyer qu'un état toutes les 5 s.
+- Ces données sont déclarées par le script : utiles pour voir ce qui tourne,
+  pas une preuve. L'envoi n'exige pas de jeton, car un jeton écrit dans un
+  script public serait lisible par tous ; les valeurs sont validées et bornées.
+
 ## Synchronisation entre pilotes (GDSP-RS 1.2.1)
 
 - Un script qui démarre (pilote qui rejoint, admin qui se reconnecte) salue les

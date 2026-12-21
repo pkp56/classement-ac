@@ -98,6 +98,14 @@ function runLua(setup, assertions) {
   const loadRc = lauxlib.luaL_loadbuffer(L, to_luastring(combined), null, to_luastring('@rolling_start.lua'));
   if (loadRc !== lua.LUA_OK) throw new Error('Erreur de syntaxe Lua : ' + to_jsstring(lua.lua_tostring(L, -1)));
   if (lua.lua_pcall(L, 0, 0, 0) !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  return L;
+}
+
+function luaGlobalString(L, name) {
+  lua.lua_getglobal(L, to_luastring(name));
+  const value = lua.lua_isstring(L, -1) ? to_jsstring(lua.lua_tostring(L, -1)) : null;
+  lua.lua_pop(L, 1);
+  return value;
 }
 
 test('Rolling start : le pilote qui rejoint reçoit l’état de la formation et les réglages en cours', () => {
@@ -196,4 +204,54 @@ test('Rolling start : les bornes du site sont exactement celles du script', () =
   for (const [key, range] of Object.entries(luaRanges)) {
     assert.deepEqual(RANGES[key], range, `bornes différentes pour ${key}`);
   }
+});
+
+const WEB_SETUP = `
+  POSTS = {}
+  web = { post = function(url, headers, body, cb)
+    POSTS[#POSTS + 1] = { url = url, headers = headers, body = body }
+    LAST_BODY, LAST_URL = body, url
+    cb(nil, { status = 200 })
+  end }
+  __GDSP_RS_SERVED__ = { slot = 2, label = "GT3 dimanche", configHash = "0123456789ab",
+    servedAt = "2026-12-21T19:00:00.000Z", statusUrl = "https://gdsp.example/api/race-control/status" }
+  CFG_OVERRIDES = { paceKmh = 95, cutEverySession = 1 }
+`;
+
+test('Rolling start : le script envoie au site ce qu’il applique vraiment (page « En place »)', () => {
+  const L = runLua(WEB_SETUP, `
+    TICK(5.0)
+    if #POSTS ~= 0 then FAIL('envoi avant le délai de démarrage') end
+    TICK(5.0)
+    if #POSTS ~= 1 then FAIL('premier envoi absent : ' .. #POSTS) end
+    if LAST_URL ~= 'https://gdsp.example/api/race-control/status' then FAIL('URL d’envoi') end
+    TICK(25.0)
+    if #POSTS ~= 1 then FAIL('envoi trop fréquent') end
+    TICK(10.0)
+    if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
+  `);
+  const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
+  assert.equal(body.v, 'GDSP-RS 1.3.0');
+  assert.equal(body.slot, 2);
+  assert.equal(body.label, 'GT3 dimanche');
+  assert.equal(body.configHash, '0123456789ab');
+  assert.equal(body.session, 3);
+  assert.equal(body.cars, 3);
+  assert.equal(body.reporter, 0);
+  assert.equal(body.cfg.paceKmh, 95);
+  assert.equal(body.cfg.cutEverySession, 1);
+  assert.equal(body.rolling, true);
+  assert.equal(body.online, true);
+});
+
+test('Rolling start : un seul pilote par serveur envoie l’état, et rien sans adresse servie', () => {
+  // Client local = voiture 1 : la voiture 0 envoie, pas nous.
+  runLua(WEB_SETUP + 'CARS[0], CARS[1] = CARS[1], CARS[0]; CARS[0].index, CARS[1].index = 0, 1', `
+    TICK(40.0)
+    if #POSTS ~= 0 then FAIL('un second pilote envoie aussi') end
+  `);
+  runLua(WEB_SETUP + '__GDSP_RS_SERVED__ = nil', `
+    TICK(40.0)
+    if #POSTS ~= 0 then FAIL('envoi sans adresse fournie par le site') end
+  `);
 });
