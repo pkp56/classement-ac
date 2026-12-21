@@ -16,7 +16,7 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  await fs.mkdir(path.join(dir,'game-content','cars','car_a','skins','red'),{recursive:true});
  await fs.mkdir(path.join(dir,'game-content','tracks','monza'),{recursive:true});
  const sock=net.createServer();sock.listen(0,'127.0.0.1');await once(sock,'listening');const port=sock.address().port;await new Promise(r=>sock.close(r));
- const child=spawn(process.execPath,['app.js'],{cwd:root,env:{...process.env,PORT:String(port),LIVE_TIMING_ENABLED:'0',EVENTS_SOURCE:'local',ADMIN_PASSWORD:'test-password',ADMIN_USERNAME:'admin',GDSP_AC_SERVER_ROOT:dir,GDSP_AC_CONTENT_ROOT:path.join(dir,'game-content')},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['app.js'],{cwd:root,env:{...process.env,PORT:String(port),LIVE_TIMING_ENABLED:'0',EVENTS_SOURCE:'local',ADMIN_PASSWORD:'test-password',ADMIN_USERNAME:'admin',GDSP_AC_SERVER_ROOT:dir,GDSP_AC_CONTENT_ROOT:path.join(dir,'game-content'),GDSP_CM_IMPORT_ROOT:path.join(dir,'imports'),GDSP_AC_BACKUP_ROOT:path.join(dir,'backups')},stdio:['ignore','pipe','pipe']});
  t.after(()=>child.kill('SIGKILL'));
  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('démarrage trop long')),15000);child.stdout.on('data',d=>{if(String(d).includes('démarré')){clearTimeout(timer);resolve()}});child.on('exit',()=>{clearTimeout(timer);reject(Error('serveur arrêté'))})});
  const base=`http://127.0.0.1:${port}`;
@@ -61,4 +61,16 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  const thumb=await fetch(base+'/api/server-manager/skin-preview?car=car_a&skin=red',{headers});assert.equal(thumb.status,200);
  assert.match(thumb.headers.get('content-type'),/image\/jpeg/);assert.equal(thumb.headers.get('x-content-type-options'),'nosniff');
  assert.equal((await fetch(base+'/api/server-manager/skin-preview?car=..&skin=red',{headers})).status,404);
+ // Imports de mods : liste admin seulement, écritures fermées sans interrupteur ni Windows.
+ assert.equal((await fetch(base+'/api/server-manager/content/imports')).status,401);
+ const noImports=await (await fetch(base+'/api/server-manager/content/imports',{headers})).json();
+ assert.equal(noImports.importRootReady,false);assert.deepEqual(noImports.archives,[]);assert.equal(noImports.writesEnabled,false);
+ await fs.mkdir(path.join(dir,'imports'));await fs.writeFile(path.join(dir,'imports','mon-mod.zip'),require('./helpers/zip-helpers').carZip('ks_mod_car'));await fs.writeFile(path.join(dir,'imports','autre.7z'),'7z');
+ const imports=await (await fetch(base+'/api/server-manager/content/imports',{headers})).json();
+ assert.deepEqual(imports.archives.map(a=>[a.file,a.supported]),[['autre.7z',false],['mon-mod.zip',true]]);assert.deepEqual(imports.history,[]);
+ for(const [route,body] of [['extract',{file:'mon-mod.zip',confirmation:'mon-mod.zip'}],['install',{folder:'mon-mod',kind:'cars',id:'ks_mod_car',confirmation:'ks_mod_car',cmClosed:true}],['rollback',{historyId:'x',confirmation:'x',cmClosed:true}]]){
+  assert.equal((await fetch(base+'/api/server-manager/content/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})).status,401,route);
+  assert.equal((await fetch(base+'/api/server-manager/content/'+route,{method:'POST',headers:jsonHeaders,body:JSON.stringify(body)})).status,503,route);
+ }
+ assert.deepEqual((await fs.readdir(path.join(dir,'imports'))).sort(),['autre.7z','mon-mod.zip']);
 });

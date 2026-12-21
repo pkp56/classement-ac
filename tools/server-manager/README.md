@@ -91,6 +91,16 @@ L'onglet « Serveurs CM » liste les sauvegardes du serveur sélectionné (bloc 
 
 Chaque place de l'éditeur affiche la vignette `preview.jpg` (ou `.png`) du skin choisi, lue dans les dossiers de contenu configurés (admin seulement, 4 Mo maximum, sans lien symbolique). Un skin sans vignette reste choisissable.
 
+### Installer un mod (ZIP)
+
+Repris du GDSP Race Manager. Le bloc « 05 / Mods » lit le dossier d'imports (`GDSP_CM_IMPORT_ROOT`, par défaut `gdsp-cm-imports` à côté du dossier `server`) : l'administrateur y dépose ses `.zip` sur le PC, aucun envoi par le navigateur. Le `.7z` et le `.rar` sont signalés, pas extraits.
+
+- **Extraire** contrôle l'archive (chemins `..` ou absolus, liens symboliques, chiffrement, ZIP64, CRC, 3 Gio compressés, 8 Gio décompressés, 20 000 fichiers, ratio suspect), décompresse dans un dossier temporaire, vérifie la structure AC (`cars/<id>` avec `data.acd`, un `.kn5` ou `ui/ui_car.json` ; `tracks/<id>` avec `models_*.ini` ou `data/`) puis seulement crée `imports/<nom>`. L'archive reste en place.
+- **Installer** déplace le mod dans le content principal (`GDSP_AC_CONTENT_ROOT`) ; un mod déjà présent est refusé.
+- **Remplacer** déplace d'abord l'ancienne version dans `<backup>/content/<type>/…` avec l'empreinte SHA-256 de chaque fichier, installe la nouvelle et la relit ; en cas d'échec l'ancienne revient. L'historique (`<backup>/content-history.json`) permet **Annuler**, qui sauvegarde aussi la version courante avant de remettre l'ancienne.
+
+Extraire nécessite `GDSP_CM_WRITES_ENABLED=1` sous Windows. Installer, remplacer et annuler exigent en plus Content Manager fermé, les deux serveurs arrêtés et aucun lancement en attente. Les sauvegardes de mods ne sont pas purgées automatiquement : surveille la place sur le disque.
+
 ### Mods manquants (`cm_content/content.json`)
 
 Les archives ZIP des mods sont publiées sans toucher aux préréglages. L'écriture ou la suppression de `cm_content/content.json` n'a lieu que si la case correspondante est cochée et que `GDSP_CM_WRITES_ENABLED=1`, sous Windows, Content Manager fermé, serveur arrêté et sans blocage en attente, comme pour les INI. La version précédente est d'abord copiée dans le dossier de sauvegarde (`local1-cm-content-….json`). Le fichier n'est écrit que dans le dossier du préréglage visé : `server/cfg` est commun aux deux serveurs et n'est plus utilisé. Un ancien `server/cfg/cm_content/content.json` n'est retiré (après sauvegarde) que par le vidage des deux serveurs.
