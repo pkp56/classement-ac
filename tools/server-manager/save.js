@@ -27,7 +27,7 @@ async function stageReplacement(target,name,original,next){
  }catch(e){await fs.rm(file,{force:true}).catch(()=>{});throw e;}
 }
 async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}={}){
- const {root,contentRoot,extraContentRoot,optionalContentRoots,backupRoot,publicRoot,id,confirmation,configRevision,entryRevision,configChanges=[],entryChanges=[],weatherChanges=[],raceMode,cspConfig,welcomeRevision}=args;
+ const {root,contentRoot,extraContentRoot,optionalContentRoots,backupRoot,publicRoot,id,confirmation,configRevision,entryRevision,configChanges=[],entryChanges=[],weatherChanges=[],raceMode,cspConfig,welcomeRevision,grid}=args;
  if(!Object.hasOwn(IDS,id)||confirmation!==id)throw Error('Confirmation du serveur nécessaire.');
  if(![root,contentRoot,backupRoot,publicRoot].every(x=>typeof x==='string'&&path.isAbsolute(x)))throw Error('Chemins non configurés.');
  if(typeof checkState!=='function')throw Error('Vérification des processus indisponible.');
@@ -46,13 +46,13 @@ async function save(args,{checkState,loadInventory=inventory,replace=fs.rename}=
   const hasCsp=cspConfig!==undefined;
   welcome=hasCsp?await require('./welcome-store').readWelcome(root,id,files.config):null;
   const nextWelcome=hasCsp?require('./welcome-store').prepareWelcome(welcome,welcomeRevision,cspConfig):null;
-  plan=prepare({...files,inventory:inv,configRevision,entryRevision,configChanges,entryChanges,weatherChanges,raceMode,hasCsp});
+  plan=prepare({...files,inventory:inv,configRevision,entryRevision,configChanges,entryChanges,weatherChanges,raceMode,hasCsp,grid});
   plan.cspChanged=hasCsp&&nextWelcome!==welcome.local;
-  if(!plan.configChanges.length&&!plan.slotChanges.length&&!plan.weatherChanges.length&&!plan.raceChange&&!plan.cspChanged)throw Error('Aucune modification effective.');
+  if(!plan.configChanges.length&&!plan.slotChanges.length&&!plan.weatherChanges.length&&!plan.raceChange&&!plan.cspChanged&&!plan.gridChanged)throw Error('Aucune modification effective.');
   const configAfterFields=configChanges.length?patchIni(files.config,configChanges):files.config;
   const configAfterWeather=weatherChanges.length?require('./weather').patchWeather(configAfterFields,weatherChanges):configAfterFields;
   const nextConfig=raceMode?require('./race-mode').patchRaceMode(configAfterWeather,raceMode):configAfterWeather;
-  const nextEntry=entryChanges.length?patchEntries(files.entry,entryChanges):files.entry;
+  const nextEntry=grid?require('./entry-list').reorderSlots(files.entry,grid.order,grid.reservations):entryChanges.length?patchEntries(files.entry,entryChanges):files.entry;
   const backup=await saveBackup({backupRoot:realBackup,publicRoot:realPublic,id,config:Buffer.from(files.config,'utf8'),entry:Buffer.from(files.entry,'utf8'),...(plan.cspChanged?{welcome:Buffer.from(welcome.local,'utf8')}:{})});
   // Le nom permet une restauration manuelle, sans divulguer de chemin dans l'API.
   const manifest=await fs.open(path.join(marker,'backup.txt'),'wx',0o600);

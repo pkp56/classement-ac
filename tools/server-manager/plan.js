@@ -7,14 +7,15 @@ const {trackParts,inspectExtra}=require('./ini');
 const {patchWeather}=require('./weather');
 const crypto=require('node:crypto');
 function hash(text){return crypto.createHash('sha256').update(text,'utf8').digest('hex')}
-function prepare({config,entry,configRevision,entryRevision,configChanges=[],entryChanges=[],weatherChanges=[],raceMode,hasCsp=false,inventory}){
+function prepare({config,entry,configRevision,entryRevision,configChanges=[],entryChanges=[],weatherChanges=[],raceMode,hasCsp=false,grid,inventory}){
   if(typeof config!=='string'||typeof entry!=='string'||config.length>1048576||entry.length>1048576)throw new Error('Configuration invalide');
   if(hash(entry)!==entryRevision||inspect(config).revision!==configRevision)throw new Error('Les fichiers ont changé : recharge avant de modifier.');
-  if(!Array.isArray(configChanges)||!Array.isArray(entryChanges)||!Array.isArray(weatherChanges)||(!configChanges.length&&!entryChanges.length&&!weatherChanges.length&&!raceMode&&!hasCsp))throw new Error('Aucune modification à préparer');
+  if(!Array.isArray(configChanges)||!Array.isArray(entryChanges)||!Array.isArray(weatherChanges)||(!configChanges.length&&!entryChanges.length&&!weatherChanges.length&&!raceMode&&!hasCsp&&!grid))throw new Error('Aucune modification à préparer');
+  if(grid&&entryChanges.length)throw new Error('Grille de course 2 et modification des places : pas les deux');
   if(!inventory||!Array.isArray(inventory.cars)||!Array.isArray(inventory.tracks))throw new Error('Inventaire du contenu indisponible');
   if(weatherChanges.some(w=>w.operation==='remove'&&configChanges.some(c=>String(c.section).toUpperCase()==='WEATHER_'+w.id)))throw Error('Annule les modifications de la météo à supprimer');
   const currentEntries=inspectEntries(entry),configPlan=configChanges.length?preview(config,configRevision,configChanges):{settings:inspect(config).settings,changes:[]};
-  const updatedEntries=entryChanges.length?patchEntries(entry,entryChanges):entry;
+  const updatedEntries=grid?require('./entry-list').reorderSlots(entry,grid.order,grid.reservations):entryChanges.length?patchEntries(entry,entryChanges):entry;
   const afterConfig=configChanges.length?require('./ini').patchIni(config,configChanges):config;
   const withWeather=weatherChanges.length?patchWeather(afterConfig,weatherChanges):afterConfig;
   if(raceMode&&configChanges.some(c=>['RACE','__CM_RACE_OFF'].includes(String(c.section).toUpperCase())&&['TIME','LAPS'].includes(String(c.key).toUpperCase())))throw Error('Modifications de course contradictoires');
@@ -65,6 +66,6 @@ function prepare({config,entry,configRevision,entryRevision,configChanges=[],ent
     const before=old?{model:old.model,skin:old.skin}:null,after=slot?{model:slot.model,skin:slot.skin}:null;
     return !before||!after||before.model!==after.model||before.skin!==after.skin?[{id:change.id,before,after}]:[];
   });
-  return {configRevision,entryRevision,configChanges:configPlan.changes,slotChanges,weatherChanges:weatherDiff,raceChange:raceChanged?{mode:raceMode.mode,value:raceMode.value}:null};
+  return {configRevision,entryRevision,configChanges:configPlan.changes,slotChanges,weatherChanges:weatherDiff,raceChange:raceChanged?{mode:raceMode.mode,value:raceMode.value}:null,gridChanged:!!grid&&updatedEntries!==entry};
 }
 module.exports={prepare};

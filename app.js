@@ -1337,6 +1337,61 @@ app.post('/api/server-manager/presets/:id/save',async(req,res)=>{
     res.status(400).json({error:isSafeServerManagerError(msg)?msg:'Enregistrement refusé : vérifie la configuration et le brouillon. Aucun fichier modifié.'});
   }
 });
+// Course 2 au format différent (lot 4 du Race Manager, version manuelle) : après
+// la course 1, serveur arrêté et CM fermé, le préréglage est réécrit pour la
+// course 2 (séances coupées, durée ou tours, grille tirée des résultats). Le
+// lancement reste fait par l'administrateur, depuis CM ou le site.
+const CM_RACE2_ERRORS=/^(Ce résultat|Résultat|Fichier de résultats|Format de la course 2|La liste des places a changé|La place \d+ est réservée|Pilote sans identifiant|Place réservée|Inversion de grille|Critère de grille|Numérotation des places|Liste des places entrecoupée|Ordre des places|Session de course|Grille de course 2|Le préréglage a changé|Mode de course|Limite de course)/;
+function cmRace2Error(res,e,fallback){
+  if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:'Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.',code:e.code});
+  const msg=String(e&&e.message||'');
+  res.status(400).json({error:(CM_RACE2_ERRORS.test(msg)||isSafeServerManagerError(msg))&&!/[\\/]|\b[A-Za-z]:/.test(msg)?msg:fallback});
+}
+function cmRace2Args(id,body){
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  return {root,id,resultsDir:path.join(root,'results'),file:String(body.file||''),raceMode:body.raceMode&&{mode:String(body.raceMode.mode||''),value:String(body.raceMode.value||'')},reverse:Number(body.reverse||0),sort:body.sort==='bestlap'?'bestlap':'finish'};
+}
+app.get('/api/server-manager/presets/:id/race-results',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  try{res.json({results:await require('./tools/server-manager/race-results').listRaceResults(path.join(root,'results')),writesEnabled:process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32'});}
+  catch(_){res.status(503).json({error:'Résultats indisponibles.'});}
+});
+app.post('/api/server-manager/presets/:id/race2/preview',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  const args=cmRace2Args(id,req.body||{});
+  if(!path.isAbsolute(args.root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  try{
+    const prepared=await require('./tools/server-manager/race2').prepareRace2(args);
+    res.json({configRevision:prepared.configRevision,entryRevision:prepared.entryRevision,...prepared.summary});
+  }catch(e){cmRace2Error(res,e,'Aperçu impossible : résultat ou préréglage illisible. Aucun fichier modifié.');}
+});
+app.post('/api/server-manager/presets/:id/race2/save',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
+  if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Enregistrement désactivé : configuration et essais Windows requis.'});
+  const body=req.body||{},args=cmRace2Args(id,body);
+  if(!path.isAbsolute(args.root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const backupRoot=cmBackupRoot(args.root);
+  if(!path.isAbsolute(backupRoot))return res.status(503).json({error:'Dossier de sauvegarde non configuré : renseigne GDSP_AC_BACKUP_ROOT dans .env.'});
+  if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
+  try{
+    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
+    const result=await cmExclusive(async()=>{
+      const prepared=await require('./tools/server-manager/race2').prepareRace2(args);
+      // Ce qui est écrit doit être exactement ce que l'aperçu a montré.
+      if(prepared.configRevision!==body.configRevision||prepared.entryRevision!==body.entryRevision)throw Error('Le préréglage a changé depuis l’aperçu : relance l’aperçu.');
+      return require('./tools/server-manager/save').save({root:args.root,contentRoot:cmContent().primary,extraContentRoot:cmExtraContentRoots(),optionalContentRoots:cmOptionalContentRoots(),backupRoot,publicRoot:ROOT,id,confirmation:id,configRevision:prepared.configRevision,entryRevision:prepared.entryRevision,configChanges:prepared.configChanges,raceMode:prepared.raceMode,grid:prepared.grid},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(args.root,serverId)});
+    });
+    res.json({ok:true,backupCreated:result.backupCreated});
+  }catch(e){cmRace2Error(res,e,'Enregistrement refusé : aucun fichier modifié.');}
+});
 app.get('/api/server-manager/inventory',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

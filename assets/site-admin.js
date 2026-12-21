@@ -757,7 +757,56 @@ async function cmRestoreBackup(id,name){
 function renderCmModsPanel(){
   return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">05 / MODS</span><h3>Installer un mod (ZIP)</h3></summary><div class="cm-settings-content"><p>Dépose le <code>.zip</code> du mod dans le dossier d’imports du PC serveur, puis : <b>Extraire</b> (contrôle de l’archive, rien n’est installé), <b>Installer</b> dans le dossier <code>content</code>, ou <b>Remplacer</b> un mod déjà présent. Un remplacement sauvegarde d’abord l’ancienne version et s’annule depuis l’historique. Content Manager doit être fermé et les deux serveurs arrêtés pour installer.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmMods()">📦 Lister les imports</button></div><div id="cm-mods-out" class="note" style="margin-top:10px" role="status">Clique sur « Lister les imports ».</div></div></details>`;
 }
-const CM_AUDIT_LABELS={save:'Enregistrement',restore:'Restauration',start:'Démarrage',stop:'Arrêt',unblock:'Déblocage','mods-publish':'Publication des mods','content-json-clear':'Nettoyage content.json','mod-extract':'Extraction de mod','mod-install':'Installation de mod','mod-rollback':'Annulation de mod'};
+let cmRace2Preview=null;
+function renderCmRace2Panel(){
+  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">07 / COURSE 2</span><h3>Course 2 au format différent</h3></summary><div class="cm-settings-content"><p>Pour deux courses de durées différentes (par exemple 15 puis 25 min). AC n’accepte qu’un format de course par configuration : après la course 1, <b>arrête le serveur et ferme Content Manager</b>, puis écris ici la course 2 : essais et qualifications coupés, nouveau format, grille tirée des résultats de la course 1 (chaque pilote se voit réserver sa place). Relance ensuite le serveur depuis CM : les pilotes doivent se reconnecter. Pour revenir au préréglage d’origine, restaure la sauvegarde créée (bloc 04). Une course 2 au même format, sans déconnexion, se règle plutôt avec la grille inversée native dans l’éditeur.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmRace2Results()">🏁 Lister les courses du serveur sélectionné</button></div><div id="cm-race2-form" style="margin-top:10px"></div><div id="cm-race2-out" class="note" style="margin-top:10px" role="status"></div></div></details>`;
+}
+async function loadCmRace2Results(){
+  const id=document.getElementById('cm-server-select')?.value||'local1';
+  const form=document.getElementById('cm-race2-form'),out=document.getElementById('cm-race2-out');if(!form||!out)return;
+  cmRace2Preview=null;out.textContent='Lecture des résultats…';form.innerHTML='';
+  try{
+    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/race-results');
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Résultats indisponibles.');
+    if(!data.results.length){out.textContent='Aucun résultat de course dans le dossier results du serveur.';return;}
+    const options=data.results.map(x=>`<option value="${esc(x.file)}">${esc(new Date(x.mtime).toLocaleString('fr-FR'))} · ${esc(x.track)}${x.layout?' / '+esc(x.layout):''} · ${x.drivers} pilote(s)</option>`).join('');
+    form.innerHTML=`<div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label>Course 1 <select id="cm-race2-file">${options}</select></label><label>Format <select id="cm-race2-mode"><option value="time">minutes</option><option value="laps">tours</option></select></label><input id="cm-race2-value" type="number" min="1" max="1440" value="25" style="width:80px" aria-label="Durée ou tours"><label>Grille <select id="cm-race2-reverse"><option value="0">ordre d’arrivée</option><option value="-1">arrivée inversée</option><option value="custom">inverser les N premiers</option></select></label><input id="cm-race2-n" type="number" min="1" max="200" value="8" style="width:70px" aria-label="Nombre de positions inversées"><label>Classement par <select id="cm-race2-sort"><option value="finish">arrivée</option><option value="bestlap">meilleur tour</option></select></label><button type="button" class="btn secondary small" id="cm-race2-preview-btn">Aperçu</button></div>`;
+    document.getElementById('cm-race2-preview-btn').addEventListener('click',()=>previewCmRace2(id));
+    out.textContent=data.writesEnabled?'Choisis la course 1 et le format, puis Aperçu.':'Aperçu possible ; écriture désactivée tant que GDSP_CM_WRITES_ENABLED n’est pas à 1 sur le PC serveur.';
+  }catch(e){out.textContent=e.message||'Résultats indisponibles.';}
+}
+function cmRace2Body(){
+  const rev=document.getElementById('cm-race2-reverse')?.value;
+  return {file:document.getElementById('cm-race2-file')?.value||'',raceMode:{mode:document.getElementById('cm-race2-mode')?.value||'time',value:String(document.getElementById('cm-race2-value')?.value||'')},reverse:rev==='custom'?Number(document.getElementById('cm-race2-n')?.value||0):Number(rev||0),sort:document.getElementById('cm-race2-sort')?.value||'finish'};
+}
+async function previewCmRace2(id){
+  const out=document.getElementById('cm-race2-out');if(!out)return;
+  const body=cmRace2Body();cmRace2Preview=null;out.textContent='Préparation de l’aperçu…';
+  try{
+    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/race2/preview',body);
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Aperçu impossible.');
+    cmRace2Preview={id,body,configRevision:data.configRevision,entryRevision:data.entryRevision};
+    const rows=data.grid.map(g=>`<tr><td>${g.position}</td><td>${esc(g.name||'—')}</td><td><code>${esc(g.model)}</code></td><td>${esc(g.status)}${g.reserved?' · place réservée':''}</td></tr>`).join('');
+    const fmt=data.raceMode.mode==='laps'?data.raceMode.value+' tours':data.raceMode.value+' min';
+    out.innerHTML=`<p><b>Course 2 :</b> ${esc(fmt)}${data.sessionsOff.length?' · séances coupées : '+data.sessionsOff.map(s=>s==='PRACTICE'?'essais':'qualifications').join(', '):''} · pas de course supplémentaire à grille inversée.</p><table style="width:100%"><thead><tr><th>Grille</th><th>Pilote</th><th>Voiture</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table><div class="cm-actions" style="margin-top:8px"><button type="button" class="btn small" id="cm-race2-save-btn">Écrire la course 2 sur ${id==='local1'?'Serveur CM 1':'Serveur CM 2'}</button></div>`;
+    document.getElementById('cm-race2-save-btn').addEventListener('click',()=>saveCmRace2());
+  }catch(e){out.textContent='Erreur : '+(e.message||'Aperçu impossible.');}
+}
+async function saveCmRace2(){
+  const out=document.getElementById('cm-race2-out');if(!out||!cmRace2Preview)return;
+  const {id,body,configRevision,entryRevision}=cmRace2Preview;
+  if(document.getElementById('cm-server-select')?.value!==id){out.textContent='Sélection modifiée : relance l’aperçu.';return;}
+  if(JSON.stringify(cmRace2Body())!==JSON.stringify(body)){out.textContent='Réglages modifiés depuis l’aperçu : relance l’aperçu.';return;}
+  if(!confirm('Écrire la course 2 ? Le préréglage actuel est sauvegardé avant. Le serveur doit être arrêté et Content Manager fermé ; les pilotes devront se reconnecter.'))return;
+  out.textContent='Écriture de la course 2…';
+  try{
+    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/race2/save',{...body,configRevision,entryRevision,confirmation:id,cmClosed:true});
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Enregistrement refusé.');
+    cmRace2Preview=null;
+    out.innerHTML='<p class="note" style="color:#3b6341"><b>✓ Course 2 écrite.</b> Le préréglage d’origine est sauvegardé (bloc 04). Ouvre Content Manager, vérifie le préréglage, puis lance le serveur.</p>';
+  }catch(e){out.textContent='Erreur : '+(e.message||'Enregistrement refusé.');}
+}
+const CM_AUDIT_LABELS={save:'Enregistrement',race2:'Course 2',restore:'Restauration',start:'Démarrage',stop:'Arrêt',unblock:'Déblocage','mods-publish':'Publication des mods','content-json-clear':'Nettoyage content.json','mod-extract':'Extraction de mod','mod-install':'Installation de mod','mod-rollback':'Annulation de mod'};
 function renderCmAuditPanel(){
   return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">06 / JOURNAL</span><h3>Historique des opérations</h3></summary><div class="cm-settings-content"><p>Chaque enregistrement, restauration, démarrage, arrêt et opération sur les mods est noté, réussi ou refusé, dans <code>audit.jsonl</code> du dossier de sauvegarde privé.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmAudit()">🧾 Afficher les 100 dernières opérations</button></div><div id="cm-audit-out" class="note" style="margin-top:10px" role="status"></div></div></details>`;
 }
@@ -766,6 +815,7 @@ function cmAuditDetail(d){
   const parts=[];
   for(const k of ['id','name','file','folder']){if(d[k])parts.push(esc(d[k]));}
   if(d.replace)parts.push('remplacement');
+  if(d.format)parts.push(esc(d.format));
   if(typeof d.changes==='number')parts.push(d.changes+' modif.'+(d.csp?' + CSP':''));
   if(d.error)parts.push('<span style="color:#842029">'+esc(d.error)+'</span>');
   return parts.join(' · ');
@@ -1026,7 +1076,7 @@ function copyAdminToolLink(tool,prefix,button){
   }catch(_){done(false)}
 }
 function renderServersAdmin(){
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}${renderCmAuditPanel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
+  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}${renderCmAuditPanel()}${renderCmRace2Panel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
 }
 async function checkCmPreflight(button){
   const id=document.getElementById('cm-server-select')?.value,target=document.getElementById('cm-preflight');
