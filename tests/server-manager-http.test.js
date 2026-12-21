@@ -76,7 +76,8 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
  // Journal : les écritures refusées sont notées, pas les requêtes sans connexion ni les aperçus.
  assert.equal((await fetch(base+'/api/server-manager/audit')).status,401);
  let journal=[];
- for(let i=0;i<20&&journal.length<5;i++){journal=(await (await fetch(base+'/api/server-manager/audit',{headers})).json()).entries;if(journal.length<5)await new Promise(r=>setTimeout(r,50));}
+ const expected=['save','start','restore','mod-extract','mod-install','mod-rollback'];const complete=()=>expected.every(a=>journal.some(e=>e.action===a));
+ for(let i=0;i<100&&!complete();i++){journal=(await (await fetch(base+'/api/server-manager/audit',{headers})).json()).entries;if(!complete())await new Promise(r=>setTimeout(r,50));}
  const actions=journal.map(e=>e.action);
  assert.ok(actions.includes('restore')&&actions.includes('mod-rollback')&&actions.includes('save'),actions.join(','));
  assert.ok(journal.every(e=>e.result==='refus'));assert.ok(!actions.includes('preview'));
