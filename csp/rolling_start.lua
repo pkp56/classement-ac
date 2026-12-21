@@ -11,7 +11,7 @@
 --     alongside the unchanged human safety-car system (safetyCarKey / paceKmh)
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.2.1'
+local VERSION = 'GDSP-RS 1.3.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1030,6 +1030,8 @@ end
 local function setGamePenalty(kind, param)
   local good, err = pcall(function() physics.setCarPenalty(ac.PenaltyType[kind], param) end)
   if not good then safeLog('penalty ' .. kind .. ' unavailable: ' .. tostring(err)) end
+  -- Remonte sur la page « En place » : savoir si le jeu applique vraiment les penalites.
+  if G_ST then G_ST.penNative = good and 'ok' or 'absent' end
   return good
 end
 
@@ -3209,6 +3211,123 @@ local function updateRaceFlagOverride(now)
   end
 end
 
+-- ── Etat publie vers le site (page « En place ») ─────────────────────────────
+-- Le site ajoute a la fin du script servi la table globale __GDSP_RS_SERVED__
+-- (emplacement, URL d'envoi, empreinte des reglages ; aucun secret). Un seul pilote par serveur
+-- (le plus petit identifiant connecte) envoie toutes les 30 s ce que le script
+-- applique vraiment : version, emplacement, seance, phase et reglages effectifs.
+-- Table globale, comme G_AI et G_HUD : le bloc principal est a la limite des
+-- 200 variables locales.
+G_ST = { nextAt = 8, interval = 30, inFlight = false, sent = 0, lastErr = nil, penNative = nil }
+
+function G_ST.served()
+  local ok, t = pcall(function() return __GDSP_RS_SERVED__ end)
+  if ok and type(t) == 'table' then return t end
+  return nil
+end
+
+function G_ST.str(name)
+  local fn = type(ac) == 'table' and ac[name] or nil
+  if type(fn) ~= 'function' then return nil end
+  local ok, r = pcall(fn)
+  if ok and type(r) == 'string' and r ~= '' then return r end
+  return nil
+end
+
+function G_ST.json(v, depth)
+  depth = depth or 0
+  local tv = type(v)
+  if tv == 'number' then
+    if v ~= v or v == math.huge or v == -math.huge then return 'null' end
+    if math.floor(v) == v and math.abs(v) < 1e15 then return string.format('%d', v) end
+    return string.format('%.6g', v)
+  elseif tv == 'boolean' then
+    return v and 'true' or 'false'
+  elseif tv == 'string' then
+    return '"' .. (v:gsub('[%c"\\]', function(c)
+      if c == '"' then return '\\"' elseif c == '\\' then return '\\\\' end
+      return string.format('\\u%04x', string.byte(c))
+    end)) .. '"'
+  elseif tv == 'table' and depth < 4 then
+    local parts = {}
+    if v[1] ~= nil then
+      for i = 1, #v do parts[i] = G_ST.json(v[i], depth + 1) end
+      return '[' .. table.concat(parts, ',') .. ']'
+    end
+    local keys = {}
+    for k in pairs(v) do if type(k) == 'string' then keys[#keys + 1] = k end end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      parts[#parts + 1] = G_ST.json(k) .. ':' .. G_ST.json(v[k], depth + 1)
+    end
+    return '{' .. table.concat(parts, ',') .. '}'
+  end
+  return 'null'
+end
+
+function G_ST.isReporter()
+  local me = ac.getCar(0)
+  if not me then return false end
+  for id in pairs(activeCars()) do
+    if id < me.sessionID then return false end
+  end
+  return true
+end
+
+function G_ST.payload()
+  local served = G_ST.served() or {}
+  local me = ac.getCar(0)
+  local nCars = 0
+  for _ in pairs(activeCars()) do nCars = nCars + 1 end
+  return {
+    v = VERSION,
+    slot = served.slot,
+    label = served.label,
+    configHash = served.configHash,
+    servedAt = served.servedAt,
+    server = G_ST.str('getServerName') or tostring(simField('serverName') or ''),
+    track = G_ST.str('getTrackID') or '',
+    layout = G_ST.str('getTrackLayout') or '',
+    csp = tostring(build),
+    online = sim.isOnlineRace == true,
+    session = tonumber(sessionType()) or -1,
+    sessionIndex = tonumber(sim.currentSessionIndex) or -1,
+    phase = S.phase,
+    seq = S.seq,
+    cars = nCars,
+    reporter = me and me.sessionID or -1,
+    rolling = isRollingSessionActive(),
+    jump = isJumpSessionActive(),
+    cuts = isCutSessionActive(),
+    penaltyNative = G_ST.penNative,
+    cfg = cfg,
+  }
+end
+
+function G_ST.tick()
+  -- Une reponse qui ne vient jamais ne doit pas bloquer les envois suivants.
+  if G_ST.inFlight and uiTime - (G_ST.sentAt or 0) > 20 then G_ST.inFlight = false end
+  if G_ST.inFlight or uiTime < G_ST.nextAt then return end
+  G_ST.nextAt = uiTime + G_ST.interval
+  local served = G_ST.served()
+  if not served or type(served.statusUrl) ~= 'string' or served.statusUrl == '' then return end
+  local okWeb, post = pcall(function() return web.post end)
+  if not okWeb or type(post) ~= 'function' then return end
+  if not G_ST.isReporter() then return end
+  local okBody, body = pcall(function() return G_ST.json(G_ST.payload()) end)
+  if not okBody then
+    G_ST.lastErr = tostring(body)
+    return
+  end
+  local headers = { ['Content-Type'] = 'application/json', ['User-Agent'] = VERSION }
+  G_ST.inFlight, G_ST.sentAt = true, uiTime
+  local okSend = pcall(post, served.statusUrl, headers, body, function(err)
+    G_ST.inFlight = false
+    if err then G_ST.lastErr = tostring(err) else G_ST.sent = G_ST.sent + 1 end
+  end)
+  if not okSend then G_ST.inFlight = false end
+end
+
 script = script or {}
 
 function script.update(dt)
@@ -3250,6 +3369,7 @@ function script.update(dt)
 
     flushOutbox()
     processBridgeCommands()
+    pcall(G_ST.tick)
 
     if not isAnySystemActive() then
       if S.seq > 0 and S.phase ~= PHASE_IDLE then

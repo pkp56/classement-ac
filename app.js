@@ -29,6 +29,7 @@ const telemetryGuard = require('./tools/telemetry/ingress-guard');
 app.use('/api/telemetry/push', telemetryGuard.createRateLimiter({limit:telemetryGuard.rateLimitFromEnv(process.env.TELEMETRY_RATE_LIMIT_PER_MINUTE)}));
 app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }));
 app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
+app.use('/api/race-control/status', express.json({ limit: '32kb' }));
 require('./tools/lib/json-body-limits').mountJsonBodyLimits(app);
 require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
 app.use((req, res, next) => {
@@ -1833,12 +1834,20 @@ function racePresetLua(){
   if(racePresetSource===null)racePresetSource=fs.readFileSync(path.join(ROOT,'csp','rolling_start.lua'),'utf8');
   return racePresetSource;
 }
-function sendRacePreset(res,slot){
+const raceStatusStore=require('./tools/race-control/status').createStatusStore({
+  file:process.env.RC_STATUS_FILE?path.resolve(process.env.RC_STATUS_FILE):path.join(ROOT,'data','race-control-status.json')
+});
+function sendRacePreset(req,res,slot){
   const preset=racePresetStore.get(slot)||{slot,name:'',label:'',config:{}};
   res.set('Cache-Control','no-cache');
   res.type('text/plain; charset=utf-8');
   try{
-    res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name}));
+    const origin=resolvePublicScriptOrigin(req);
+    // Fin du script servi : emplacement, empreinte des réglages et adresse où le
+    // script renvoie ce qu'il applique (page « En place »).
+    const trailer=racePresets.servedTrailer({slot,label:preset.label||preset.name,config:preset.config,
+      statusUrl:origin?origin+'/api/race-control/status':''});
+    res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name})+trailer);
   }catch(e){
     console.error('race-control preset: injection impossible —',e.message);
     // Repli utile : le script brut garde ses valeurs par défaut plutôt qu'un 500
@@ -1846,17 +1855,33 @@ function sendRacePreset(res,slot){
     res.send(racePresetLua());
   }
 }
-app.get('/csp/rolling_start.lua',(_req,res)=>sendRacePreset(res,1));
+app.get('/csp/rolling_start.lua',(req,res)=>sendRacePreset(req,res,1));
 app.get('/csp/rolling_start/:preset.lua',(req,res)=>{
   const slot=racePresets.slotFromName(req.params.preset);
   if(slot===null)return res.status(404).type('text/plain').send('-- préréglage inconnu (p1 à p4)');
-  sendRacePreset(res,slot);
+  sendRacePreset(req,res,slot);
 });
 // Lecture publique : la page Race Control affiche les 4 préréglages sans session.
 app.get('/api/race-control/presets',(_req,res)=>{
   res.set('Cache-Control','no-store');
   const store=racePresetStore.read();
-  res.json({presets:store.presets.map(({error,...p})=>({...p,url:p.slot===1?'/csp/rolling_start.lua':'/csp/rolling_start/p'+p.slot+'.lua',error:error||undefined}))});
+  res.json({presets:store.presets.map(({error,...p})=>({...p,configHash:racePresets.configHash(p.config),url:p.slot===1?'/csp/rolling_start.lua':'/csp/rolling_start/p'+p.slot+'.lua',error:error||undefined}))});
+});
+// Page « En place » : le script envoie ce qu'il applique vraiment (un pilote par
+// serveur, toutes les 30 s). Pas de jeton : le script est public, un secret y
+// serait lisible par tous. Les données reçues sont validées, bornées et limitées
+// à un envoi toutes les 5 s par adresse ; elles restent déclaratives.
+app.post('/api/race-control/status',express.text({type:()=>true,limit:'32kb'}),(req,res)=>{
+  res.set('Cache-Control','no-store');
+  let body=req.body;
+  if(typeof body==='string'){try{body=JSON.parse(body)}catch(_){return res.status(400).json({error:'JSON invalide.'})}}
+  const result=raceStatusStore.record(body,{ip:String(req.ip||'')});
+  if(!result.ok)return res.status(result.status||400).json({error:result.error});
+  res.json({ok:true});
+});
+app.get('/api/race-control/status',(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.json({servers:raceStatusStore.list()});
 });
 app.put('/api/race-control/presets/:slot',async(req,res)=>{
   res.set('Cache-Control','no-store');

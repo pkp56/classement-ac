@@ -316,6 +316,35 @@ function injectOverrides(source, config, meta = {}) {
   return head + rest.join('\n').replace(marker, injected);
 }
 
+/**
+ * Empreinte courte des réglages d'un emplacement (clés triées) : le script la
+ * renvoie sur la page « En place », ce qui dit si le serveur a chargé la
+ * version enregistrée ou une copie plus ancienne.
+ */
+function configHash(config) {
+  const sorted = {};
+  for (const key of Object.keys(config || {}).sort()) sorted[key] = config[key];
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(sorted)).digest('hex').slice(0, 12);
+}
+
+/**
+ * Table globale ajoutée en fin de script servi : emplacement, empreinte et URL
+ * où le script envoie ce qu'il applique vraiment. Aucun jeton ni secret : ce
+ * fichier est téléchargé par tous les pilotes. Globale et non locale : le
+ * bloc principal du Lua est à la limite des 200 variables locales.
+ */
+function servedTrailer(meta = {}) {
+  const slot = Number.isInteger(Number(meta.slot)) ? Number(meta.slot) : 1;
+  const info = {
+    slot,
+    label: String(meta.label || '').replace(/[\u0000-\u001f"\\]+/g, ' ').trim().slice(0, 90),
+    configHash: configHash(meta.config),
+    servedAt: new Date().toISOString(),
+    statusUrl: /^https?:\/\/[^\s"\\]+$/.test(String(meta.statusUrl || '')) ? String(meta.statusUrl) : ''
+  };
+  return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
+}
+
 /** Nom de fichier accepté par /csp/rolling_start/<name>.lua (ou défaut). */
 function slotFromName(name) {
   const raw = String(name == null ? '' : name).trim();
@@ -336,5 +365,7 @@ module.exports = {
   createPresetStore,
   toLuaTable,
   injectOverrides,
+  configHash,
+  servedTrailer,
   slotFromName
 };

@@ -176,6 +176,13 @@
     </header>
     <div class="card"><p>Configuration à copier dans Content Manager : ce formulaire ne démarre pas le serveur et ne modifie aucun résultat GDSP. Testez d’abord hors événement officiel : les réglages peuvent activer des pénalités en jeu. Les pilotes doivent avoir CSP ; le script est téléchargé automatiquement.</p></div>
 
+    <div class="card" id="rcStatusCard">
+      <h2>En place sur les serveurs <span class="badge badge-blue">ce que le script applique vraiment</span></h2>
+      <p class="hint">Chaque serveur qui charge le script depuis ce site envoie, toutes les 30 secondes, sa version, son emplacement, la séance en cours et les réglages qu’il applique. Valable pour AssettoHosting comme pour les serveurs CM.
+        <button type="button" class="btn btn-sm" onclick="rcLoadStatus()">Actualiser</button> <span id="rcStatusNote" class="hint"></span></p>
+      <div id="rcStatusList"></div>
+    </div>
+
     <div class="summary-strip" id="summaryStrip"></div>
 
     <div class="grid">
@@ -760,5 +767,6 @@
   <script src="/race-control/pace-car.js"></script>
   <script src="/race-control/presets-client.js"></script>
   <script src="/race-control/configurator.js"></script>
+  <script src="/race-control/status-client.js"></script>
 </body>
 </html>
