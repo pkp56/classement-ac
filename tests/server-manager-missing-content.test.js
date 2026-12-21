@@ -615,3 +615,30 @@ test('cm_content/content.json : écriture refusée sans dossier de sauvegarde, s
   const contents = await Promise.all(saved.map(f => fs.readFile(path.join(backupRoot, f), 'utf8')));
   assert.deepEqual(contents.sort(), ['{"commun":true}', '{"preset":"SERVER_00"}', '{"preset":"SERVER_01"}']);
 });
+
+test('Mod de plus de 3 Gio : signalé comme non publié sans bloquer les autres mods', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-cm-big-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const serverRoot = path.join(dir, 'server'), contentRoot = path.join(dir, 'content'), cacheDir = path.join(dir, 'cache');
+  await fs.mkdir(path.join(serverRoot, 'presets', 'SERVER_00'), { recursive: true });
+  await fs.writeFile(path.join(serverRoot, 'presets', 'SERVER_00', 'server_cfg.ini'), '[SERVER]\nNAME=GDSP\nTRACK=gros_circuit\nCARS=petite_voiture\n');
+  await fs.writeFile(path.join(serverRoot, 'presets', 'SERVER_00', 'entry_list.ini'), '[CAR_0]\nMODEL=petite_voiture\n');
+  await fs.mkdir(path.join(contentRoot, 'cars', 'petite_voiture', 'ui'), { recursive: true });
+  await fs.writeFile(path.join(contentRoot, 'cars', 'petite_voiture', 'ui', 'ui_car.json'), '{"name":"Petite","author":"Moddeur"}');
+  await fs.mkdir(path.join(contentRoot, 'tracks', 'gros_circuit', 'ui'), { recursive: true });
+  await fs.writeFile(path.join(contentRoot, 'tracks', 'gros_circuit', 'ui', 'ui_track.json'), '{"name":"Gros","author":"Moddeur"}');
+  // Fichier creux : 3 Gio + 1 octet annoncés sans occuper le disque.
+  const big = await fs.open(path.join(contentRoot, 'tracks', 'gros_circuit', 'track.kn5'), 'w');
+  await big.truncate(3 * 1024 * 1024 * 1024 + 1); await big.close();
+
+  const published = await missingContent.publishServerMods({
+    serverRoot, contentRoots: [contentRoot], cacheDir, serverId: 'local1', publicSiteUrl: 'https://gdsp.duckdns.org'
+  });
+  const track = published.items.find(x => x.kind === 'track'), car = published.items.find(x => x.kind === 'car');
+  assert.equal(track.downloadable, false);
+  assert.equal(track.tooLarge, true);
+  assert.match(track.reason, /3 Gio/);
+  assert.equal(car.downloadable, true);
+  assert.equal(await missingContent.resolvePublishedModZip({ serverRoot, cacheDir, serverId: 'local1', kind: 'track', id: 'gros_circuit' }), null);
+  assert.ok(await missingContent.resolvePublishedModZip({ serverRoot, cacheDir, serverId: 'local1', kind: 'car', id: 'petite_voiture' }));
+});

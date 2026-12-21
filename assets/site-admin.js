@@ -732,6 +732,7 @@ function renderCmMissingContentDetails(data){
     let statusBadge='';
     if(it.kunosOfficial||it.reason?.includes('Kunos'))statusBadge='<span class="tag" style="background:#efe6d0;color:#6d726c">Officiel Kunos (ignoré)</span>';
     else if(it.published||it.downloadable)statusBadge=`<span class="tag live">ZIP publié (${esc(formatModBytes(it.sizeBytes))})</span>`;
+    else if(it.tooLarge)statusBadge=`<span class="tag" style="background:#fff3cd;color:#664d03">Non publié : ${esc(it.reason||'trop volumineux')} · fournis un lien externe</span>`;
     else if(it.installed===false||it.reason==='non installé')statusBadge='<span class="tag" style="background:#f8d7da;color:#842029">Introuvable sur ce PC</span>';
     else statusBadge='<span class="tag" style="background:#e7dec9;color:#102a32">Prêt à empaqueter</span>';
     return `<tr><td>${kindLbl}</td><td><code>${esc(it.id)}</code>${it.layout?` <small class="muted">/ ${esc(it.layout)}</small>`:''}</td><td>${esc(it.version||'— (aucune)')}</td><td>${statusBadge}</td></tr>`;
