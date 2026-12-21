@@ -11,7 +11,7 @@
 --     alongside the unchanged human safety-car system (safetyCarKey / paceKmh)
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.2.0'
+local VERSION = 'GDSP-RS 1.2.1'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -755,6 +755,7 @@ local lastPenBroadcastAt = -10
 local lastContact = -100
 local pend = { key = nil, seq = -1, at = 0, last = 0 }
 local presence = {}
+local resync = { from = nil, at = -99 } -- salut recu d'un script (re)demarre
 local stats = { sent = 0, got = 0, stale = 0 }
 local lastCmdSeqProcessed = 0
 local outboxStateDirty = false
@@ -1274,7 +1275,13 @@ local function onStateEvent(sender, d)
     presence[from] = true
     safeLog(string.format('online script active on car %d', from))
   end
-  if d.seq == 0 then return end
+  if d.seq == 0 then
+    -- Salut d'un script qui vient de (re)demarrer : ses compteurs repartent de zero.
+    -- On oublie ses anciens numeros d'actions et on lui renvoie l'etat et les reglages.
+    lastSeenActionSeq[from] = nil
+    resync.from, resync.at = from, uiTime
+    return
+  end
   if d.seq < S.seq or (d.seq == S.seq and from >= S.from) then return end
   if d.tStart > clock() + 4000 then
     stats.stale = stats.stale + 1
@@ -1440,7 +1447,7 @@ do
 
   local ok2, s2, a2 = pcall(function()
     return ac.OnlineEvent({
-      ac.StructItem.key('gdspRsC2'),
+      ac.StructItem.key('gdspRsC3'),
       cfgSeq = ac.StructItem.uint16(),
       flags = ac.StructItem.uint16(),
       flags2 = ac.StructItem.uint16(),
@@ -1452,7 +1459,7 @@ do
       rowAlignTolM = ac.StructItem.uint8(),
       formationLaps = ac.StructItem.uint8(),
       shortDistanceM = ac.StructItem.uint16(),
-      shortSec = ac.StructItem.uint8(),
+      shortSec = ac.StructItem.uint16(),
       accelZoneStart = ac.StructItem.unorm16(),
       greenLineSpline = ac.StructItem.unorm16(),
       oneToGoSpline = ac.StructItem.unorm16(),
@@ -1481,7 +1488,7 @@ do
       fastKmh = ac.StructItem.uint8(),
       fastPct = ac.StructItem.uint8(),
       slowKmh = ac.StructItem.uint8(),
-      bunchM = ac.StructItem.uint8(),
+      bunchM = ac.StructItem.uint16(),
       aiPaceCode = ac.StructItem.uint8(),
       aiPaceModel = ac.StructItem.string(48),
     }, onCfgEvent)
@@ -1700,6 +1707,9 @@ local function sortGridOrder(cars)
 end
 
 local function startFormation(reason)
+  -- Jamais de formation hors course (sauf mode test everySession) : en qualif,
+  -- elle afficherait le drapeau jaune sans limiteur.
+  if not isRollingSessionActive() then return false end
   local cars = activeCars()
   local order, s0 = sortGridOrder(cars)
   if #order == 0 then return false end
@@ -3218,6 +3228,24 @@ function script.update(dt)
       p.seq, p.tStart, p.s0, p.phase, p.reason, p.flags, p.n = 0, 0, 0, PHASE_IDLE, 0, 0, 0
       for i = 0, ORDER_MAX - 1 do p.order[i] = NONE end
       sendStateEvt(nil, false)
+    end
+
+    if resync.from ~= nil then
+      if uiTime - resync.at > 5 then
+        resync.from = nil
+      elseif uiTime - resync.at >= 0.3 then
+        -- Un seul pilote repond : le plus petit identifiant connecte, hors nouveau venu.
+        local me0 = ac.getCar(0)
+        local mySid, lowest = me0 and me0.sessionID or nil, nil
+        for id in pairs(activeCars()) do
+          if id ~= resync.from and (lowest == nil or id < lowest) then lowest = id end
+        end
+        if mySid ~= nil and mySid == lowest then
+          if S.seq > 0 then outboxStateDirty = true end
+          if cfgSeq > 0 then outboxCfgDirty = true end
+        end
+        resync.from = nil
+      end
     end
 
     flushOutbox()

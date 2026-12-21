@@ -415,7 +415,7 @@ test('Exécution réelle Lua (lua_pcall) : rolling_start.lua initialise, exclut 
     -- La Pace Car IA (sessionID 10) est exclue de S.order : le vrai poleman (sessionID 20) est P1
     assert(S.order[1] == 20 and S.order[2] == 21, 'Pace Car exclue de S.order : ' .. tostring(S.order[1]))
     assert(H.ai().mode == 'ai', 'Pace Car pilotée en mode AI=fixed')
-    -- Synchro réseau gdspRsC2 stricte (avec aiPaceModel) sans crash FFI
+    -- Synchro réseau gdspRsC3 stricte (avec aiPaceModel) sans crash FFI
     H.broadcastCfg(H.cfg())
     script.update(0.2)
     assert(H.lastError() == nil, 'aucune erreur FFI dans flushOutbox : ' .. tostring(H.lastError()))
