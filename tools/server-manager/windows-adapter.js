@@ -51,11 +51,17 @@ function createWindowsAdapter({platform=process.platform,run=runFile,launch=spaw
  async function powershell(script,env,timeout=10000){return run('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',script],{timeout,maxBuffer:1024*1024,windowsHide:true,...(env?{env:{...process.env,...env}}:{})});}
  return {
   async list(){guard();const {stdout}=await powershell(SCRIPT);const rows=JSON.parse(stdout);if(!Array.isArray(rows))throw Error('Liste de processus illisible.');return rows;},
-  async start({exe,args,cwd}){
+  async start({exe,args,cwd,logFile}){
    guard();if(!Array.isArray(args)||args.length!==4||args[0]!=='-c'||args[2]!=='-e')throw Error('Arguments invalides.');
    // Lancement direct acServer : ne reproduit pas nécessairement le wrapper CM.
-   const child=launch(exe,args,{cwd,detached:true,windowsHide:true,stdio:'ignore',shell:false});
-   await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});child.unref();
+   // Avec logFile (GDSP Race Control), la sortie d'acServer va dans ce fichier.
+   let fd=null;
+   if(logFile){const fs=require('node:fs');fd=fs.openSync(logFile,'a');}
+   try{
+    const child=launch(exe,args,{cwd,detached:true,windowsHide:true,stdio:fd===null?'ignore':['ignore',fd,fd],shell:false});
+    await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve);});child.unref();
+    return {pid:child.pid};
+   }finally{if(fd!==null)require('node:fs').closeSync(fd);}
   },
   async stopVerified({pid,creationTime,executablePath,commandHash}){
    guard();if(!Number.isSafeInteger(pid)||pid<1||typeof creationTime!=='string'||typeof executablePath!=='string'||!/^[a-f0-9]{64}$/.test(commandHash))throw Error('Identité invalide.');

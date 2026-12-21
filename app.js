@@ -1295,6 +1295,20 @@ function getCmController(root,backupRoot){
   if(!cmController)cmController=new (require('./tools/server-manager/controller').ServerController)(root,require('./tools/server-manager/windows-adapter').createWindowsAdapter(),require('./tools/server-manager/pending-store').store(backupRoot));
   return cmController;
 }
+// --- GDSP Race Control : événements serveur, lancement/arrêt de CM1-CM2 avec journal ---
+require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
+  verifyAdmin,
+  exclusive:cmExclusive,
+  dataDir:process.env.RC_ENGINE_DIR?path.resolve(process.env.RC_ENGINE_DIR):path.join(ROOT,'data','race-control-engine'),
+  serverRoot:()=>String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),
+  sourceRoots:()=>require('./tools/lib/content-roots').allContentRoots(),
+  controlEnabled:()=>process.env.GDSP_CM_CONTROL_ENABLED==='1',
+  presetConfig:async id=>{
+    const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
+    if(!root||!path.isAbsolute(root))return null;
+    try{return (await require('./tools/server-manager/presets').readFiles(root,id)).config;}catch(_){return null;}
+  }
+});
 app.post('/api/server-manager/presets/:id/reconcile-stopped',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

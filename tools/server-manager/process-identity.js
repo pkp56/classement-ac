@@ -34,7 +34,9 @@ function normalized(p,base){
 function identify({root,processes}){
  if(typeof root!=='string'||!path.win32.isAbsolute(root)||!Array.isArray(processes))throw new Error('Paramètres invalides');
  const executable=normalized(path.win32.join(root,'acServer.exe'),root);
- const targets={local1:'SERVER_00',local2:'SERVER_01'},found={local1:[],local2:[]},unknown=[];
+ // Deux origines possibles par serveur : le preset Content Manager, ou les
+ // fichiers écrits par GDSP Race Control (gdsp-race-control\cm1 ou cm2).
+ const targets={local1:[path.win32.join('presets','SERVER_00'),path.win32.join('gdsp-race-control','cm1')],local2:[path.win32.join('presets','SERVER_01'),path.win32.join('gdsp-race-control','cm2')]},found={local1:[],local2:[]},unknown=[];
  for(const p of processes){
    // Un acServer sans chemin fiable peut être l'un des nôtres : bloquer.
    if(!p||!Number.isSafeInteger(p.pid)||p.pid<1||!p.executablePath||!p.commandLine){unknown.push({reason:'identité indisponible'});continue;}
@@ -50,14 +52,17 @@ function identify({root,processes}){
      }
    }
    if(cfg.length!==1||entry.length!==1){unknown.push({reason:'arguments ambigus'});continue;}
-   let matched=null;
-   for(const [id,preset] of Object.entries(targets)){
-     const dir=path.win32.join(root,'presets',preset);
-     if(normalized(cfg[0],root)===normalized(path.win32.join(dir,'server_cfg.ini'),root)&&normalized(entry[0],root)===normalized(path.win32.join(dir,'entry_list.ini'),root)){matched=id;break;}
+   let matched=null,origin=null;
+   for(const [id,dirs] of Object.entries(targets)){
+     for(const rel of dirs){
+       const dir=path.win32.join(root,rel);
+       if(normalized(cfg[0],root)===normalized(path.win32.join(dir,'server_cfg.ini'),root)&&normalized(entry[0],root)===normalized(path.win32.join(dir,'entry_list.ini'),root)){matched=id;origin=rel.startsWith('presets')?'cm':'gdsp';break;}
+     }
+     if(matched)break;
    }
    if(!matched){unknown.push({reason:'préréglage inconnu'});continue;}
    if(typeof p.creationTime!=='string'||!p.creationTime||!Number.isFinite(Date.parse(p.creationTime))){unknown.push({reason:'date de création indisponible'});continue;}
-   found[matched].push({pid:p.pid,creationTime:p.creationTime});
+   found[matched].push({pid:p.pid,creationTime:p.creationTime,origin});
  }
  const ambiguous=unknown.length>0||found.local1.length>1||found.local2.length>1;
  return {ambiguous,servers:{local1:found.local1,local2:found.local2},unknown};
