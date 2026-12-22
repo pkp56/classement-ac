@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.5.0'
+local VERSION = 'GDSP-RS 1.5.1'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -3562,7 +3562,9 @@ function script.update(dt)
     end
 
     -- Auto-formation : lance le tour de formation tout seul après un délai
-    if S.phase == PHASE_IDLE and cfg.autoFormation == 1 and cfg.enabled == 1 then
+    -- ...mais jamais avant l'extinction des feux d'AC (voitures encore bloquées sur la grille).
+    if S.phase == PHASE_IDLE and cfg.autoFormation == 1 and cfg.enabled == 1
+      and not (sessionType() == RACE and (sim.timeToSessionStart or 0) > 0) then
       local nCars = 0
       for _ in pairs(cars) do nCars = nCars + 1 end
       if nCars > 0 then

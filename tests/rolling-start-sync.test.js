@@ -181,6 +181,13 @@ test('Rolling start : la formation automatique ne part pas en qualif, même avec
     end
     if not started then FAIL('formation automatique absente en course') end
   `);
+  // Feux d'AC encore allumés : pas de formation (ni de pace car) avant l'extinction.
+  runLua("SIM.timeToSessionStart = 30000; CFG_OVERRIDES = { autoFormation = 1 }", `
+    TICK(8.0)
+    for _, p in ipairs(SENT('gdspRsS2')) do
+      if p.seq > 0 then FAIL('formation lancée avant l’extinction des feux') end
+    end
+  `);
 });
 
 test('Rolling start : shortSec et bunchM tiennent sur le réseau jusqu’à leur maximum', () => {
@@ -231,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.5.0');
+  assert.equal(body.v, 'GDSP-RS 1.5.1');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
