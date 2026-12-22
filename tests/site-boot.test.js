@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=247/);
+  assert.match(indexSource, /site\.js\?v=248/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=247/);
+  assert.match(indexSource, /site\.js\?v=248/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4851,4 +4851,18 @@ test('Format par manche : affiché au calendrier (PC et mobile) et conservé par
   const mobile=require('../mobile/mobile');
   const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],customCalendar:{'2027-02-10':[{track:'spa_1970'}]},roundFormats:{'2027-02-10':'3 × 20 minutes'},eventInfo:{}}});
   assert.match(html,/3 × 20 minutes/);
+});
+
+test('Calendrier : circuit choisi dans le catalogue et date modifiable',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=true;customCalendar=null;localModsCatalog={tracks:[{id:'zandvoort_1975',trackId:'zandvoort_1975',layoutId:'',name:'Zandvoort 1975',country:'Pays-Bas',length:'4.2 km'}]};eventContext.data.roundFormats={}",sandbox);
+  let answers=['2027-02-10','zandvoort_1975','3 × 20 minutes'];sandbox.prompt=()=>answers.shift()??null;
+  await vm.runInContext('addRound()',sandbox);
+  const entry=JSON.parse(vm.runInContext("JSON.stringify(calendarRoundTracks(customCalendar['2027-02-10']))",sandbox));
+  assert.equal(entry[0].trackName,'Zandvoort 1975','le nom du catalogue est repris');
+  assert.equal(vm.runInContext("roundFormatFor('2027-02-10')",sandbox),'3 × 20 minutes');
+  answers=['2027-02-17'];await vm.runInContext("movePlannedRound('2027-02-10')",sandbox);
+  assert.equal(vm.runInContext("!!customCalendar['2027-02-10']",sandbox),false);
+  assert.equal(vm.runInContext("calendarRoundTracks(customCalendar['2027-02-17'])[0].trackId",sandbox),'zandvoort_1975');
+  assert.equal(vm.runInContext("roundFormatFor('2027-02-17')",sandbox),'3 × 20 minutes','le format suit la date');
 });
