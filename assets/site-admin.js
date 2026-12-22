@@ -479,20 +479,37 @@ function calendarTrackEntries(form,catalog){
 // PC serveur (comme « Ajouter la manche sélectionnée » de Plateau). Sans elle,
 // seul l'emplacement « fiche partielle » apparaissait dans l'onglet Circuit.
 async function importCalendarFiches(day,entries){
-  if(!backendMulti||!eventContext||!Array.isArray(entries)||!entries.length)return 0;
+  const out={count:0,issues:[]};
+  if(!backendMulti||!eventContext||!Array.isArray(entries)||!entries.length)return out;
   eventContext.data=eventContext.data||{};
   const number=nextCircuitRoundNumber(eventContext.data,day);
-  let count=0;
   for(const e of entries){
     const trackId=String(e.trackId||e.track||'').split('/')[0];if(!trackId)continue;
     const layoutId=String(e.layoutId||(String(e.track||'').includes('/')?String(e.track).split('/').slice(1).join('/'):''));
+    const label=e.trackName||trackId+(layoutId?' / '+layoutId:'');
     try{
       const imp=await requestLocalCircuitImport({id:trackId+(layoutId?'/'+layoutId:''),trackId,layoutId,name:e.trackName||''},day,number);
-      if(imp?.round){upsertLocalCircuitRound(eventContext.data,{...imp.round,round:number,label:`M${number}`});count++;}
-    }catch(_){/* fiche partielle conservée */}
+      if(imp?.round){
+        upsertLocalCircuitRound(eventContext.data,{...imp.round,round:number,label:`M${number}`});out.count++;
+        if(imp.round.technicalUnavailable)out.issues.push(`${label} : fiche partielle (${localCircuitImportIssue(imp,'')})`);
+      }else out.issues.push(`${label} : ${localCircuitImportIssue(imp,'')}`);
+    }catch(error){out.issues.push(`${label} : ${error.message||String(error)}`);}
   }
-  if(count){circuitsCache=null;circuitsError='';}
-  return count;
+  if(out.count){circuitsCache=null;circuitsError='';}
+  return out;
+}
+// Dit, circuit par circuit, ce que le PC serveur n'a pas pu lire.
+function calendarFicheNotice(result,okMessage){
+  if(result.issues.length)adminNotice('Fiche Circuit incomplète :\n'+result.issues.join('\n'));
+  else if(okMessage&&result.count)adminNotice(okMessage);
+}
+// Relit la fiche d'un circuit déjà au calendrier (bouton ↻ de Gérer les manches).
+async function reimportCalendarFiche(dateKey,trackIndex){
+  const entry=calendarRoundTracks(customCalendar?.[dateKey])[trackIndex];
+  if(!entry)return;
+  const result=await importCalendarFiches(String(dateKey).slice(0,10),[entry]);
+  saveState();render();
+  calendarFicheNotice(result,'✓ Fiche Circuit complète relue sur le PC serveur.');
 }
 async function addRound(){
   const catalog=await calendarTrackCatalog();
@@ -510,8 +527,9 @@ async function addRound(){
   customCalendar[d]=mergeCalendarRoundTracks(customCalendar[d],entries);
   const fmt=String(form.fmt||'').trim().slice(0,100);
   if(fmt&&eventContext){eventContext.data=eventContext.data||{};eventContext.data.roundFormats={...(eventContext.data.roundFormats||{}),[d]:fmt};}
-  await importCalendarFiches(d,entries);
+  const fiches=await importCalendarFiches(d,entries);
   saveState();render();
+  calendarFicheNotice(fiches);
 }
 // Change la date d'une manche programmée (son format suit).
 async function movePlannedRound(dateKey){
@@ -568,8 +586,9 @@ async function addCircuitToPlannedRound(dateKey){
   if(!entries.length)return;
   customCalendar=customCalendar||{};
   customCalendar[dateKey]=mergeCalendarRoundTracks(customCalendar[dateKey],entries);
-  await importCalendarFiches(String(dateKey).slice(0,10),entries);
+  const fiches=await importCalendarFiches(String(dateKey).slice(0,10),entries);
   saveState();render();
+  calendarFicheNotice(fiches);
 }
 function removeCircuitFromPlannedRound(dateKey,trackIndex){
   if(!customCalendar||!dateKey||!customCalendar[dateKey])return;
@@ -3531,7 +3550,7 @@ function admin(){
         const safeDt=esc(String(dt).replace(/'/g,"\\'"));
         const tracksList=calendarRoundTracks(val);
         const chips=tracksList.length>1
-          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
+          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
           :'';
         return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||calendarRoundLabel(val))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc(calendarRoundLabel(val))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button><button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div></div>`;
       }).join('')
