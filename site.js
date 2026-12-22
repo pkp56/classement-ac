@@ -3041,10 +3041,10 @@ function circuit(){
     ['Plateau', isLolaEvent() ? 'Lola T290' : ((eventContext && eventContext.name) || '—')],
     ['Configuration', round.layout || 'Non précisée'],
     ['Longueur annoncée',round.officialLengthM?nb(round.officialLengthM,0)+' m':round.officialLength||'—'],
-    ['Largeur',/^\d+(?:[.,]\d+)?$/.test(round.width)?round.width+' m':round.width||'—'],
+    ['Coordonnées GPS', round.gps || 'Non communiquées'],
     ['Places aux stands',round.pitboxes||'—'],
     ['Lieu',[round.city,round.country].filter(Boolean).join(', ')||'—'],
-    ['Coordonnées GPS', round.gps || 'Non communiquées'],
+    ['Largeur',/^\d+(?:[.,]\d+)?$/.test(round.width)?round.width+' m':round.width||'—'],
     ['Auteur du mod', round.author || 'Non communiqué']
   ];
   const statusChip = `<span class="cir-status ${isDone ? 'done' : ''}">${circuitStatusLabel(round)}</span>`;
