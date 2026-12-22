@@ -1787,7 +1787,15 @@ pcall(ac.onSessionStart, onSessionReset)
 
 -- ── Continuous Distance & Pace Tracking ──────────────────────────────────────
 local function paceDistM()
-  return math.max(0, (clock() - S.tStart) / 1000) * (cfg.paceKmh / 3.6)
+  local t, v = math.max(0, (clock() - S.tStart) / 1000), cfg.paceKmh / 3.6
+  -- Depart arrete aux feux : le pace car accelere (2,5 m/s2) jusqu'a paceKmh.
+  -- Neutralisation ou formation lancee par l'admin : le peloton roule deja.
+  if S.reason == REASON_LIGHTS or S.reason == REASON_AUTO then
+    local tRamp = v / 2.5
+    if t < tRamp then return 1.25 * t * t end
+    return v * (t - tRamp / 2)
+  end
+  return t * v
 end
 
 local function paceSpline()
@@ -3982,6 +3990,8 @@ function script.draw3D()
       return
     end
     local s = paceSpline()
+    -- Fantome dessine devant la pole : sinon il demarre dans la voiture du leader.
+    if cfg.aiPaceMode == 'ghost' then s = frac(s + cfg.aiPaceLeadM / trackLen()) end
     local ghost = G_AI.ghostDraw(true, s)
     if cfg.hideHudWhenAppOpen == 1 and bridge and bridge.appVisible == 1 and appRecentlyAlive(bridge) then
       return

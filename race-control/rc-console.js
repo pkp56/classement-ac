@@ -267,6 +267,14 @@
     });
     $('rcFromSlot').append(...[1, 2, 3, 4].map(n => el('option', { value: n }, 'Emplacement ' + n)));
   }
+  const ghostModelInput = () => document.querySelector('[data-rc="aiPaceModel"]');
+  const hasCar = id => ((S.inventory && S.inventory.cars) || []).some(c => c.id === id);
+  function checkGhostModel() {
+    const f = $('eventForm').elements, mode = document.querySelector('[data-rc="aiPaceMode"]'), model = ghostModelInput();
+    if (f.rcMode.value !== 'event' || !mode || mode.value !== 'ghost' || !model || model.value.trim()) return;
+    model.focus();
+    throw new Error('Choisis le modèle du pace car fantôme : une voiture que tous les pilotes ont installée.');
+  }
   function setRcSettings(cfg) {
     const all = { ...ENC.CFG_DEFAULTS, ...(cfg || {}) };
     for (const node of document.querySelectorAll('[data-rc]')) {
@@ -274,6 +282,9 @@
       if (node.type === 'checkbox') node.checked = Number(v) === 1;
       else node.value = v === undefined || v === null ? '' : String(v);
     }
+    // Modèle d'origine du script absent du contenu : champ vide, à choisir.
+    const model = ghostModelInput();
+    if (model && model.value === ENC.CFG_DEFAULTS.aiPaceModel && !hasCar(model.value)) model.value = '';
     markRcChanges();
   }
   function readRcSettings() {
@@ -282,7 +293,7 @@
       const k = node.dataset.rc, def = ENC.CFG_DEFAULTS[k];
       if (node.type === 'checkbox') out[k] = node.checked ? 1 : 0;
       else if (node.type === 'number' || typeof def === 'number') { const n = Number(node.value); out[k] = node.value === '' || !Number.isFinite(n) ? def : n; }
-      else out[k] = node.value;
+      else out[k] = k === 'aiPaceModel' ? node.value.trim() || def : node.value;
     }
     return out;
   }
@@ -395,6 +406,7 @@
   $('eventForm').addEventListener('submit', async e => {
     e.preventDefault();
     try {
+      checkGhostModel();
       const out = await post('/api/rc/events', readForm());
       S.editing = null; flash('Événement « ' + out.event.name + ' » enregistré.');
       await loadState(); show('events');
