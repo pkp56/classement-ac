@@ -652,6 +652,12 @@ function calendarRoundTracks(entry){
   }
   return out;
 }
+// Format choisi pour une manche (ex. « 3 × 20 minutes »), par date AAAA-MM-JJ.
+function roundFormatFor(dateKey,ev){
+  const map=(ev||eventContext)?.data?.roundFormats,key=String(dateKey||'').slice(0,10);
+  const v=map&&typeof map==='object'?map[key]:'';
+  return typeof v==='string'?v.trim().slice(0,100):'';
+}
 function calendarRoundLabel(entry){
   const list=calendarRoundTracks(entry);
   if(!list.length)return 'Circuit à annoncer';
@@ -1918,11 +1924,11 @@ function eventHome(){
       const video=eventVideoFor(r.number,raceIdx+1);
       return `${video?`<a class="btn secondary small" href="/evenements/${encodeURIComponent(ev.slug||currentSlug)}/replay" aria-label="Regarder la vidéo de la course ${raceIdx+1} de la manche ${r.number}">▶ Course ${raceIdx+1}</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`;
     }).join('');
-    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
+    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(r.date,ev)?esc(roundFormatFor(r.date,ev))+' · ':''}${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${esc(p.track)}</b> &nbsp; <span class="muted">· Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${esc(p.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(p.date,ev)?esc(roundFormatFor(p.date,ev))+' · ':''}Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
   });
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
@@ -4348,6 +4354,10 @@ async function saveRemote(){
   if(Array.isArray(baseData.ahEntrants))payload.ahEntrants=baseData.ahEntrants;
   if(baseData.ahEntrantsServer)payload.ahEntrantsServer=baseData.ahEntrantsServer;
   if(baseData.posterImage)payload.posterImage=baseData.posterImage;
+  // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
+  // par manche) : sans elles, une sauvegarde des résultats les effacerait.
+  if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
+  for(const key of ['posterLayout','rankRanking','roundFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
