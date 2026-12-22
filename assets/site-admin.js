@@ -57,11 +57,11 @@ const BRIEFING_LINKS=[
   {key:'circuit',icon:'flag',label:'Circuit',hint:'Adresse de téléchargement du circuit'},
   {key:'voiture',icon:'car',label:'Voiture',hint:'Adresse de téléchargement du mod'}
 ];
-function insertBriefingLink(key){
+async function insertBriefingLink(key){
   const def=BRIEFING_LINKS.find(item=>item.key===key);
   const area=document.getElementById('evinfo-briefing');
   if(!def||!area)return;
-  const url=window.prompt(def.hint+' (https://…)');
+  const url=await adminAsk(def.hint+' (https://…)','',{title:'Lien '+def.label,submit:'Insérer'});
   if(!url)return;
   const token=`[${def.label}] <${url.trim()}>`;
   const start=area.selectionStart??area.value.length,end=area.selectionEnd??start;
@@ -95,15 +95,15 @@ async function adminLogin(){
       const j=await r.json().catch(()=>({}));
       adminLoginErrorMsg=`Protection anti brute-force active : trop de tentatives depuis cette adresse. Réessayez dans environ ${mins} minute${mins>1?'s':''} (${retrySec} s).`;
       const box=document.getElementById('admin-login-status');if(box){box.textContent=adminLoginErrorMsg;box.style.display='block';}
-      alert(j.error?`${j.error} (attente : ~${mins} min)`:adminLoginErrorMsg);
+      adminNotice(j.error?`${j.error} (attente : ~${mins} min)`:adminLoginErrorMsg);
       return;
     }
-    if(r.status>=500){alert('Serveur de connexion temporairement indisponible. Réessayez dans quelques instants.');return}
+    if(r.status>=500){adminNotice('Serveur de connexion temporairement indisponible. Réessayez dans quelques instants.');return}
     const j=await r.json();
     if(!r.ok||!j.authenticated){
       adminLoginErrorMsg=j.error||j.message||'Identifiant ou mot de passe incorrect.';
       const box=document.getElementById('admin-login-status');if(box){box.textContent=adminLoginErrorMsg;box.style.display='block';}
-      alert(adminLoginErrorMsg);
+      adminNotice(adminLoginErrorMsg);
       return;
     }
     adminToken=true;
@@ -113,7 +113,7 @@ async function adminLogin(){
     adminAuth=true;
     adminUser=j.user||'Direction de course';
     if(backendError)await detectBackend();
-    if(j.warning)alert('⚠ Connexion en mode secours :\n\n'+j.warning);
+    if(j.warning)adminNotice('⚠ Connexion en mode secours :\n\n'+j.warning);
     try{
       if(backendMulti){
         const slugToLoad=currentSlug||(events.find(e=>e.kind==='championship')||events.find(e=>e.kind!=='archive')||events[0]||{}).slug;
@@ -121,14 +121,14 @@ async function adminLogin(){
       }else await loadRemoteLegacy();
     }catch(e){}
     render()
-  }catch(e){alert('Erreur de connexion : '+e.message)}
+  }catch(e){adminNotice('Erreur de connexion : '+e.message)}
 }
 async function adminLogout(){
   try{
     const r=await apiPost('/api/admin/logout',{});
     if(!r.ok)throw Error('HTTP '+r.status);
     adminToken=null;adminAuth=false;adminUser='';render();
-  }catch(e){alert('Déconnexion non confirmée. Réessaie avant de quitter ce poste.');}
+  }catch(e){adminNotice('Déconnexion non confirmée. Réessaie avant de quitter ce poste.');}
 }
 async function doSaveRemote(){
   const el=document.getElementById('save-status');
@@ -161,7 +161,7 @@ function findExistingSessionIndex(dateVal,typeVal,trackVal){
 function importSessionJson(text,fileName,opts){
   opts=opts||{};
   let j;
-  try{j=JSON.parse(text)}catch(e){if(!opts.silent)alert('Fichier JSON invalide : '+e.message);return false}
+  try{j=JSON.parse(text)}catch(e){if(!opts.silent)adminNotice('Fichier JSON invalide : '+e.message);return false}
   try{
     function driverFrom(obj){const drv=obj.Driver||obj.driver||{};const guid=drv.Guid||obj.DriverGuid||obj.Guid||'';const name=clean(drv.Name||obj.DriverName||'').trim();return {id:pseudonymizeGuid(guid||name+'|'+(obj.CarId||obj.Model||Math.random())),name,team:clean(drv.Team||obj.Team||'')||'',skin:clean(obj.Skin||name||''),model:obj.Model||obj.CarModel}}
     function clean(v){return String(v||'').replace(/7656119\d{10}/g,m=>pseudonymizeGuid(m))}
@@ -172,12 +172,12 @@ function importSessionJson(text,fileName,opts){
     }
     // Si le JSON est un export AH "Results" object imbriqué (Sessions.Events.Sessions.Results), extraire automatiquement
     if(!j.Type&&j.Results){j=j.Results}
-    if(!j.Type){if(!opts.silent)alert('Ce fichier JSON ne semble pas être un résultat de session Assetto Corsa (champ Type/Date manquant). Utilise un fichier /results/download/*.json ou l\'export session AH.');return false}
-    if(j.Type==='PRACTICE'){if(!opts.silent)alert('Les sessions PRACTICE ne sont pas importées.');return false}
+    if(!j.Type){if(!opts.silent)adminNotice('Ce fichier JSON ne semble pas être un résultat de session Assetto Corsa (champ Type/Date manquant). Utilise un fichier /results/download/*.json ou l\'export session AH.');return false}
+    if(j.Type==='PRACTICE'){if(!opts.silent)adminNotice('Les sessions PRACTICE ne sont pas importées.');return false}
     // Filtre "test"
     const serverName=String(j.ServerName||j.Name||''), trackName=String(j.TrackName||'');
-    if(/\btest\b/i.test(serverName+' '+trackName)){if(!opts.silent)alert('Session ignorée (nom contient "test").');return false}
-    if(!j.Date){if(!opts.silent)alert('Date manquante dans le JSON, session ignorée.');return false}
+    if(/\btest\b/i.test(serverName+' '+trackName)){if(!opts.silent)adminNotice('Session ignorée (nom contient "test").');return false}
+    if(!j.Date){if(!opts.silent)adminNotice('Date manquante dans le JSON, session ignorée.');return false}
 
     const cars={};toArr(j.Cars).forEach(c=>{if(c&&c.CarId!=null)cars[c.CarId]=driverFrom(c)});
     const pickMeta=(obj)=>{
@@ -216,7 +216,7 @@ function importSessionJson(text,fileName,opts){
         :(lapBest??0);
       return {id:meta.id,name:meta.name,team:meta.team||'',skin:meta.skin||'',model:meta.model||'',grid:(typeof r.GridPosition==='number')?r.GridPosition:null,laps:r.NumLaps||0,best,time:r.TotalTime,disqualified:!!r.Disqualified,hasPenalty:!!r.HasPenalty,penaltyTime:r.PenaltyTime||0,lapPenalty:r.LapPenalty||0};
     }).filter(Boolean);
-    if(!results.length){if(!opts.silent)alert('Aucun pilote dans ce fichier, session ignorée.');return false}
+    if(!results.length){if(!opts.silent)adminNotice('Aucun pilote dans ce fichier, session ignorée.');return false}
 
     const events=toArr(j.Events).filter(e=>e&&(e.Type||e.type)==='COLLISION_WITH_CAR').map(e=>{
       const a=cars[e.CarId]||(e.Driver?driverFrom({Driver:e.Driver,CarId:e.CarId}):null);
@@ -309,9 +309,9 @@ function importSessionJson(text,fileName,opts){
       opts.outMeta.bestLapsCount=finalResults.filter(r=>Number.isFinite(r.best)&&r.best>0&&r.best<99999999).length;
       opts.outMeta.sectorsLapsCount=finalLaps.filter(l=>Array.isArray(l.sectors)&&l.sectors.length).length;
     }
-    if(!opts.silent){saveState();alert(`Import réussi : ${j.Type} du ${sess.date} (${finalResults.length} pilotes).`);render()}
+    if(!opts.silent){saveState();adminNotice(`Import réussi : ${j.Type} du ${sess.date} (${finalResults.length} pilotes).`);render()}
     return true;
-  }catch(err){console.error('import error',err);if(!opts.silent)alert('Erreur d\'import : '+err.message);return false}
+  }catch(err){console.error('import error',err);if(!opts.silent)adminNotice('Erreur d\'import : '+err.message);return false}
 }
 function handleImport(ev){
   const f=ev.target.files[0];if(!f)return;
@@ -360,25 +360,25 @@ async function qualifyConduct(key){
   const [rj,sj,id]=String(key).split(':');
   const session=rounds()[Number(rj)]?.sessions[Number(sj)];
   const driver=session?.results.find(r=>r.id===id);
-  if(!session||session.type!=='RACE'||!driver)return alert('Course ou pilote introuvable.');
+  if(!session||session.type!=='RACE'||!driver)return adminNotice('Course ou pilote introuvable.');
   const existing=penMap[key]||{};
-  const answer=prompt(`Propreté — ${driver.name}\nDécision existante : ${existing.note||'(aucune)'}\n\nNombre d’incidents distincts à qualifier (0 = course examinée, aucune faute retenue). Ne compte pas deux fois avertissement et temps pour un même incident.\nAnnuler : aucune modification.`,String(existing.conduct?.incidents?.length??1));
+  const answer=await adminAsk(`Propreté — ${driver.name}\nDécision existante : ${existing.note||'(aucune)'}\n\nNombre d’incidents distincts à qualifier (0 = course examinée, aucune faute retenue). Ne compte pas deux fois avertissement et temps pour un même incident.\nAnnuler : aucune modification.`,String(existing.conduct?.incidents?.length??1));
   if(answer===null)return;
   const count=Number(answer);
-  if(answer.trim()===''||!Number.isInteger(count)||count<0||count>20)return alert('Nombre entier attendu entre 0 et 20.');
+  if(answer.trim()===''||!Number.isInteger(count)||count<0||count>20)return adminNotice('Nombre entier attendu entre 0 et 20.');
   const codes=['warning','minor','major','severe','dq'],incidents=[];
   for(let i=0;i<count;i++){
-    const choice=prompt(`Incident ${i+1}/${count}\n1=Avertissement (−5)\n2=Légère (−10)\n3=Importante (−20)\n4=Grave / mise en danger (−35)\n5=DQ pour comportement (−50)\nUne DQ technique n’est pas une faute de conduite.`, '3');
+    const choice=await adminAsk(`Incident ${i+1}/${count} : gravité. Une DQ technique n’est pas une faute de conduite.`,'3',{type:'choice',options:[{value:'1',label:'1 · Avertissement (−5)'},{value:'2',label:'2 · Légère (−10)'},{value:'3',label:'3 · Importante (−20)'},{value:'4',label:'4 · Grave / mise en danger (−35)'},{value:'5',label:'5 · DQ pour comportement (−50)'}]});
     if(choice===null)return;
     const severity=codes[Number(choice)-1];
-    if(!severity||!/^([1-5])$/.test(choice.trim()))return alert('Choix invalide : aucune modification.');
+    if(!severity||!/^([1-5])$/.test(choice.trim()))return adminNotice('Choix invalide : aucune modification.');
     const returned=confirm(`Incident ${i+1} : attente / position rendue explicitement validée ?\nOK = oui ; Annuler = non. Ce n’est pas une détection automatique.`);
     const intentional=confirm(`Incident ${i+1} : acte volontaire retenu par la commission ?\nOK = oui ; Annuler = non.\nPas d’atténuation pour acte volontaire, faute grave ou DQ de conduite.`);
     incidents.push({severity,returned,intentional});
   }
-  const reason=prompt('Motif de l’examen (obligatoire). Précise la responsabilité, la règle, les exceptions et les éventuels doublons. Les fautes non liées à la conduite peuvent être examinées avec 0 incident.',existing.conduct?.reason||'');
+  const reason=await adminAsk('Motif de l’examen (obligatoire). Précise la responsabilité, la règle, les exceptions et les éventuels doublons. Les fautes non liées à la conduite peuvent être examinées avec 0 incident.',existing.conduct?.reason||'');
   if(reason===null)return;
-  if(!reason.trim())return alert('Motif obligatoire : aucune modification.');
+  if(!reason.trim())return adminNotice('Motif obligatoire : aucune modification.');
   const review={version:1,reviewed:true,incidents,reason:reason.trim(),reviewedAt:new Date().toISOString(),reviewedBy:adminUser||'Commission'};
   const next={...existing,conduct:review};
   const preview=GDSPGlobalRating.conduct(next);
@@ -392,9 +392,9 @@ async function qualifyConduct(key){
     const saved=await response.json();
     const persisted=(saved.data||saved.championship||saved).penMap?.[key]?.conduct;
     if(GDSPGlobalRating.reviewSignature(persisted)!==GDSPGlobalRating.reviewSignature(review))throw new Error('Le serveur ne restitue pas la qualification enregistrée. Vérifier la conservation du champ conduct dans le backend.');
-    alert('Examen de propreté enregistré et relu sur le serveur.');
+    adminNotice('Examen de propreté enregistré et relu sur le serveur.');
   }
-  catch(error){alert('Examen conservé localement, mais sauvegarde serveur échouée : '+error.message+'. Réessaie avec Données → Enregistrer sur le serveur avant de fermer la page.');}
+  catch(error){adminNotice('Examen conservé localement, mais sauvegarde serveur échouée : '+error.message+'. Réessaie avec Données → Enregistrer sur le serveur avant de fermer la page.');}
   render();
 }
 function clearConduct(key){
@@ -439,26 +439,29 @@ function submitChampPointsAdj(sign){
   const ptsEl=document.getElementById('champ-pts-delta');
   const noteEl=document.getElementById('champ-pts-note');
   const drvId=drvEl?drvEl.value:'';
-  if(!drvId){alert('Sélectionne d\'abord un pilote.');return;}
+  if(!drvId){adminNotice('Sélectionne d\'abord un pilote.');return;}
   const raw=ptsEl?Number(String(ptsEl.value||'').replace(',','.')):NaN;
-  if(!Number.isFinite(raw)||raw===0){alert('Saisis un nombre de points non nul (ex : 5).');return;}
+  if(!Number.isFinite(raw)||raw===0){adminNotice('Saisis un nombre de points non nul (ex : 5).');return;}
   const delta=(sign===1)?Math.abs(raw):(sign===-1)?-Math.abs(raw):raw;
   const note=noteEl?noteEl.value:'';
   addChampionshipPoints(drvId,delta,note);
 }
 function removeAdjustment(key){delete penMap[key];saveState();render()}
-function addRound(){
-  const d=prompt('Date (AAAA-MM-JJ) ?','2026-11-18');if(!d)return;
-  const raw=prompt('Circuit(s) séparés par des virgules (ex: spa_1970 ou spa_1970, monza) ?','spa_1970');if(!raw)return;
+async function addRound(){
+  const form=await adminForm({title:'Ajouter une manche',submit:'Ajouter',fields:[
+    {key:'d',label:'Date (AAAA-MM-JJ) ?',value:'2026-11-18',required:true,placeholder:'2027-01-20'},
+    {key:'raw',label:'Circuit(s) séparés par des virgules (ex: spa_1970 ou spa_1970, monza) ?',value:'spa_1970',required:true}]});
+  if(!form)return;
+  const d=String(form.d).trim(),raw=String(form.raw);if(!d||!raw)return;
   const entries=raw.split(',').map(s=>s.trim()).filter(Boolean).map(t=>({track:t}));
   if(!entries.length)return;
   customCalendar=customCalendar||{};
   customCalendar[d]=mergeCalendarRoundTracks(customCalendar[d],entries);
   saveState();render();
 }
-function addCircuitToPlannedRound(dateKey){
+async function addCircuitToPlannedRound(dateKey){
   if(!dateKey)return;
-  const raw=prompt('Ajouter un ou plusieurs circuits à cette manche (séparés par des virgules) :','');
+  const raw=await adminAsk('Ajouter un ou plusieurs circuits à cette manche (séparés par des virgules) :','');
   if(!raw)return;
   const entries=raw.split(',').map(s=>s.trim()).filter(Boolean).map(t=>({track:t}));
   if(!entries.length)return;
@@ -485,14 +488,14 @@ async function resetChampionship(){
   const remote=confirm("Effacer aussi la sauvegarde sur le serveur ?");
   try{
     if(remote){
-      if(!adminToken){alert("Connexion admin requise.");return}
+      if(!adminToken){adminNotice("Connexion admin requise.");return}
       // Use event-aware reset via saving empty payload to event data
       const empty={sessions:[],penMap:{},manualDrivers:null,customCalendar:null};
       let path=backendMulti&&currentSlug?'/api/events/'+encodeURIComponent(currentSlug)+'/data':'/api/save-championship';
       const r=await apiPost(path,empty);
-      if(!r.ok){const t=await r.text();alert('Échec reset : '+t);return}
+      if(!r.ok){const t=await r.text();adminNotice('Échec reset : '+t);return}
     }
-  }catch(e){alert('Erreur : '+e.message);return}
+  }catch(e){adminNotice('Erreur : '+e.message);return}
   sessions.length=0;penMap={};manualDrivers=null;customCalendar=null;selectedRaceAdj=null;driverId='';compareA='';compareB='';round=0;sessionIndex=0;
   localStorage.removeItem('gdsp_sessions');localStorage.removeItem('gdsp_penalties');localStorage.removeItem('gdsp_drivers');localStorage.removeItem('gdsp_calendar');
   localStorage.setItem('gdsp_reset','1');
@@ -527,13 +530,13 @@ function driverDeletionSummary(id){
   return {driver,resultRows,lapRows,adjustmentRows,entrants,photo};
 }
 async function deleteDriverFromEvent(id){
-  if(!adminAuth){alert('Connexion administrateur requise.');return}
-  const summary=driverDeletionSummary(id);if(!summary){alert('Pilote introuvable dans cet événement.');return}
+  if(!adminAuth){adminNotice('Connexion administrateur requise.');return}
+  const summary=driverDeletionSummary(id);if(!summary){adminNotice('Pilote introuvable dans cet événement.');return}
   const {driver}=summary,eventName=eventContext?.name||'cet événement';
   const counts=`${summary.resultRows} ligne(s) de résultats, ${summary.lapRows} tour(s) chronométré(s), ${summary.adjustmentRows} pénalité(s) / ajustement(s), ${summary.entrants} inscription(s), ${summary.photo} miniature(s)`;
-  const typed=prompt(`Supprimer définitivement « ${driver.name} » de « ${eventName} » ?\n\nSeront retirés : ${counts}.\nLes journaux d'incidents bruts seront conservés comme éléments pour les autres pilotes.\n\nUne sauvegarde sera téléchargée avant la suppression. Tape le nom exact du pilote pour confirmer.`);
+  const typed=await adminAsk(`Supprimer définitivement « ${driver.name} » de « ${eventName} » ?\n\nSeront retirés : ${counts}.\nLes journaux d'incidents bruts seront conservés comme éléments pour les autres pilotes.\n\nUne sauvegarde sera téléchargée avant la suppression. Tape le nom exact du pilote pour confirmer.`);
   if(typed===null)return;
-  if(normalizePilotName(typed)!==normalizePilotName(driver.name)){alert('Nom différent : aucune suppression effectuée.');return}
+  if(normalizePilotName(typed)!==normalizePilotName(driver.name)){adminNotice('Nom différent : aucune suppression effectuée.');return}
   if(!confirm('Dernière confirmation : cette action modifiera le classement de l’événement. Continuer ?'))return;
   exportEventBackup();
   const driverName=normalizePilotName(driver.name),data=eventContext?.data||{};
@@ -557,13 +560,13 @@ async function deleteDriverFromEvent(id){
     saveState({remote:false});
     if(manualDrivers)localStorage.setItem('gdsp_drivers',JSON.stringify(manualDrivers));else localStorage.removeItem('gdsp_drivers');
     await saveRemote();
-    alert('Pilote supprimé de l’événement. La sauvegarde préalable a été téléchargée.');
+    adminNotice('Pilote supprimé de l’événement. La sauvegarde préalable a été téléchargée.');
   }catch(err){
-    alert('Pilote supprimé localement, mais la sauvegarde serveur a échoué : '+(err?.message||err)+'. Réessaie « Enregistrer sur le serveur ».');
+    adminNotice('Pilote supprimé localement, mais la sauvegarde serveur a échoué : '+(err?.message||err)+'. Réessaie « Enregistrer sur le serveur ».');
   }
   driverId='';compareA=compareA===id?'':compareA;compareB=compareB===id?'':compareB;render();
 }
-function editDriver(id){const d=allDrivers().find(x=>x.id===id);if(!d)return;const name=prompt('Nom du pilote :',d.name);if(name===null)return;const team=prompt('Équipe :',d.team||'');if(team===null)return;manualDrivers=manualDrivers||{};manualDrivers[id]={name,team:team||''};sessions.forEach(s=>s.results.forEach(r=>{if(r.id===id){r.name=name;r.team=team||''}}));saveState();render()}
+async function editDriver(id){const d=allDrivers().find(x=>x.id===id);if(!d)return;const form=await adminForm({title:'Modifier le pilote',submit:'Enregistrer',fields:[{key:'name',label:'Nom du pilote :',value:d.name,required:true},{key:'team',label:'Équipe :',value:d.team||''}]});if(!form)return;const name=String(form.name).trim(),team=String(form.team||'').trim();if(!name)return;manualDrivers=manualDrivers||{};manualDrivers[id]={name,team:team||''};sessions.forEach(s=>s.results.forEach(r=>{if(r.id===id){r.name=name;r.team=team||''}}));saveState();render()}
 // Télémétrie & BoP : application séparée (schéma `telemetry`, aucune clé
 // étrangère vers le championnat). Cette page ne fait que renvoyer vers elle :
 // mélanger les mesures de test avec le classement global serait une faute.
@@ -1255,25 +1258,35 @@ function syncAdminToolUrl(tool){
 function adminTabs(x){if(x!==adminTab&&!confirmLeaveAdminEditor())return;cmPresetRequest++;cmStatusRequest++;adminTab=x;syncAdminToolUrl(x);render()}
 // Event creation (multi only)
 async function createEventPrompt(){
-  const name=prompt('Nom du championnat/open (ex: Open de Spa 2026) ?');if(!name)return;
-  const kindIn=prompt('Type : "championship", "endurance", "cup", "annual", "open", "fiesta", "trackday" ou "archive" ?','open');
-  if(!kindIn)return;
-  const kind=kindIn.trim().toLowerCase();
-  if(!EVENT_KIND_MAP[kind])return alert('Type invalide.');
-  const slugIn=prompt('Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''));if(!slugIn)return;
+  const defaultScale='41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1';
+  const slugOf=v=>String(v.name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  const form=await adminForm({title:'Créer un événement',submit:'Créer l’événement',
+    intro:'Le circuit, les voitures et la date cochés dans l’onglet Plateau sont repris pour le nouvel événement.',
+    fields:[
+      {key:'name',label:'Nom du championnat/open (ex: Open de Spa 2026) ?',required:true,placeholder:'Open de Spa 2026'},
+      {key:'kind',label:'Type : "championship", "endurance", "cup", "annual", "open", "fiesta", "trackday" ou "archive" ?',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
+      {key:'slug',label:'Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',value:slugOf,required:true},
+      {key:'coef',label:'Coefficient global (1 = championnat/endurance/course annuelle, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
+      {key:'scale',label:'Barème (points de la 1re à la 28e place, séparés par des virgules) ?',value:defaultScale},
+      {key:'long2',label:'Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui',type:'checkbox'},
+      {key:'jokerOn',label:'Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker',type:'checkbox'},
+      {key:'joker',label:'Nombre de meilleures manches retenues pour le Joker (0 = toutes les manches) ?',value:'5',type:'number',nullOk:true,when:v=>!!v.jokerOn},
+      {key:'fastestLap',label:'Bonus meilleur tour en course : points ajoutés au championnat par course (0 = aucun, 1 = +1 pt) ?',value:'0',type:'number',nullOk:true}
+    ]});
+  if(!form)return;
+  const name=String(form.name||'').trim();if(!name)return;
+  const kind=String(form.kind||'').trim().toLowerCase();
+  if(!EVENT_KIND_MAP[kind])return adminNotice('Type invalide.');
+  const slugIn=String(form.slug||'').trim();if(!slugIn)return;
   const defaultCoef=eventKindMeta(kind).coef;
-  const coefS=prompt('Coefficient global (1 = championnat/endurance/course annuelle, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',String(defaultCoef));
-  if(coefS===null)return;
-  const parsedCoef=Number(String(coefS).replace(',','.').trim());
-  const globalCoef=(String(coefS).trim()!==''&&Number.isFinite(parsedCoef)&&parsedCoef>=0)?parsedCoef:defaultCoef;
-  const scaleS=prompt('Barème (points de la 1re à la 28e place, séparés par des virgules) ?','41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1');
-  if(scaleS===null)return;
-  const scale=String(scaleS).split(/[,;\s–-]+/).filter(Boolean).map(Number).filter(x=>Number.isFinite(x)&&x>=0).slice(0,28);
-  if(!scale.length)return alert('Barème invalide : indique au moins une valeur de points.');
-  const long2=confirm('Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui');
-  const jokerOn=confirm('Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker');
-  const joker=jokerOn?(+prompt('Nombre de meilleures manches retenues pour le Joker (0 = toutes les manches) ?','5')||0):0;
-  const fastestLap=Math.max(0,Math.round(+prompt('Bonus meilleur tour en course : points ajoutés au championnat par course (0 = aucun, 1 = +1 pt) ?','0')||0));
+  const coefS=String(form.coef??'');
+  const parsedCoef=Number(coefS.replace(',','.').trim());
+  const globalCoef=(coefS.trim()!==''&&Number.isFinite(parsedCoef)&&parsedCoef>=0)?parsedCoef:defaultCoef;
+  const scale=String(form.scale??'').split(/[,;\s–-]+/).filter(Boolean).map(Number).filter(x=>Number.isFinite(x)&&x>=0).slice(0,28);
+  if(!scale.length)return adminNotice('Barème invalide : indique au moins une valeur de points.');
+  const long2=!!form.long2,jokerOn=!!form.jokerOn;
+  const joker=jokerOn?(+form.joker||0):0;
+  const fastestLap=Math.max(0,Math.round(+form.fastestLap||0));
   const cfg={pointsScale:scale,polePoints:1,fastestLapPoints:fastestLap,doubleLongRaces:long2,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:joker,jokerEnabled:jokerOn,globalCoef};
   // Lire les cases au dernier moment : elles représentent exactement le plateau
   // choisi pour ce nouvel événement, sans dépendre d'une ancienne sélection.
@@ -1292,7 +1305,7 @@ async function createEventPrompt(){
     }
   }
 
-  try{await importSelectedLiveries(chosenMods.cars);}catch(error){return alert('Création interrompue : '+error.message);}
+  try{await importSelectedLiveries(chosenMods.cars);}catch(error){return adminNotice('Création interrompue : '+error.message);}
   markEventSlugDeleted(slugIn,false);
   const initialData={};
   if(chosenMods&&(chosenMods.cars.length||chosenTracks.length)){
@@ -1311,7 +1324,7 @@ async function createEventPrompt(){
   }
   const r=await apiPost('/api/events',{slug:slugIn,name,kind,pointsConfig:cfg,data:initialData});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok)return alert('Erreur : '+(j.error||r.status));
+  if(!r.ok)return adminNotice('Erreur : '+(j.error||r.status));
   localModQueuedTracks=[];localModQueuedSlug=slugIn;
   // Reload events list
   const lst=await apiGet('/api/events');const lj=await lst.json().catch(()=>({}));if(Array.isArray(lj.events))events=filterEventsList(lj.events);
@@ -1327,27 +1340,27 @@ async function createEventPrompt(){
       message=`Événement créé. La fiche Circuit n’a pas pu être importée (${warning}).${plannedDate?' L’entrée au calendrier est conservée.':''}`;
     }
   }
-  alert(message);
+  adminNotice(message);
 }
 async function renameEvent(slug){
   if(!adminAuth||!backendMulti||!slug)return;
   const listed=events.find(e=>e.slug===slug);
   const currentName=(listed&&listed.name)||(eventContext&&eventContext.slug===slug&&eventContext.name)||slug;
-  const entered=prompt('Nouveau titre de l’événement (son identifiant URL ne changera pas) :',currentName);
+  const entered=await adminAsk('Nouveau titre de l’événement (son identifiant URL ne changera pas) :',currentName,{title:'Renommer l’événement',submit:'Renommer'});
   if(entered===null)return;
   const name=String(entered).trim();
-  if(!name||name.length>120){alert('Le titre doit contenir entre 1 et 120 caractères.');return;}
+  if(!name||name.length>120){adminNotice('Le titre doit contenir entre 1 et 120 caractères.');return;}
   try{
     const response=await apiPut('/api/events/'+encodeURIComponent(slug),{name});
     const result=await response.json().catch(()=>({}));
-    if(!response.ok){alert(result.error||('HTTP '+response.status));return;}
+    if(!response.ok){adminNotice(result.error||('HTTP '+response.status));return;}
     if(listed){listed.name=name;listed.updated_at=new Date().toISOString();}
     else events.push({slug,name,kind:'championship',updated_at:new Date().toISOString()});
     if(currentSlug===slug&&eventContext&&eventContext.slug===slug)eventContext.name=name;
     render();
     const status=document.getElementById('event-poster-status');
     if(status)status.textContent=`✓ Titre mis à jour : ${name} (identifiant URL conservé : ${slug}).`;
-  }catch(error){alert('Modification du titre impossible : '+(error.message||error));}
+  }catch(error){adminNotice('Modification du titre impossible : '+(error.message||error));}
 }
 async function deleteEvent(slug){
   if(!backendMulti||!slug)return;
@@ -1368,16 +1381,16 @@ async function deleteEvent(slug){
       const delRes=await authFetch('/api/events/'+encodeURIComponent(slug),{method:'DELETE',headers:{}});
       if(!delRes.ok&&delRes.status!==404){
         const dj=await delRes.json().catch(()=>({}));
-        return alert('Erreur : '+(dj.error||delRes.status));
+        return adminNotice('Erreur : '+(dj.error||delRes.status));
       }
     }else if(!putRes.ok){
       const pj=await putRes.json().catch(()=>({}));
-      return alert('Erreur : '+(pj.error||putRes.status));
+      return adminNotice('Erreur : '+(pj.error||putRes.status));
     }
   }else{
     const r=await authFetch('/api/events/'+encodeURIComponent(slug),{method:'DELETE',headers:{}});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)return alert('Erreur : '+(j.error||r.status));
+    if(!r.ok)return adminNotice('Erreur : '+(j.error||r.status));
   }
   markEventSlugDeleted(slug,true);
   if(localStorage.getItem('gdsp_last_event')===slug)localStorage.removeItem('gdsp_last_event');
@@ -1733,13 +1746,13 @@ function renderGlobalExclusions(){
 }
 async function setEventKind(slug,kind,opts={}){
   const meta=EVENT_KIND_MAP[kind];
-  if(!meta){alert('Type invalide.');return false;}
+  if(!meta){adminNotice('Type invalide.');return false;}
   const label=kind==='archive'?'clôturer':`passer en ${meta.label.toLowerCase()}`;
   if(!opts.skipConfirm&&!confirm(`Valider pour ${label} cet événement ?`))return false;
   try{
     const r=await apiPut('/api/events/'+encodeURIComponent(slug),{kind});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){alert(j.error||'Erreur.');return false;}
+    if(!r.ok){adminNotice(j.error||'Erreur.');return false;}
     const updatedEv=j.event||null;
     const ev=events.find(e=>e.slug===slug);
     if(ev){
@@ -1761,11 +1774,11 @@ async function setEventKind(slug,kind,opts={}){
     }
     render();
     return true;
-  }catch(e){alert('Erreur : '+e.message);return false;}
+  }catch(e){adminNotice('Erreur : '+e.message);return false;}
 }
 async function changeCurrentEventKind(kind){
   if(!adminAuth||!currentSlug)return false;
-  if(!EVENT_KIND_MAP[kind]){alert('Type invalide.');return false;}
+  if(!EVENT_KIND_MAP[kind]){adminNotice('Type invalide.');return false;}
   if(eventContext&&eventContext.kind===kind)return true;
   const statusEl=document.getElementById('event-poster-status');
   if(statusEl){statusEl.style.color='#132d35';statusEl.textContent='⏳ Mise à jour de la sorte d’événement…';}
@@ -1849,7 +1862,7 @@ function compressPosterImage(file,thumbnail=false){
 function triggerEventPosterUpload(slug){
   pendingPosterSlug=slug||currentSlug;
   const inp=document.getElementById('event-poster-input');
-  if(!inp){alert("Champ d'import d'affiche introuvable.");return;}
+  if(!inp){adminNotice("Champ d'import d'affiche introuvable.");return;}
   inp.value='';
   if(typeof inp.click==='function')inp.click();
 }
@@ -1864,7 +1877,7 @@ async function handleEventPosterFile(ev){
     await saveEventPoster(slug,dataUrl);
   }catch(e){
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
-    else alert('Erreur : '+(e.message||e));
+    else adminNotice('Erreur : '+(e.message||e));
   }
 }
 async function saveEventPoster(slug,dataUrl){
@@ -1930,7 +1943,7 @@ async function removeEventPoster(slug){
   try{
     await saveEventPoster(slug,'');
   }catch(e){
-    alert('Erreur : '+(e.message||e));
+    adminNotice('Erreur : '+(e.message||e));
   }
 }
 // Éditeur structuré : les anciennes lignes restent stockées tant qu'on ne les modifie pas.
@@ -1946,7 +1959,7 @@ function readStructuredFreeRows(group){
   const field=id=>document.getElementById(id),count=Number(field(`sr-${group}-count`)?.value||0);
   return Array.from({length:Math.min(12,Math.max(0,count))},(_,i)=>({label:String(field(`sr-${group}-label-${i}`)?.value||'').trim().slice(0,100),value:String(field(`sr-${group}-value-${i}`)?.value||'').trim().slice(0,500)}));
 }
-function addStructuredRule(group){const rows=readStructuredFreeRows(group);if(rows.length>=12)return alert('Maximum 12 lignes par rubrique.');rows.push({label:'',value:''});document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
+function addStructuredRule(group){const rows=readStructuredFreeRows(group);if(rows.length>=12)return adminNotice('Maximum 12 lignes par rubrique.');rows.push({label:'',value:''});document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
 function removeStructuredRule(group,index){const rows=readStructuredFreeRows(group);rows.splice(index,1);document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
 function toggleStructuredFree(show){const area=document.getElementById('sr-free-area'),add=document.getElementById('sr-add-free');if(area)area.hidden=!show;if(add)add.hidden=show;updateStructuredPreview();}
 function toggleStructuredFormat(group){const field=document.getElementById('sr-'+group+'-custom-wrap'),sel=document.getElementById('sr-'+group);if(field&&sel)field.hidden=sel.value!=='custom';updateStructuredPreview();}
@@ -1981,11 +1994,11 @@ function renderStructuredSportingEditor(ev){
     <div style="margin-top:16px"><button type="button" class="btn small" onclick="saveStructuredSportingRules()">Enregistrer le règlement</button> <span id="sr-status" class="note" role="status"></span></div></div><aside class="sporting-preview"><div class="sporting-preview-head"><div class="eyebrow">Aperçu public</div><h3>Règlement sportif</h3></div><div id="sr-preview-rows">${initial.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div><p class="note">Aperçu indicatif avant enregistrement.</p></aside></div>`;
 }
 async function saveStructuredSportingRules(){
-  if(!adminAuth||!currentSlug)return alert('Session administrateur requise.');
+  if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
   const get=id=>document.getElementById(id),value=id=>String(get(id)?.value||'').trim(),kind=value('sr-kind');
   const scaleText=value('sr-scale'),parts=scaleText.split(/[,;\s–-]+/).filter(Boolean);
-  if(!EVENT_KIND_MAP[kind]||/(^|[,;])\s*[-–]\s*\d/.test(scaleText)||!parts.length||parts.length>28||parts.some(x=>!/^\d+$/.test(x)||Number(x)>10000)){alert('Vérifie le type et le barème : 1 à 28 nombres positifs ou nuls.');return;}
-  const pole=value('sr-pole'),fast=value('sr-fast');if(!/^\d+$/.test(pole)||!/^\d+$/.test(fast)||Number(pole)>20||Number(fast)>20){alert('Les bonus doivent être des nombres entiers entre 0 et 20.');return;}
+  if(!EVENT_KIND_MAP[kind]||/(^|[,;])\s*[-–]\s*\d/.test(scaleText)||!parts.length||parts.length>28||parts.some(x=>!/^\d+$/.test(x)||Number(x)>10000)){adminNotice('Vérifie le type et le barème : 1 à 28 nombres positifs ou nuls.');return;}
+  const pole=value('sr-pole'),fast=value('sr-fast');if(!/^\d+$/.test(pole)||!/^\d+$/.test(fast)||Number(pole)>20||Number(fast)>20){adminNotice('Les bonus doivent être des nombres entiers entre 0 et 20.');return;}
   const getFormat=id=>(value('sr-'+id)==='custom'?value('sr-'+id+'-custom'):value('sr-'+id)).slice(0,100);
   const freeArea=get('sr-free-area'),free=freeArea&&!freeArea.hidden?{title:value('sr-free-title').slice(0,100)||'Rubrique libre',rows:readStructuredFreeRows('free').filter(r=>r.label||r.value)}:null;
   const st={standard:getFormat('standard'),long:getFormat('long'),extra:readStructuredFreeRows('extra').filter(r=>r.label||r.value),free};
@@ -2002,7 +2015,7 @@ async function saveStructuredSportingRules(){
     if(eventContext&&currentSlug===slug)eventContext={...eventContext,kind,pointsConfig:finalCfg,data};
     const listed=events.find(e=>e.slug===slug);if(listed){listed.kind=kind;listed.points_config=finalCfg;listed.data=data;}
     render();const status=get('sr-status');if(status)status.textContent='✓ Règlement et barème enregistrés.';
-  }catch(err){const status=get('sr-status');if(status){status.textContent='✗ Non enregistré : '+(err.message||err);status.style.color='#9c3021';}else alert('Non enregistré : '+(err.message||err));}
+  }catch(err){const status=get('sr-status');if(status){status.textContent='✗ Non enregistré : '+(err.message||err);status.style.color='#9c3021';}else adminNotice('Non enregistré : '+(err.message||err));}
 }
 function renderEventSportingRuleRows(rows){
   const rules=Array.isArray(rows)?rows.slice(0,12):[];
@@ -2023,7 +2036,7 @@ function readEventSportingRulesEditor(){
 function addEventSportingRule(){
   const rows=readEventSportingRulesEditor();
   if(!rows)return;
-  if(rows.length>=12){alert('Maximum 12 lignes de règlement sportif.');return;}
+  if(rows.length>=12){adminNotice('Maximum 12 lignes de règlement sportif.');return;}
   rows.push({label:'',value:''});
   const box=document.getElementById('evinfo-sporting-rules');
   if(box){box.innerHTML=renderEventSportingRuleRows(rows);const field=document.getElementById(`evinfo-rule-label-${rows.length-1}`);if(field&&field.focus)field.focus();}
@@ -2125,7 +2138,7 @@ async function saveEventInfoForm(){
     :ruleDraft.filter(row=>row.label||row.value);
   for(const k of ['rulesUrl','skinsUrl','discordUrl','registrationUrl']){
     if(info[k]&&!isSafeHttpUrl(info[k])){
-      alert('URL invalide pour '+k+' (doit commencer par https://, http:// ou /).');
+      adminNotice('URL invalide pour '+k+' (doit commencer par https://, http:// ou /).');
       return;
     }
   }
@@ -2147,12 +2160,12 @@ async function saveEventInfoForm(){
   }catch(e){
     const statusEl=document.getElementById('event-poster-status');
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
-    else alert('Erreur : '+(e.message||e));
+    else adminNotice('Erreur : '+(e.message||e));
   }
 }
 function triggerEventGalleryUpload(){
   const inp=document.getElementById('event-gallery-input');
-  if(!inp){alert("Champ d'import galerie introuvable.");return;}
+  if(!inp){adminNotice("Champ d'import galerie introuvable.");return;}
   inp.value='';
   if(typeof inp.click==='function')inp.click();
 }
@@ -2181,7 +2194,7 @@ async function handleEventGalleryFile(ev){
     const message=e&&e.message?e.message:String(e);
     const detail=/HTTP 413|payload too large|entity too large/i.test(message)?'Les données de l’événement dépassent la taille acceptée par le serveur.':message;
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ Import non enregistré : '+detail;}
-    else alert('Import non enregistré : '+detail);
+    else adminNotice('Import non enregistré : '+detail);
   }
 }
 async function removeEventGalleryImage(idx){
@@ -2195,7 +2208,7 @@ async function removeEventGalleryImage(idx){
       else delete d.galleryImages;
     },'✓ Image retirée de la galerie.');
   }catch(e){
-    alert('Erreur : '+(e.message||e));
+    adminNotice('Erreur : '+(e.message||e));
   }
 }
 // Catalogue local : métadonnées uniquement, jamais les fichiers des mods.
@@ -2377,7 +2390,7 @@ async function saveLocalModSelection(){
       }
     },'✓ Sélection des voitures, fiche(s) locale(s) et circuit(s) enregistrés pour cet événement.');
     localModQueuedTracks=[];
-  }catch(error){alert('Enregistrement impossible : '+error.message);}
+  }catch(error){adminNotice('Enregistrement impossible : '+error.message);}
 }
 async function clearEventSavedMods(){
   if(!adminAuth||!currentSlug)return;
@@ -2398,13 +2411,13 @@ async function clearEventSavedMods(){
     localModQueuedTracks=[];
     circuitsCache=null;circuitsError='';
     render();
-  }catch(error){alert('Impossible de vider la sélection enregistrée : '+(error.message||error));}
+  }catch(error){adminNotice('Impossible de vider la sélection enregistrée : '+(error.message||error));}
 }
 async function addLocalModRound(){
   if(!adminAuth||!currentSlug)return;
   const selected=readLocalModSelection(),day=document.getElementById('local-mod-date')?.value;
   const selectedTracks=selected?(Array.isArray(selected.tracks)&&selected.tracks.length?selected.tracks:(selected.track?[selected.track]:[])):[];
-  if(!selectedTracks.length||!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return alert('Choisis au moins un circuit et une date.');
+  if(!selectedTracks.length||!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return adminNotice('Choisis au moins un circuit et une date.');
   const existing=eventContext?.data?.customCalendar?.[day];
   const existingTracks=calendarRoundTracks(existing);
   const incomingEntries=selectedTracks.map(t=>({id:t.id,trackId:t.trackId,layoutId:t.layoutId,trackName:t.name,country:t.country||'',length:t.length||''}));
@@ -2452,7 +2465,7 @@ async function addLocalModRound(){
     },savedMessage);
     customCalendar=eventContext.data.customCalendar;
     localModQueuedTracks=[];
-  }catch(error){customCalendar=previousCalendar;alert('Ajout impossible : '+error.message);}
+  }catch(error){customCalendar=previousCalendar;adminNotice('Ajout impossible : '+error.message);}
 }
 function renderLocalModsPanel(){
   const {cars,tracks,saved}=localModChoices();
@@ -2516,7 +2529,7 @@ async function saveSheetTranslation(button){
       if(value)texts[key]=value;else delete texts[key];
       data.sheetTranslations=texts;
     },'Traduction enregistrée.');
-  }catch(e){alert('Traduction non enregistrée : '+e.message);}finally{button.disabled=false;}
+  }catch(e){adminNotice('Traduction non enregistrée : '+e.message);}finally{button.disabled=false;}
 }
 async function refreshEventCircuit(index,button){
   if(!adminAuth||!currentSlug)return;
@@ -2553,7 +2566,7 @@ async function refreshEventCircuit(index,button){
       data.circuitRounds=rows;
     },'Fiche actualisée.'+localCircuitImportDetails(result));
     if(currentSlug===slug){circuitsCache=null;circuitsError='';}
-  }catch(e){alert('Fiche non actualisée : '+e.message);}finally{button.disabled=false;button.textContent='Actualiser depuis '+(old.driveFolderId?'Drive':'Mod local');}
+  }catch(e){adminNotice('Fiche non actualisée : '+e.message);}finally{button.disabled=false;button.textContent='Actualiser depuis '+(old.driveFolderId?'Drive':'Mod local');}
 }
 async function backfillCircuitWorldProjection(){
   const data=eventContext&&eventContext.data;
@@ -2593,13 +2606,13 @@ async function backfillCircuitWorldProjection(){
 function openEventsSubTab(tab){if(tab!=='editor'&&eventsSubTab==='editor'&&!confirmLeaveAdminEditor())return;eventsSubTab=tab==='editor'?'editor':'catalog';render();}
 async function editAdminEvent(slug){
   if(!slug)return;
-  if(currentSlug!==slug&&!await loadEvent(slug)){alert('Impossible de charger cet événement.');return;}
+  if(currentSlug!==slug&&!await loadEvent(slug)){adminNotice('Impossible de charger cet événement.');return;}
   eventSheetTab='settings';eventsSubTab='editor';render();
 }
 async function selectEditorEvent(slug){
   if(!slug)return;
   if(slug!==currentSlug&&!confirmLeaveAdminEditor()){render();return;}
-  if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return;}
+  if(!await loadEvent(slug)){adminNotice('Impossible de charger cet événement.');render();return;}
   round=0;sessionIndex=0;selectedRaceAdj=null;commissionIncidentSession='';commissionIncidentPilot='';driverId='';compareA='';compareB='';
   eventsSubTab='editor';render();
 }
@@ -2613,7 +2626,7 @@ async function setArchiveOriginalKind(slug,kind){
     if(ev)ev.points_config=j.event?.points_config||{...(ev.points_config||{}),originalKind:kind};
     if(eventContext?.slug===slug)eventContext.pointsConfig=ev?.points_config||eventContext.pointsConfig;
     render();
-  }catch(e){alert('Catégorie non enregistrée : '+e.message);render();}
+  }catch(e){adminNotice('Catégorie non enregistrée : '+e.message);render();}
 }
 function renderEventParticipantsEditor(){
   if(!eventContext||!currentSlug)return '';
@@ -2625,7 +2638,7 @@ function renderEventParticipantsEditor(){
   return `<section class="adm-subpanel"><h3>Participants de l’événement</h3><p class="note">Seuls les pilotes comptent dans les résultats et classements de cet événement. Staff, Streamer, Guest et Retiré sont exclus, sans effacer les données. Pour rétablir une personne, choisis Pilote et enregistre.</p>${unidentified?`<p class="note" role="alert">⚠ ${unidentified} ligne(s) sans identifiant ne peuvent pas être attribuées à un participant automatiquement.</p>`:''}${rows||'<p class="note">Aucun participant détecté.</p>'}<button type="button" class="btn small" onclick="saveEventParticipants()">Enregistrer les participants</button></section>`;
 }
 async function saveEventParticipants(){
-  if(!adminAuth||!currentSlug){alert('Connexion administrateur requise.');return}
+  if(!adminAuth||!currentSlug){adminNotice('Connexion administrateur requise.');return}
   const allowed=new Set(['pilot','staff','streamer','guest','removed']);
   const entries=[...document.querySelectorAll('[data-participant-id]')].map(el=>[el.dataset.participantId,el.value]).filter(([id,role])=>id&&allowed.has(role));
   try{await saveEventHomePatch(currentSlug,data=>{
@@ -2633,7 +2646,7 @@ async function saveEventParticipants(){
     for(const [id,role] of entries)roles[id]=role;
     data.participantRoles=roles;
   },'Participants enregistrés.');}
-  catch(e){alert('Enregistrement impossible : '+(e.message||e));}
+  catch(e){adminNotice('Enregistrement impossible : '+(e.message||e));}
 }
 function renderEligibleCarsEditor(){
   if(!eventContext||!currentSlug)return '';
@@ -2652,10 +2665,10 @@ function renderEligibleCarsEditor(){
   return `<section class="adm-subpanel"><h3>Voitures admises aux résultats</h3><p class="note">Coche les modèles de course de cet événement. Aucun modèle coché : tous les résultats sont conservés. Les résultats d’un modèle non coché ne comptent pas dans les classements ; les données sources restent conservées. Les modèles inconnus restent comptés.</p>${options||'<p class="note">Aucun modèle détecté : importe d’abord des résultats ou sélectionne des voitures.</p>'}${unknown?`<p class="note" role="alert">⚠ ${unknown} ligne(s) de résultats sans modèle identifié restent comptées.</p>`:''}<button type="button" class="btn small" onclick="saveEligibleCars()">Enregistrer les voitures admises</button></section>`;
 }
 async function saveEligibleCars(){
-  if(!adminAuth||!currentSlug){alert('Connexion administrateur requise.');return}
+  if(!adminAuth||!currentSlug){adminNotice('Connexion administrateur requise.');return}
   const models=[...document.querySelectorAll('[data-eligible-model]')].filter(el=>el.checked).map(el=>el.dataset.eligibleModel).filter(Boolean);
   try{await saveEventHomePatch(currentSlug,data=>{if(models.length)data.eligibleCarModels=models;else delete data.eligibleCarModels;},'Voitures admises enregistrées.');}
-  catch(e){alert('Enregistrement impossible : '+(e.message||e));}
+  catch(e){adminNotice('Enregistrement impossible : '+(e.message||e));}
 }
 function renderEventsAdmin(){
   const sheetTools=renderEventSheetTools();
@@ -2901,7 +2914,7 @@ function parseSportingRulesToPoints(rows,cfg){
 }
 async function applySportingRulesToPoints(rows,opts){
   opts=opts||{};
-  if(!adminAuth||!currentSlug){if(!opts.silent)alert('Session administrateur requise.');return false;}
+  if(!adminAuth||!currentSlug){if(!opts.silent)adminNotice('Session administrateur requise.');return false;}
   const parsed=parseSportingRulesToPoints(rows,pointsConfig());
   if(!parsed){
     if(!opts.silent)setEventPointsStatus('Rien à appliquer : les lignes du règlement ne décrivent ni distribution des points, ni pole, ni meilleur tour, ni distance, ni Joker.',true);
@@ -2933,7 +2946,7 @@ function setEventPointsStatus(text,error){
   el.style.color=error?'#9c3021':'#132d35';el.textContent=text;
 }
 async function saveEventPointsConfigForm(){
-  if(!adminAuth||!currentSlug)return alert('Session administrateur requise.');
+  if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
   const field=id=>document.getElementById(id);
   const value=id=>{const el=field(id);return el&&typeof el.value==='string'?el.value.trim():'';};
   // Accepte « 13, 11, 9 », « 13 11 9 » ou la forme du règlement « 13 - 11 - 9 ».
@@ -2968,7 +2981,7 @@ function regenerateSportingRulesFromPoints(){
   // Remplit les champs des lignes du règlement avec les valeurs dérivées du barème
   // enregistré ; l'administrateur valide ensuite avec « Enregistrer les lignes du règlement ».
   const box=document.getElementById&&document.getElementById('evinfo-sporting-rules');
-  if(!box){alert('Zone des lignes du règlement introuvable.');return;}
+  if(!box){adminNotice('Zone des lignes du règlement introuvable.');return;}
   const info=getEventInfo(eventContext);
   const rows=defaultSportingRules(eventContext,info,pointsConfig());
   box.innerHTML=renderEventSportingRuleRows(rows);
@@ -3037,10 +3050,10 @@ function renderEventVideosAdmin(){
   </section>`;
 }
 function triggerEventVideoUpload(round,course){
-  if(!adminAuth){alert('Session administrateur requise.');return;}
+  if(!adminAuth){adminNotice('Session administrateur requise.');return;}
   pendingVideoTarget={round:Number(round),course:Number(course)};
   const inp=document.getElementById('event-video-input');
-  if(!inp){alert("Champ d'envoi des vidéos introuvable.");return;}
+  if(!inp){adminNotice("Champ d'envoi des vidéos introuvable.");return;}
   inp.value='';
   if(typeof inp.click==='function')inp.click();
 }
@@ -3125,7 +3138,7 @@ const adminGeneralTools=[['events','Événements','Championnats, opens et fiches
 async function chooseAdminEvent(slug){
   if(!slug)return;
   if(slug!==currentSlug&&!confirmLeaveAdminEditor()){render();return;}
-  if(!await loadEvent(slug)){alert('Impossible de charger cet événement.');render();return}
+  if(!await loadEvent(slug)){adminNotice('Impossible de charger cet événement.');render();return}
   round=0;sessionIndex=0;selectedRaceAdj=null;commissionIncidentSession='';commissionIncidentPilot='';driverId='';compareA='';compareB='';
   adminTabs('desk');
   // L'URL suit l'événement choisi (lien direct après rechargement) sans toucher à l'entrée d'historique.
@@ -3212,7 +3225,7 @@ async function updateDriverPhoto(id,input){
     await saveEventHomePatch(slug,data=>{
       const photos={...data.driverPhotos};if(src)photos[id]=src;else delete photos[id];data.driverPhotos=photos;
     },'Miniature enregistrée.');
-  }catch(err){alert('Miniature non enregistrée : '+err.message)}finally{if(input)input.value=''}
+  }catch(err){adminNotice('Miniature non enregistrée : '+err.message)}finally{if(input)input.value=''}
 }
 // Pilotes & équipes : un seul écran (l'ancien onglet « Équipes » y mène aussi).
 // La nationalité est globale : elle se modifie dans l'Annuaire pilotes, ici on
@@ -3248,7 +3261,7 @@ async function saveDriverTeam(button){
     manualDrivers={...manualDrivers,[id]:edit};apply(sessions);
     if(!backendMulti)saveState();render();
     const status=document.getElementById('event-poster-status');if(status)status.textContent='Équipe enregistrée pour '+d.name+'.';
-  }catch(err){alert('Équipe non enregistrée : '+err.message)}finally{button.disabled=false}
+  }catch(err){adminNotice('Équipe non enregistrée : '+err.message)}finally{button.disabled=false}
 }
 function admin(){
   if(!adminAuth){return `${head('administration','Direction de course','Accès direction de course.')}<div class="panel"><h2>Connexion direction de course</h2><p class="note">Identifiant et mot de passe configurés dans le fichier <code>.env</code> du serveur (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>). Les classements restent consultables librement. Protection anti brute-force active (limite par IP).</p><p id="admin-login-status" role="alert" style="display:${adminLoginErrorMsg?'block':'none'};color:#9c3021;font-weight:700;background:#f7e6db;border-left:4px solid #9c3021;padding:10px 12px;margin:10px 0">${esc(adminLoginErrorMsg)}</p><div style="display:flex;gap:10px;align-items:center;max-width:520px;flex-wrap:wrap"><input id="adminuser" type="text" placeholder="Identifiant" class="admin-input" style="min-width:140px"><input id="adminpass" type="password" placeholder="Mot de passe" style="flex:1;min-width:200px" class="admin-input" onkeydown="if(event.key==='Enter')adminLogin()"><button class="btn" onclick="adminLogin()">Entrer</button></div></div>`}
@@ -3354,7 +3367,7 @@ async function clearCleanlinessAdvisoryLog(){
     if(!r.ok)throw new Error('HTTP '+r.status);
     cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,items:[],drivers:[],total:0,error:''};
     render();
-  }catch(e){alert('Nettoyage impossible : '+e.message);}
+  }catch(e){adminNotice('Nettoyage impossible : '+e.message);}
 }
 function renderCleanlinessAdvisoryPanel(){
   if(!adminAuth)return '';
@@ -3410,7 +3423,7 @@ async function downloadFullPortalBackup(){
     if(statusEl){statusEl.textContent=`✓ Archive téléchargée (${parsed.eventsCount||0} événement(s) + exclusions Global).`;statusEl.style.color='#3b6341';}
   }catch(e){
     if(statusEl){statusEl.textContent='✗ Échec de la sauvegarde complète : '+e.message;statusEl.style.color='#9c3021';}
-    else alert('Échec de la sauvegarde complète : '+e.message);
+    else adminNotice('Échec de la sauvegarde complète : '+e.message);
   }
 }
 function renderFullBackupAdmin(){
@@ -3504,28 +3517,22 @@ function renderAdjPanel(r){
   return html+'</div>';
 }
 function openAdj(roundIdx){selectedRaceAdj=roundIdx;adminTab='adjust';render()}
-function openAdjForm(rj,sj,did){
-  const choice=String(prompt('Ajustement :\n1=Pénalité temps\n2=DNF non-classé (<75%)\n3=DNS (absent)\n4=DQ\n5=Avertissement\n0=Annuler','1')||'').trim();
+async function openAdjForm(rj,sj,did){
+  const NOTE_DEFAULT={'2':'Abandon','3':'Absent'};
+  const form=await adminForm({title:'Ajustement',submit:'Appliquer',fields:[
+    {key:'kind',label:'Type d’ajustement',type:'choice',value:'1',options:[{value:'1',label:'Pénalité temps'},{value:'2',label:'DNF non-classé (<75%)'},{value:'3',label:'DNS (absent)'},{value:'4',label:'DQ (drapeau noir)'},{value:'5',label:'Avertissement'}]},
+    {key:'seconds',label:'Ajustement temps en secondes ?',type:'number',value:'0',when:v=>String(v.kind||'1')==='1'},
+    {key:'note',label:'Note / motif ?',value:v=>NOTE_DEFAULT[String(v.kind)]||'',when:v=>String(v.kind)!=='5'}
+  ]});
+  if(!form)return;
+  const choice=String(form.kind||'').trim(),note=String(form.note||'').trim();
   if(!choice||choice==='0')return;
-  if(choice==='2'){
-    if(!confirm('DNF non-classé (<75%) ?'))return;
-    addAdjustment(rj,sj,did,0,false,false,prompt('Note ?','Abandon')||'Abandon',{dnf:true});return;
-  }
-  if(choice==='3'){
-    if(!confirm('DNS (absent) ?'))return;
-    addAdjustment(rj,sj,did,0,false,false,prompt('Note ?','Absent')||'Absent',{dns:true});return;
-  }
-  if(choice==='4'){
-    if(!confirm('DQ (drapeau noir) ?'))return;
-    addAdjustment(rj,sj,did,0,true,false,prompt('Note ?','')||'');return;
-  }
-  if(choice==='5'){
-    if(!confirm('Avertissement sans sanction ?'))return;
-    addAdjustment(rj,sj,did,0,false,true,'');return;
-  }
-  const ta=prompt('Ajustement temps en secondes ?','0');
-  if(ta===null)return;
-  addAdjustment(rj,sj,did,+ta||0,false,false,prompt('Note / motif ?','')||'');
+  if(choice==='2')return addAdjustment(rj,sj,did,0,false,false,note||'Abandon',{dnf:true});
+  if(choice==='3')return addAdjustment(rj,sj,did,0,false,false,note||'Absent',{dns:true});
+  if(choice==='4')return addAdjustment(rj,sj,did,0,true,false,note);
+  if(choice==='5')return addAdjustment(rj,sj,did,0,false,true,'');
+  if(choice!=='1')return adminNotice('Choix invalide : aucune modification.');
+  addAdjustment(rj,sj,did,+form.seconds||0,false,false,note);
 }
 // ---------- AssettoHosting auto-import ----------
 // ---------- AH championship discovery ----------
@@ -3665,10 +3672,10 @@ async function previewCurrentEventAH(){
 async function applyCurrentEventAH(){
   const state=ahCurrentSync,p=state?.preview,original=state?.event;
   if(!state||!p||!original||state.slug!==currentSlug||!adminAuth||state.busy)return;
-  if(document.getElementById('ah-current-choice')?.value!==String(state.index)){alert('Le championnat source a changé. Compare de nouveau avant d’appliquer.');return;}
+  if(document.getElementById('ah-current-choice')?.value!==String(state.index)){adminNotice('Le championnat source a changé. Compare de nouveau avant d’appliquer.');return;}
   const checked=key=>!!document.getElementById('ah-sync-'+key)?.checked;
   const keys=['link','name','briefing','car','circuit','format','registration','entrants','calendar','points'].filter(checked);
-  if(!keys.length){alert('Coche au moins une donnée à appliquer.');return;}
+  if(!keys.length){adminNotice('Coche au moins une donnée à appliquer.');return;}
   if(!confirm('Appliquer les données cochées à « '+original.name+' » ? Les modifications non enregistrées dans ce formulaire seront perdues. Les résultats et pénalités seront conservés.'))return;
   state.busy=true;
   try{
@@ -3740,9 +3747,9 @@ async function applyCurrentEventAH(){
     ahCurrentSync=null;
     const reloaded=await loadEvent(state.slug);
     render();
-    if(!reloaded)alert('Mise à jour enregistrée, mais le rechargement a échoué. Recharge la page.');
-    else alert('Mise à jour enregistrée pour « '+reloaded.name+' ». Les résultats et pénalités n’ont pas été modifiés.');
-  }catch(e){alert('Actualisation impossible : '+e.message);}
+    if(!reloaded)adminNotice('Mise à jour enregistrée, mais le rechargement a échoué. Recharge la page.');
+    else adminNotice('Mise à jour enregistrée pour « '+reloaded.name+' ». Les résultats et pénalités n’ont pas été modifiés.');
+  }catch(e){adminNotice('Actualisation impossible : '+e.message);}
   finally{state.busy=false;}
 }
 async function ahScanChamps(){
@@ -3792,16 +3799,16 @@ async function ahCreateEventFromBtn(btn){
     // Vérifie d'abord que le backend répond (sinon ça va rester bloqué en erreur silencieuse)
     const h=await authFetch('/api/events',{cache:'no-store'}).catch(()=>null);
     if(!h||!h.ok||!/json/i.test(h.headers.get('content-type')||'')){
-      alert("❌ Le serveur GDSP ne répond pas (API des événements introuvable).\n\nVérifie que le site Node (app.js) et sa base tournent sur le PC serveur, puis réessaie.\n\nLes autres pages (classements, résultats, GLOBAL) restent consultables normalement.");
+      adminNotice("❌ Le serveur GDSP ne répond pas (API des événements introuvable).\n\nVérifie que le site Node (app.js) et sa base tournent sur le PC serveur, puis réessaie.\n\nLes autres pages (classements, résultats, GLOBAL) restent consultables normalement.");
       return;
     }
     if(!adminAuth||!adminToken){
-      alert("Tu dois être connecté en tant qu'administrateur pour créer un événement.");
+      adminNotice("Tu dois être connecté en tant qu'administrateur pour créer un événement.");
       return;
     }
     await ahCreateEvent(server,uuid,slug);
   }catch(e){
-    alert('Erreur : '+e.message);
+    adminNotice('Erreur : '+e.message);
   }finally{
     btn.disabled=false;btn.textContent=oldText;
   }
@@ -3845,10 +3852,10 @@ async function ahCreateEvent(server,uuid,slug){
     const lr=await apiGet('/api/events');
     let lj={};try{lj=await lr.json()}catch(e){}
     if(Array.isArray(lj.events))events=filterEventsList(lj.events);
-    alert('✅ Événement créé : '+c.name+' (slug: '+safeSlug+').\n\nTu peux maintenant le sélectionner dans le menu et y importer ses résultats.');
+    adminNotice('✅ Événement créé : '+c.name+' (slug: '+safeSlug+').\n\nTu peux maintenant le sélectionner dans le menu et y importer ses résultats.');
     await switchEvent(safeSlug);
     render();
-  }catch(e){alert('❌ Erreur création événement : '+e.message)}
+  }catch(e){adminNotice('❌ Erreur création événement : '+e.message)}
 }
 // La sélection est explicite : deux événements peuvent avoir des noms proches.
 let ahLinkChoices=null;
@@ -3877,7 +3884,7 @@ async function ahLinkSave(){
   const select=document.getElementById('ah-link-choice');
   const value=select&&select.value;
   const list=ahLinkChoices;
-  if(!adminAuth||!adminToken||!list||currentSlug!==list.slug||!/^\d+$/.test(value||'')){alert('Sélectionne un événement AssettoHosting pour l’événement courant.');return;}
+  if(!adminAuth||!adminToken||!list||currentSlug!==list.slug||!/^\d+$/.test(value||'')){adminNotice('Sélectionne un événement AssettoHosting pour l’événement courant.');return;}
   const c=list.items[Number(value)];if(!c)return;
   const slug=list.slug, name=eventContext&&eventContext.name||slug;
   if(!confirm(`Lier « ${name} » à « ${c.name} » sur ${c.server} ?\n\nVérifie cette correspondance. Aucun résultat ne sera importé ni supprimé maintenant.`))return;
@@ -3895,7 +3902,7 @@ async function ahLinkSave(){
     }
     try{const map=JSON.parse(localStorage.getItem('gdsp_ah_map')||'{}');map[slug]={server:c.server,uuid:c.uuid};localStorage.setItem('gdsp_ah_map',JSON.stringify(map));}catch(_){}
     ahLinkChoices=null;
-  }catch(e){alert('Échec de la liaison : '+e.message);}
+  }catch(e){adminNotice('Échec de la liaison : '+e.message);}
 }
 async function ahImport(){
   const out=document.getElementById('ah-result');
@@ -4214,4 +4221,108 @@ function openEditorTab(tab){
   if(!root||!root.querySelectorAll){render();return;}
   root.querySelectorAll('[data-edtab]').forEach(el=>{el.hidden=!String(el.dataset.edtab).split(' ').includes(tab);});
   root.querySelectorAll('[data-edtab-btn]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.edtabBtn===tab)));
+}
+
+// ---------- Messages et questions dans la page (au lieu des fenêtres du navigateur) ----------
+// Les messages s'affichent en bas de l'écran et disparaissent seuls ; les questions
+// s'ouvrent dans un panneau de la page avec de vrais champs. Sans page réelle (tests,
+// très vieux navigateur), on retombe sur alert/prompt/confirm.
+function adminHasDom(){
+  return typeof document!=='undefined'&&!!document.body&&typeof document.createElement==='function';
+}
+function adminNoticeKind(text){
+  return /^\s*(❌|⚠)|erreur|impossible|échec|échoué|invalide|refus|introuvable|interrompu/i.test(text)?'error':(/^\s*✅|enregistré|terminé|créé|ajouté|supprimé|publié/i.test(text)?'ok':'info');
+}
+function adminNotice(message,kind){
+  const text=String(message==null?'':message);
+  if(!adminHasDom()){alert(text);return;}
+  let box=document.getElementById('adm-toasts');
+  if(!box){box=document.createElement('div');box.id='adm-toasts';box.className='adm-toasts';box.setAttribute('role','status');box.setAttribute('aria-live','polite');document.body.appendChild(box);}
+  const k=kind||adminNoticeKind(text);
+  const toast=document.createElement('div');
+  toast.className='adm-toast adm-toast-'+k;
+  const body=document.createElement('div');body.className='adm-toast-text';body.textContent=text;
+  const close=document.createElement('button');close.type='button';close.className='adm-toast-close';close.setAttribute('aria-label','Fermer');close.textContent='✕';
+  close.addEventListener('click',()=>toast.remove());
+  toast.append(body,close);box.appendChild(toast);
+  while(box.children.length>4)box.firstChild.remove();
+  const ms=k==='error'?15000:Math.min(12000,4500+text.length*40);
+  setTimeout(()=>toast.remove(),ms);
+}
+// Formulaire dans la page. fields : [{key,label,type:'text'|'number'|'textarea'|'select'|'checkbox'|'choice',
+// value (ou fonction des valeurs déjà saisies),options:[{value,label}],hint,required,when(valeurs)}].
+// Renvoie les valeurs, ou null si l'utilisateur annule.
+function adminForm({title='',intro='',fields=[],submit='Valider',cancel='Annuler',danger=false}={}){
+  const vals={};
+  const initial=f=>typeof f.value==='function'?f.value(vals):f.value;
+  if(!adminHasDom()){
+    for(const f of fields){
+      if(f.when&&!f.when(vals)){vals[f.key]=f.type==='checkbox'?false:'';continue;}
+      const label=[title&&f===fields[0]?title:'',f.label,f.hint&&f.type!=='checkbox'?f.hint:''].filter(Boolean).join('\n');
+      if(f.type==='checkbox'){vals[f.key]=!!confirm(label);continue;}
+      if(f.type==='choice'){const ans=prompt(label+'\n'+(f.options||[]).map(o=>o.value+'='+o.label).join('\n'),initial(f)??'');if(ans===null)return Promise.resolve(null);vals[f.key]=String(ans).trim();continue;}
+      const ans=prompt(label,initial(f)??'');
+      if(ans===null&&f.nullOk){vals[f.key]='';continue;}
+      if(ans===null||(f.required&&!String(ans).trim()))return Promise.resolve(null);
+      vals[f.key]=ans;
+    }
+    return Promise.resolve(vals);
+  }
+  return new Promise(resolve=>{
+    const prevFocus=document.activeElement;
+    const back=document.createElement('div');back.className='adm-dialog-backdrop';
+    const dlg=document.createElement('form');dlg.className='adm-dialog';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');
+    if(title){const h=document.createElement('h3');h.textContent=title;dlg.appendChild(h);dlg.setAttribute('aria-label',title);}
+    if(intro){const p=document.createElement('p');p.className='adm-dialog-intro';p.textContent=intro;dlg.appendChild(p);}
+    const inputs=new Map(),rows=new Map(),touched=new Set();
+    const read=()=>{for(const f of fields){const el=inputs.get(f.key);if(!el)continue;vals[f.key]=f.type==='checkbox'?el.checked:(f.type==='choice'?el.dataset.value||'':el.value);}return vals;};
+    const sync=()=>{read();for(const f of fields){const row=rows.get(f.key);if(f.when)row.hidden=!f.when(vals);if(typeof f.value==='function'&&!touched.has(f.key)){const el=inputs.get(f.key);const v=f.value(vals);if(el&&el.value!==v)el.value=v??'';}}};
+    for(const f of fields){
+      const row=document.createElement('label');row.className='adm-dialog-field'+(f.type==='checkbox'?' adm-dialog-check':'');
+      const span=document.createElement('span');span.textContent=f.label||'';
+      let el;
+      if(f.type==='textarea'){el=document.createElement('textarea');el.rows=f.rows||4;}
+      else if(f.type==='select'){el=document.createElement('select');for(const o of f.options||[]){const opt=document.createElement('option');opt.value=o.value;opt.textContent=o.label;el.appendChild(opt);}}
+      else if(f.type==='choice'){
+        el=document.createElement('div');el.className='adm-dialog-choices';el.setAttribute('role','radiogroup');
+        for(const o of f.options||[]){const b=document.createElement('button');b.type='button';b.className='btn secondary small';b.textContent=o.label;b.dataset.choice=o.value;
+          b.addEventListener('click',()=>{el.dataset.value=o.value;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));sync();});el.appendChild(b);}
+      }
+      else{el=document.createElement('input');el.type=f.type==='number'?'number':(f.type==='checkbox'?'checkbox':'text');if(f.step)el.step=f.step;}
+      if(f.placeholder&&'placeholder' in el)el.placeholder=f.placeholder;
+      const v=initial(f);
+      if(f.type==='checkbox')el.checked=!!v;
+      else if(f.type==='choice'){if(v!=null&&v!==''){el.dataset.value=String(v);el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.choice===String(v))));}}
+      else el.value=v??'';
+      el.addEventListener('input',()=>{touched.add(f.key);sync();});el.addEventListener('change',()=>{touched.add(f.key);sync();});
+      if(f.type==='checkbox')row.append(el,span);else row.append(span,el);
+      if(f.hint){const s=document.createElement('small');s.textContent=f.hint;row.appendChild(s);}
+      inputs.set(f.key,el);rows.set(f.key,row);dlg.appendChild(row);
+    }
+    const err=document.createElement('p');err.className='adm-dialog-error';err.setAttribute('role','alert');dlg.appendChild(err);
+    const bar=document.createElement('div');bar.className='adm-dialog-actions';
+    const ok=document.createElement('button');ok.type='submit';ok.className='btn small'+(danger?' adm-dialog-danger':'');ok.textContent=submit;
+    const no=document.createElement('button');no.type='button';no.className='btn secondary small';no.textContent=cancel;
+    bar.append(no,ok);dlg.appendChild(bar);back.appendChild(dlg);document.body.appendChild(back);
+    const done=result=>{back.remove();document.removeEventListener('keydown',onKey,true);try{prevFocus&&prevFocus.focus&&prevFocus.focus();}catch(_){}resolve(result);};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();done(null);}};
+    document.addEventListener('keydown',onKey,true);
+    no.addEventListener('click',()=>done(null));
+    back.addEventListener('mousedown',e=>{if(e.target===back)done(null);});
+    dlg.addEventListener('submit',e=>{
+      e.preventDefault();read();
+      const missing=fields.find(f=>f.required&&!(f.when&&!f.when(vals))&&!String(vals[f.key]??'').trim());
+      if(missing){err.textContent='« '+missing.label+' » est obligatoire.';(inputs.get(missing.key).focus||(()=>{})).call(inputs.get(missing.key));return;}
+      const out={};for(const f of fields)out[f.key]=f.when&&!f.when(vals)?(f.type==='checkbox'?false:''):vals[f.key];
+      done(out);
+    });
+    sync();
+    const first=[...inputs.values()].find(el=>el.tagName!=='DIV');
+    setTimeout(()=>{try{(first||ok).focus();if(first&&first.select&&first.tagName==='INPUT'&&first.type==='text')first.select();}catch(_){}},0);
+  });
+}
+// Une seule question : renvoie le texte saisi ou null (comme prompt).
+async function adminAsk(message,defaultValue='',opts={}){
+  const res=await adminForm({title:opts.title||'',fields:[{key:'v',label:message,type:opts.type||(String(message).length>140||opts.multiline?'textarea':'text'),value:defaultValue,options:opts.options,required:opts.required,hint:opts.hint}],submit:opts.submit||'Valider'});
+  return res?res.v:null;
 }
