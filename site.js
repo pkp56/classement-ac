@@ -652,6 +652,12 @@ function calendarRoundTracks(entry){
   }
   return out;
 }
+// Format choisi pour une manche (ex. « 3 × 20 minutes »), par date AAAA-MM-JJ.
+function roundFormatFor(dateKey,ev){
+  const map=(ev||eventContext)?.data?.roundFormats,key=String(dateKey||'').slice(0,10);
+  const v=map&&typeof map==='object'?map[key]:'';
+  return typeof v==='string'?v.trim().slice(0,100):'';
+}
 function calendarRoundLabel(entry){
   const list=calendarRoundTracks(entry);
   if(!list.length)return 'Circuit à annoncer';
@@ -1918,11 +1924,11 @@ function eventHome(){
       const video=eventVideoFor(r.number,raceIdx+1);
       return `${video?`<a class="btn secondary small" href="/evenements/${encodeURIComponent(ev.slug||currentSlug)}/replay" aria-label="Regarder la vidéo de la course ${raceIdx+1} de la manche ${r.number}">▶ Course ${raceIdx+1}</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`;
     }).join('');
-    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
+    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${esc(r.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(r.date,ev)?esc(roundFormatFor(r.date,ev))+' · ':''}${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${esc(p.track)}</b> &nbsp; <span class="muted">· Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${esc(p.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(p.date,ev)?esc(roundFormatFor(p.date,ev))+' · ':''}Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
   });
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
@@ -4348,6 +4354,10 @@ async function saveRemote(){
   if(Array.isArray(baseData.ahEntrants))payload.ahEntrants=baseData.ahEntrants;
   if(baseData.ahEntrantsServer)payload.ahEntrantsServer=baseData.ahEntrantsServer;
   if(baseData.posterImage)payload.posterImage=baseData.posterImage;
+  // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
+  // par manche) : sans elles, une sauvegarde des résultats les effacerait.
+  if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
+  for(const key of ['posterLayout','rankRanking','roundFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
@@ -4531,11 +4541,35 @@ function getEventPoster(evOrCtx){
   }
   return '';
 }
+function getEventPoster2(evOrCtx){
+  const v=evOrCtx&&evOrCtx.data&&evOrCtx.data.posterImage2;
+  return isSafePosterSrc(v)?v.trim():'';
+}
+function eventPosterLayout(evOrCtx){
+  const raw=(evOrCtx&&evOrCtx.data&&evOrCtx.data.posterLayout)||{};
+  const size=Math.round(Number(raw.size));
+  return {size:Number.isFinite(size)?Math.min(100,Math.max(30,size)):100,align:['left','center','right'].includes(raw.align)?raw.align:'center',side:raw.side==='left'?'left':'right'};
+}
+// Deux affiches côte à côte : chaque image prend une largeur proportionnelle à
+// son format, pour que les deux aient la même hauteur.
+function fitPosterPair(img){
+  const w=img&&img.naturalWidth,h=img&&img.naturalHeight;
+  if(w&&h&&img.style)img.style.flexGrow=String(w/h);
+}
 function renderEventPosterBlock(){
   const src=getEventPoster(eventContext);
   if(!src)return '';
-  const alt=eventContext&&eventContext.name?`Affiche — ${eventContext.name}`:"Affiche de l'événement";
-  return `<div class="event-poster-wrap"><img class="event-poster-img" src="${esc(src)}" alt="${esc(alt)}" onclick="openPosterLightbox(this.src,this.alt)"><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
+  const name=eventContext&&eventContext.name;
+  const alt=name?`Affiche — ${name}`:"Affiche de l'événement";
+  const src2=getEventPoster2(eventContext),lay=eventPosterLayout(eventContext);
+  const margin=lay.align==='left'?'margin-left:0;margin-right:auto':lay.align==='right'?'margin-left:auto;margin-right:0':'margin-left:auto;margin-right:auto';
+  const style=`width:${lay.size}%;${margin}`;
+  const img=(s,a)=>`<img class="event-poster-img" src="${esc(s)}" alt="${esc(a)}" onload="fitPosterPair(this)" onclick="openPosterLightbox(this.src,this.alt)">`;
+  if(src2){
+    const alt2=name?`Affiche 2 — ${name}`:"Deuxième affiche de l'événement";
+    return `<div class="event-poster-wrap event-poster-duo" style="${style}"><div class="event-poster-row${lay.side==='left'?' rev':''}">${img(src,alt)}${img(src2,alt2)}</div><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
+  }
+  return `<div class="event-poster-wrap" style="${style}"><img class="event-poster-img" src="${esc(src)}" alt="${esc(alt)}" onclick="openPosterLightbox(this.src,this.alt)"><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
 }
 function openPosterLightbox(src,alt){
   if(!isSafePosterSrc(src))return;
@@ -4997,7 +5031,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=20'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=21'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

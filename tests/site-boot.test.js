@@ -2318,7 +2318,7 @@ test('Manche multi-circuits : calendrier, fiches Circuit, résultats et administ
   assert.match(getElementById('app').innerHTML,/<h2>[^<]*Monza/i);
 
   // 5. Ajout d'une manche planifiée multi-circuits par addRound / addCircuitToPlannedRound / removeCircuitFromPlannedRound
-  let prompts=['2027-04-14','spa_1970, monza'];
+  let prompts=['2027-04-14','spa_1970, monza',''];
   sandbox.prompt=()=>prompts.shift()??null;
   await vm.runInContext('addRound()',sandbox);
   assert.equal(vm.runInContext("customCalendar['2027-04-14'].tracks.length",sandbox),2);
@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=246/);
+  assert.match(indexSource, /site\.js\?v=247/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=246/);
+  assert.match(indexSource, /site\.js\?v=247/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4819,4 +4819,36 @@ test('Règlement structuré : formats de manche en liste (ajout, suppression, af
   const mobile=require('../mobile/mobile');
   const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],eventInfo:{car:'Escort',sportingStructured:{formats:['3 × 20 minutes','2 × 30 minutes','1 h 00']}}}});
   assert.match(html,/3 × 20 minutes · 2 × 30 minutes · 1 h 00/);assert.doesNotMatch(html,/Longue :/);
+});
+
+test('Affiche : deuxième affiche à côté, taille et position réglables',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const png='data:image/png;base64,iVBORw0KGgo=';
+  vm.runInContext(`eventContext.data.posterImage='${png}';delete eventContext.data.posterImage2;delete eventContext.data.posterLayout`,sandbox);
+  const single=vm.runInContext('renderEventPosterBlock()',sandbox);
+  assert.match(single,/width:100%;margin-left:auto;margin-right:auto/);assert.doesNotMatch(single,/event-poster-duo/);
+  vm.runInContext(`eventContext.data.posterImage2='${png}';eventContext.data.posterLayout={size:70,align:'left',side:'left'}`,sandbox);
+  const duo=vm.runInContext('renderEventPosterBlock()',sandbox);
+  assert.match(duo,/event-poster-duo/);assert.match(duo,/width:70%;margin-left:0;margin-right:auto/);assert.match(duo,/event-poster-row rev/);
+  assert.equal((duo.match(/<img /g)||[]).length,2);
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(eventPosterLayout({data:{posterLayout:{size:5,align:'x',side:'y'}}}))",sandbox)),{size:30,align:'center',side:'right'});
+  vm.runInContext("eventContext.data.posterImage2='javascript:alert(1)'",sandbox);
+  assert.doesNotMatch(vm.runInContext('renderEventPosterBlock()',sandbox),/event-poster-duo/,'une source non sûre est ignorée');
+});
+
+test('Format par manche : affiché au calendrier (PC et mobile) et conservé par la sauvegarde des résultats',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("eventContext.data.roundFormats={'2027-02-10':'3 × 20 minutes'};eventContext.data.posterLayout={size:80};eventContext.data.rankRanking={enabled:true};eventContext.data.posterImage2='data:image/png;base64,iVBORw0KGgo='",sandbox);
+  assert.equal(vm.runInContext("roundFormatFor('2027-02-10T20:00:00')",sandbox),'3 × 20 minutes');
+  assert.equal(vm.runInContext("roundFormatFor('2027-02-11')",sandbox),'');
+  vm.runInContext("customCalendar={'2027-02-10':[{track:'spa_1970'}]}",sandbox);
+  vm.runInContext("page='event';render()",sandbox);
+  assert.match(vm.runInContext("document.getElementById('app').innerHTML",sandbox),/3 × 20 minutes · Programmée/);
+  vm.runInContext("adminToken=true;adminAuth=true",sandbox);
+  await vm.runInContext('saveRemote()',sandbox);
+  const data=JSON.parse(vm.runInContext('JSON.stringify(eventContext.data)',sandbox));
+  assert.equal(data.roundFormats['2027-02-10'],'3 × 20 minutes');assert.equal(data.posterLayout.size,80);assert.equal(data.rankRanking.enabled,true);assert.ok(data.posterImage2);
+  const mobile=require('../mobile/mobile');
+  const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],customCalendar:{'2027-02-10':[{track:'spa_1970'}]},roundFormats:{'2027-02-10':'3 × 20 minutes'},eventInfo:{}}});
+  assert.match(html,/3 × 20 minutes/);
 });
