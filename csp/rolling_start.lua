@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.5.2'
+local VERSION = 'GDSP-RS 1.6.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1883,7 +1883,7 @@ function G_AI.ground(p)
 end
 
 -- Appele a chaque image (draw3D). Retourne true si le fantome est affiche.
-function G_AI.ghostDraw(show, s)
+function G_AI.ghostDraw(show, s, at, ahead)
   local g = G_AI.ghost
   local model = tostring(cfg.aiPaceModel or ''):gsub('[^%w%._%-]', '')
   if not show or cfg.aiPaceMode ~= 'ghost' or model == '' then
@@ -1894,14 +1894,128 @@ function G_AI.ghostDraw(show, s)
   if g.failed or not g.node then return false end
   local ok = pcall(function()
     local len = trackLen()
-    local p, up = G_AI.ground(ac.trackCoordinateToWorld(vec3(0, 0, s)))
-    local pAhead = G_AI.ground(ac.trackCoordinateToWorld(vec3(0, 0, frac(s + 4 / len))))
+    local p, up = G_AI.ground(at or ac.trackCoordinateToWorld(vec3(0, 0, s)))
+    local pAhead = G_AI.ground(ahead or ac.trackCoordinateToWorld(vec3(0, 0, frac(s + 4 / len))))
     local dir = (pAhead - p):normalize()
     g.node:setPosition(p)
     g.node:setOrientation(dir, up)
     if not g.visible then g.node:setVisible(true) g.visible = true end
   end)
   return ok
+end
+
+-- ── Rentree au stand du fantome ───────────────────────────────────────────────
+-- Trace fourni par le site (pitPath : debut de la voie des stands, pitAt : endroit
+-- du tour ou elle quitte la piste). Lu une seule fois.
+function G_AI.pitPath()
+  local g = G_AI.ghost
+  if g.path == nil then
+    g.path = false
+    local served = G_ST and G_ST.served and G_ST.served() or nil
+    if served and type(served.pitPath) == 'string' and tonumber(served.pitAt) then
+      local pts, d = {}, 0
+      for x, y, z in served.pitPath:gmatch('([^,;]+),([^,;]+),([^,;]+)') do
+        x, y, z = tonumber(x), tonumber(y), tonumber(z)
+        if x and y and z then
+          local q = pts[#pts]
+          if q then d = d + math.sqrt((x - q.x) ^ 2 + (z - q.z) ^ 2) end
+          pts[#pts + 1] = { x = x, y = y, z = z, d = d }
+        end
+      end
+      if #pts >= 3 then g.path = { pts = pts, len = d, at = tonumber(served.pitAt) } end
+    end
+  end
+  return g.path or nil
+end
+
+function G_AI.pitPoint(path, d)
+  local pts = path.pts
+  for i = 2, #pts do
+    local a, b = pts[i - 1], pts[i]
+    if d <= b.d or i == #pts then
+      local k = b.d > a.d and (d - a.d) / (b.d - a.d) or 0
+      return vec3(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k)
+    end
+  end
+end
+
+-- Distance (m depuis s0) a laquelle le leader doit recevoir le vert.
+function G_AI.greenDist()
+  local len = trackLen()
+  if cfg.startLength ~= 'full' then return computeTargetDistanceM(S.s0, cfg, len) end
+  local d = frac(1 - S.s0) * len
+  while d < cfg.formationLaps * len do d = d + len end
+  return d
+end
+
+-- Instant (horloge de seance) ou le fantome quitte la piste, le meme chez tous
+-- les pilotes : dernier passage a l'entree des stands avant la ligne du vert.
+-- Sans trace utilisable, il s'efface 100 m avant cette ligne.
+function G_AI.pitTime()
+  local len, lead, green = trackLen(), cfg.aiPaceLeadM, G_AI.greenDist()
+  local path, x = G_AI.pitPath(), nil
+  if path then
+    x = frac(path.at - S.s0) * len
+    while x + len <= green do x = x + len end
+    if x < lead or x > green or green - x > len * 0.5 then x, path = nil, nil end
+  end
+  local d = math.max(0, (x or (green - 100)) - lead)
+  local v, t = cfg.paceKmh / 3.6, nil
+  if S.reason == REASON_LIGHTS or S.reason == REASON_AUTO then
+    local tRamp = v / 2.5
+    t = d < v * tRamp / 2 and math.sqrt(d / 1.25) or d / v + tRamp / 2
+  else
+    t = d / v
+  end
+  return S.tStart + t * 1000, path
+end
+
+-- Retourne true tant que la rentree au stand remplace le pace car en piste.
+function G_AI.ghostPit()
+  local g = G_AI.ghost
+  local forming = (S.phase == PHASE_FORMATION or S.phase == PHASE_READY) and S.reason ~= REASON_CAUTION
+  if cfg.aiPaceMode ~= 'ghost' or cfg.aiPaceInLap ~= 1 or not (forming or S.phase == PHASE_GREEN) then
+    g.pitIn, g.pitKey = nil, nil
+    return false
+  end
+  if forming then
+    if g.pitKey ~= S.tStart then g.pitIn, g.pitKey = nil, S.tStart end
+    if not g.pitIn then
+      local at, path = G_AI.pitTime()
+      if clock() < at then return false end
+      g.pitIn = { t = at, path = path }
+      safeLog('pace car fantome : ' .. (path and 'rentre au stand' or 's\'efface avant la ligne (pas de trace des stands)'))
+    end
+  end
+  local pit = g.pitIn
+  if not pit then return false end
+  local t = (clock() - pit.t) / 1000
+  if t < 0 then g.pitIn = nil return false end
+  local path = pit.path
+  -- Freine de paceKmh a 60 km/h (4 m/s2), puis roule jusqu'au milieu des stands.
+  local v0 = cfg.paceKmh / 3.6
+  local v1 = math.min(v0, 60 / 3.6)
+  local tb = (v0 - v1) / 4
+  local d = t < tb and (v0 * t - 2 * t * t) or (v0 * tb - 2 * tb * tb + v1 * (t - tb))
+  if not path or d >= path.len then
+    G_AI.ghostDraw(false)
+    return true
+  end
+  local len = trackLen()
+  local function pos(x)
+    local p = G_AI.pitPoint(path, x)
+    -- Les 40 premiers metres : passage en douceur de la ligne de piste a celle des stands.
+    if x < 40 then
+      local k = x / 40
+      k = k * k * (3 - 2 * k)
+      local q = ac.trackCoordinateToWorld(vec3(0, 0, frac(path.at + x / len)))
+      p = vec3(q.x + (p.x - q.x) * k, q.y + (p.y - q.y) * k, q.z + (p.z - q.z) * k)
+    end
+    return p
+  end
+  local a = math.min(d, path.len - 4)
+  G_AI.ghostDraw(true, nil, pos(a), pos(a + 4))
+  return true
 end
 
 -- La voiture de pace car doit rester hors du classement du depart lance.
@@ -3819,6 +3933,7 @@ function script.drawUI()
                      slow = string.format('REGROUPEMENT — %d km/h', ghost and cfg.paceKmh or cfg.slowKmh),
                      wait = 'VERT AU PASSAGE DE LA LIGNE DU LEADER' })[RS.stage.stage] or title
         end
+        if G_AI.ghost.pitIn and S.phase ~= PHASE_CAUTION then title = 'LE PACE CAR RENTRE — VERT A LA LIGNE' end
         local bgHeader = localState.inAccelZone and G_HUD.COL_GREEN or G_HUD.COL_GOLD
         ui.drawRectFilled(vec2(bx, cy), vec2(bx + bw, cy + formH * kb), G_HUD.COL_TEAL, 8 * kb)
         ui.drawRect(vec2(bx, cy), vec2(bx + bw, cy + formH * kb), G_HUD.COL_GOLD, 8 * kb, 1.5)
@@ -4001,6 +4116,7 @@ end
 
 function script.draw3D()
   guard(function()
+    if isRollingSessionActive() and G_AI.ghostPit() then return end
     if not isRollingSessionActive() or (S.phase ~= PHASE_FORMATION and S.phase ~= PHASE_READY and S.phase ~= PHASE_CAUTION) then
       if G_AI.ghost.visible then G_AI.ghostDraw(false) end
       return

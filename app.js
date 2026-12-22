@@ -1885,7 +1885,7 @@ function sendRacePreset(req,res,slot){
   sendRaceScript(req,res,{slot,label:preset.label||preset.name,config:preset.config||{}});
 }
 // Copie servie du script : emplacement 1-4 (slot) ou événement GDSP Race Control (slot 0).
-function sendRaceScript(req,res,{slot=0,label='',config={}}){
+function sendRaceScript(req,res,{slot=0,label='',config={},track='',layout=''}){
   res.set('Cache-Control','no-cache');
   res.type('text/plain; charset=utf-8');
   try{
@@ -1894,8 +1894,9 @@ function sendRaceScript(req,res,{slot=0,label='',config={}}){
     // script renvoie ce qu'il applique (page « En place »).
     // Pace car fantôme : le site indique le fichier 3D du modèle choisi s'il l'a.
     const pace=config.aiPaceMode==='ghost'?require('./tools/race-control/pace-kn5').findPaceKn5(require('./tools/lib/content-roots').allContentRoots(),config.aiPaceModel):null;
+    const pit=config.aiPaceMode==='ghost'&&track?require('./tools/race-control/pace-pit').findPacePit(require('./tools/lib/content-roots').allContentRoots(),track,layout):null;
     const trailer=racePresets.servedTrailer({slot,label,config,
-      statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':'',pace});
+      statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':'',pace,pit});
     res.send(racePresets.injectOverrides(racePresetLua(),config,{slot,label})+trailer);
   }catch(e){
     console.error('race-control preset: injection impossible —',e.message);

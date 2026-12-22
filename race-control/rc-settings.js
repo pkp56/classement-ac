@@ -84,7 +84,7 @@
       ['aiPaceName', 'Pace car : nom reconnu en piste', 'text', { max: 40 }],
       ['aiPaceKmh', 'Pace car : vitesse (km/h)', 'num', { min: 30, max: 180, step: 1 }],
       ['aiPaceLeadM', 'Pace car : avance sur le peloton (m)', 'num', { min: 10, max: 200, step: 1 }],
-      ['aiPaceInLap', 'Pace car après le vert', 'enum', [['1', 'Rentre au stand'], ['0', 'Reste en piste']]],
+      ['aiPaceInLap', 'Pace car en fin de formation', 'enum', [['1', 'Rentre au stand'], ['0', 'Reste en piste']]],
       ['aiPaceFollow', 'Vitesse du pace car', 'enum', [['1', 'Suit la vitesse des pilotes'], ['0', 'Fixe']]],
       ['aiPaceDriver', 'Qui pilote le pace car', 'enum', [['local', 'La voiture locale'], ['remote', 'Chaque client (expérimental)']]],
       ['aiPaceDryRun', 'Mode test (aucun pilotage)', 'enum', [['0', 'Non'], ['1', 'Oui']]]

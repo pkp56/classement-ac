@@ -280,7 +280,7 @@ test('Race Control intégré : réglages dans l’événement, script /csp/rc/<i
     const save = await fetch(base + '/api/rc/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...EVENT, name: 'Lola RC', raceControl: { mode: 'event', settings: { paceKmh: 110 } } }) }).then(r => r.json());
     assert.equal(save.event.id, 'lola-rc');
     assert.equal(await fetch(base + '/csp/rc/lola-rc.lua').then(r => r.text()), '-- script Lola RC');
-    assert.deepEqual(served[0], { label: 'Lola RC', config: { paceKmh: 110 }, eventId: 'lola-rc' });
+    assert.deepEqual(served[0], { label: 'Lola RC', config: { paceKmh: 110 }, eventId: 'lola-rc', track: 'spa', layout: '' });
     assert.equal((await fetch(base + '/csp/rc/inconnu.lua')).status, 404);
     assert.equal((await fetch(base + '/csp/rc/..%2Fx.lua')).status, 404);
     const state = await fetch(base + '/api/rc/state').then(r => r.json());

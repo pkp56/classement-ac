@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.5.2');
+  assert.equal(body.v, 'GDSP-RS 1.6.0');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -463,6 +463,85 @@ test('Pace car fantôme : posé sur la piste, incliné avec elle, et le peloton 
     script.draw3D()
     if GHOST.pos.y ~= 0.5 then FAIL('repli absent') end
   `);
+});
+
+test('Pace car fantôme : rentre au stand avant la ligne au dernier tour de formation', () => {
+  // Circuit de 4000 m le long de x ; la voie des stands part à 90 % du tour, 20 m à côté.
+  const setup = GHOST_SETUP + `
+    WANT_KN5 = 'C:/AC/content/cars/ks_porsche_911_gt3_r_2016/porsche_911_gt3_r_2016.kn5'
+    CFG_OVERRIDES.startLength, CFG_OVERRIDES.formationLaps = 'full', 1
+    __GDSP_RS_SERVED__.pitAt = 0.9
+    __GDSP_RS_SERVED__.pitPath = '3600,0,0;3650,0,20;3700,0,20;3900,0,20'
+  `;
+  const go = `
+    local function at(sec)
+      SIM.currentSessionTime = 900 + sec * 1000
+      ARROWS = 0
+      script.draw3D()
+    end
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    -- s0 = 0,5 : la pole passe la ligne à 2000 m, mais le vert tombe un tour plus loin (6000 m).
+    local v = 80 / 3.6
+    local tIn = (4000 + 1600 - 30) / v + v / 2.5 / 2
+  `;
+  runLua(setup, go + `
+    at(1570 / v + v / 5 + 2)
+    if GHOST.pos.z ~= 0 or ARROWS == 0 then FAIL('rentré un tour trop tôt') end
+    at(tIn - 1)
+    if GHOST.pos.z ~= 0 or ARROWS == 0 then FAIL('rentré avant l’entrée des stands') end
+    at(tIn)
+    if math.abs(GHOST.pos.x - 3600) > 1 or math.abs(GHOST.pos.z) > 0.1 then FAIL('saut à l’entrée : ' .. GHOST.pos.x .. ' ' .. GHOST.pos.z) end
+    at(tIn + 6)
+    if GHOST.pos.z ~= 20 or not GHOST.visible or ARROWS ~= 0 then FAIL('pas dans la voie des stands') end
+    -- Le vert pendant la rentrée ne le fait pas disparaître d'un coup.
+    local green = STATE_PACKET(4, 3)
+    green.tStart = SIM.currentSessionTime
+    HANDLERS.gdspRsS2({ sessionID = 2 }, green)
+    at(tIn + 7)
+    if not GHOST.visible or GHOST.pos.z ~= 20 then FAIL('disparu au vert') end
+    at(tIn + 40)
+    if GHOST.visible then FAIL('encore visible une fois rentré') end
+  `);
+  // Circuit sans tracé des stands : il s'efface 100 m avant la ligne.
+  runLua(setup + '__GDSP_RS_SERVED__.pitPath = nil', go + `
+    local tOut = (6000 - 100 - 30) / v + v / 5
+    at(tOut - 1)
+    if not GHOST.visible then FAIL('effacé trop tôt') end
+    at(tOut + 1)
+    if GHOST.visible then FAIL('encore en piste à la ligne') end
+  `);
+  // Réglage « Reste en piste » respecté.
+  runLua(setup + 'CFG_OVERRIDES.aiPaceInLap = 0', go + `
+    at(tIn + 6)
+    if GHOST.pos.z ~= 0 or not GHOST.visible then FAIL('rentré malgré le réglage') end
+  `);
+});
+
+test('Pace car fantôme : le site lit la voie des stands du circuit et l’envoie au script', () => {
+  const os = require('node:os');
+  const { findPacePit } = require('../tools/race-control/pace-pit');
+  const { servedTrailer } = require('../tools/race-control/presets');
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-pit-'));
+  const ai = pts => {
+    const buf = Buffer.alloc(16 + pts.length * 20);
+    buf.writeInt32LE(7, 0); buf.writeInt32LE(pts.length, 4);
+    pts.forEach(([x, y, z], i) => { buf.writeFloatLE(x, 16 + i * 20); buf.writeFloatLE(y, 20 + i * 20); buf.writeFloatLE(z, 24 + i * 20); });
+    return buf;
+  };
+  const dir = path.join(root2, 'tracks', 'anneau', 'gp', 'ai');
+  fs.mkdirSync(dir, { recursive: true });
+  const ring = r => i => [r * Math.cos(i / 1000 * 2 * Math.PI), 5, r * Math.sin(i / 1000 * 2 * Math.PI)];
+  fs.writeFileSync(path.join(dir, 'fast_lane.ai'), ai(Array.from({ length: 1000 }, (_, i) => ring(500)(i))));
+  fs.writeFileSync(path.join(dir, 'pit_lane.ai'), ai(Array.from({ length: 200 }, (_, i) => ring(500 - Math.min(20, i))(900 + i))));
+  const pit = findPacePit([path.join(root2, 'absent'), root2], 'anneau', 'gp');
+  assert.ok(Math.abs(pit.pitAt - 0.9) < 0.002, String(pit.pitAt));
+  assert.ok(pit.pitPath.split(';').length > 20);
+  const trailer = servedTrailer({ slot: 0, pit });
+  assert.match(trailer, /pitAt = 0\.9/);
+  assert.ok(trailer.includes(pit.pitPath));
+  assert.equal(findPacePit([root2], 'anneau', ''), null);
+  assert.equal(findPacePit([root2], '..', 'gp'), null);
+  assert.doesNotMatch(servedTrailer({ slot: 0, pit: { pitAt: 0.5, pitPath: '1,2,3"]]os' } }), /pitPath/);
 });
 
 test('Pace car fantôme : modèle absent chez le pilote → flèche seule et signalé au site', () => {

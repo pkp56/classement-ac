@@ -118,7 +118,7 @@ function mountRaceControlEngine(app, deps) {
     const m = /^([a-z0-9][a-z0-9-]{0,47})\.lua$/.exec(String(req.params.file || ''));
     const ev = m ? await events.get(m[1]).catch(() => null) : null;
     if (!ev || !serveScript) return res.status(404).type('text/plain').send('-- événement Race Control inconnu');
-    serveScript(req, res, { label: ev.name, config: ev.raceControl.settings || {}, eventId: ev.id });
+    serveScript(req, res, { label: ev.name, config: ev.raceControl.settings || {}, eventId: ev.id, track: ev.track, layout: ev.layout });
   });
   app.get('/api/rc/servers/:id/log', guard(async (req, res) => {
     const id = serverId(req);
