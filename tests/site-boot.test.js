@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=250/);
+  assert.match(indexSource, /site\.js\?v=251/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=250/);
+  assert.match(indexSource, /site\.js\?v=251/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4855,7 +4855,7 @@ test('Format par manche : affiché au calendrier (PC et mobile) et conservé par
 
 test('Calendrier : circuit choisi dans le catalogue et date modifiable',async()=>{
   const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
-  vm.runInContext("adminAuth=true;adminToken=true;customCalendar=null;localModsCatalog={tracks:[{id:'zandvoort_1975',trackId:'zandvoort_1975',layoutId:'',name:'Zandvoort 1975',country:'Pays-Bas',length:'4.2 km'}]};eventContext.data.roundFormats={}",sandbox);
+  vm.runInContext("adminAuth=true;adminToken=true;customCalendar=null;localModsCatalog={scannedAt:'2026-12-22',tracks:[{id:'zandvoort_1975',trackId:'zandvoort_1975',layoutId:'',name:'Zandvoort 1975',country:'Pays-Bas',length:'4.2 km'}]};eventContext.data.roundFormats={}",sandbox);
   let answers=['2027-02-10','zandvoort_1975','3 × 20 minutes'];sandbox.prompt=()=>answers.shift()??null;
   await vm.runInContext('addRound()',sandbox);
   const entry=JSON.parse(vm.runInContext("JSON.stringify(calendarRoundTracks(customCalendar['2027-02-10']))",sandbox));
