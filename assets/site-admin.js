@@ -1794,7 +1794,7 @@ async function changeCurrentEventKind(kind){
   return ok;
 }
 // ---------- Affiche d'événement (page Classements) ----------
-let pendingPosterSlug=null;
+let pendingPosterSlug=null,pendingPosterKey='posterImage';
 function saveLocalPosterEntry(slug,dataUrl){
   if(!slug)return;
   try{
@@ -1859,8 +1859,8 @@ function compressPosterImage(file,thumbnail=false){
     reader.readAsDataURL(file);
   });
 }
-function triggerEventPosterUpload(slug){
-  pendingPosterSlug=slug||currentSlug;
+function triggerEventPosterUpload(slug,second){
+  pendingPosterSlug=slug||currentSlug;pendingPosterKey=second?'posterImage2':'posterImage';
   const inp=document.getElementById('event-poster-input');
   if(!inp){adminNotice("Champ d'import d'affiche introuvable.");return;}
   inp.value='';
@@ -1874,7 +1874,8 @@ async function handleEventPosterFile(ev){
   if(statusEl){statusEl.style.color='#132d35';statusEl.textContent="⏳ Optimisation et envoi de l'affiche sur le serveur…";}
   try{
     const dataUrl=await compressPosterImage(file);
-    await saveEventPoster(slug,dataUrl);
+    if(pendingPosterKey==='posterImage2')await saveEventPoster2(slug,dataUrl);
+    else await saveEventPoster(slug,dataUrl);
   }catch(e){
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
     else adminNotice('Erreur : '+(e.message||e));
@@ -1945,6 +1946,45 @@ async function removeEventPoster(slug){
   }catch(e){
     adminNotice('Erreur : '+(e.message||e));
   }
+}
+// Deuxième affiche (ex. programme à côté d'une affiche paysage) et mise en page.
+async function saveEventPoster2(slug,dataUrl){
+  if(dataUrl&&!isSafePosterSrc(dataUrl))throw new Error('Image invalide.');
+  await saveEventHomePatch(slug,data=>{if(dataUrl)data.posterImage2=dataUrl;else delete data.posterImage2;},dataUrl?'✓ Deuxième affiche enregistrée.':'✓ Deuxième affiche retirée.');
+  render();
+}
+async function removeEventPoster2(slug){
+  if(!confirm('Retirer la deuxième affiche ?'))return;
+  try{await saveEventPoster2(slug,'');}catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+function readPosterLayoutForm(){
+  const v=id=>document.getElementById(id)?.value;
+  return eventPosterLayout({data:{posterLayout:{size:v('poster-size'),align:v('poster-align'),side:v('poster-side')}}});
+}
+function previewPosterLayout(){
+  const lay=readPosterLayoutForm(),out=document.getElementById('poster-size-value');if(out)out.textContent=lay.size+' %';
+  const wrap=document.querySelector('.ev-home-poster .event-poster-wrap');if(!wrap)return;
+  wrap.style.width=lay.size+'%';wrap.style.marginLeft=lay.align==='left'?'0':'auto';wrap.style.marginRight=lay.align==='right'?'0':'auto';
+  const row=wrap.querySelector('.event-poster-row');if(row&&row.classList)row.classList.toggle('rev',lay.side==='left');
+}
+async function savePosterLayout(slug){
+  const lay=readPosterLayoutForm(),status=document.getElementById('poster-layout-status');
+  try{await saveEventHomePatch(slug,data=>{data.posterLayout=lay;},'✓ Mise en page enregistrée.');if(status)status.textContent='✓ Mise en page enregistrée.';}
+  catch(e){if(status)status.textContent='✗ '+(e.message||e);else adminNotice('Erreur : '+(e.message||e));}
+}
+function renderPosterLayoutEditor(slug){
+  const safe=esc(String(slug||'')).replace(/'/g,'&#39;'),poster2=getEventPoster2(eventContext),lay=eventPosterLayout(eventContext);
+  const opt=(val,label,cur)=>`<option value="${val}" ${cur===val?'selected':''}>${label}</option>`;
+  return `<div class="admin-poster-layout" data-edtab="infos"${edTabAttr('infos')} style="margin:0 0 16px;padding:12px;border:1px solid var(--line);background:#fbf7ee"><div class="eyebrow">Affiches · page Accueil</div>
+    <p class="note" style="margin:6px 0 10px">Une affiche en paysage laisse de la place : ajoute une 2e affiche (programme, plateau…) à côté. Les deux s’affichent à la même hauteur, et l’une sous l’autre sur téléphone.</p>
+    ${poster2?`<img src="${esc(poster2)}" alt="Aperçu 2e affiche" style="display:block;max-width:220px;width:100%;height:auto;border:1px solid var(--line);margin-bottom:10px">`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn secondary small" onclick="triggerEventPosterUpload('${safe}',true)">🖼️ ${poster2?'Changer':'Ajouter'} la 2e affiche</button>${poster2?`<button type="button" class="btn secondary small" onclick="removeEventPoster2('${safe}')">Retirer la 2e affiche</button>`:''}</div>
+    <div class="admin-evhome-grid" oninput="previewPosterLayout()" onchange="previewPosterLayout()">
+      <label>Taille · <span id="poster-size-value">${lay.size} %</span><input id="poster-size" data-nodirty type="range" min="30" max="100" step="5" value="${lay.size}"></label>
+      <label>Position<select id="poster-align" data-nodirty>${opt('left','À gauche',lay.align)}${opt('center','Centrée',lay.align)}${opt('right','À droite',lay.align)}</select></label>
+      <label>Place de la 2e affiche<select id="poster-side" data-nodirty>${opt('right','À droite de l’affiche',lay.side)}${opt('left','À gauche de l’affiche',lay.side)}</select></label>
+    </div>
+    <button type="button" class="btn small" onclick="savePosterLayout('${safe}')">Enregistrer la mise en page</button> <span id="poster-layout-status" class="note" role="status"></span></div>`;
 }
 // Éditeur structuré : les anciennes lignes restent stockées tant qu'on ne les modifie pas.
 function structuredRuleExtras(info){
@@ -2817,6 +2857,7 @@ function renderEventsAdmin(){
     </div>
     <div id="ah-current-sync" aria-live="polite"></div>
     ${currentPoster?`<img data-edtab="infos"${edTabAttr('infos')} src="${esc(currentPoster)}" alt="Aperçu affiche" style="display:block;max-width:440px;width:100%;height:auto;border:1px solid var(--line);margin-bottom:14px">`:''}
+    ${currentPoster?renderPosterLayoutEditor(currentSlug):''}
     <div class="admin-evhome-grid">
       <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Sorte d’événement (poids dans Global)
         <select id="evinfo-kind" data-nodirty aria-label="Sorte d’événement" onchange="changeCurrentEventKind(this.value)">

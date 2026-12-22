@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=246/);
+  assert.match(indexSource, /site\.js\?v=247/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=246/);
+  assert.match(indexSource, /site\.js\?v=247/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4819,4 +4819,19 @@ test('Règlement structuré : formats de manche en liste (ajout, suppression, af
   const mobile=require('../mobile/mobile');
   const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],eventInfo:{car:'Escort',sportingStructured:{formats:['3 × 20 minutes','2 × 30 minutes','1 h 00']}}}});
   assert.match(html,/3 × 20 minutes · 2 × 30 minutes · 1 h 00/);assert.doesNotMatch(html,/Longue :/);
+});
+
+test('Affiche : deuxième affiche à côté, taille et position réglables',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const png='data:image/png;base64,iVBORw0KGgo=';
+  vm.runInContext(`eventContext.data.posterImage='${png}';delete eventContext.data.posterImage2;delete eventContext.data.posterLayout`,sandbox);
+  const single=vm.runInContext('renderEventPosterBlock()',sandbox);
+  assert.match(single,/width:100%;margin-left:auto;margin-right:auto/);assert.doesNotMatch(single,/event-poster-duo/);
+  vm.runInContext(`eventContext.data.posterImage2='${png}';eventContext.data.posterLayout={size:70,align:'left',side:'left'}`,sandbox);
+  const duo=vm.runInContext('renderEventPosterBlock()',sandbox);
+  assert.match(duo,/event-poster-duo/);assert.match(duo,/width:70%;margin-left:0;margin-right:auto/);assert.match(duo,/event-poster-row rev/);
+  assert.equal((duo.match(/<img /g)||[]).length,2);
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(eventPosterLayout({data:{posterLayout:{size:5,align:'x',side:'y'}}}))",sandbox)),{size:30,align:'center',side:'right'});
+  vm.runInContext("eventContext.data.posterImage2='javascript:alert(1)'",sandbox);
+  assert.doesNotMatch(vm.runInContext('renderEventPosterBlock()',sandbox),/event-poster-duo/,'une source non sûre est ignorée');
 });

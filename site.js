@@ -4531,11 +4531,35 @@ function getEventPoster(evOrCtx){
   }
   return '';
 }
+function getEventPoster2(evOrCtx){
+  const v=evOrCtx&&evOrCtx.data&&evOrCtx.data.posterImage2;
+  return isSafePosterSrc(v)?v.trim():'';
+}
+function eventPosterLayout(evOrCtx){
+  const raw=(evOrCtx&&evOrCtx.data&&evOrCtx.data.posterLayout)||{};
+  const size=Math.round(Number(raw.size));
+  return {size:Number.isFinite(size)?Math.min(100,Math.max(30,size)):100,align:['left','center','right'].includes(raw.align)?raw.align:'center',side:raw.side==='left'?'left':'right'};
+}
+// Deux affiches côte à côte : chaque image prend une largeur proportionnelle à
+// son format, pour que les deux aient la même hauteur.
+function fitPosterPair(img){
+  const w=img&&img.naturalWidth,h=img&&img.naturalHeight;
+  if(w&&h&&img.style)img.style.flexGrow=String(w/h);
+}
 function renderEventPosterBlock(){
   const src=getEventPoster(eventContext);
   if(!src)return '';
-  const alt=eventContext&&eventContext.name?`Affiche — ${eventContext.name}`:"Affiche de l'événement";
-  return `<div class="event-poster-wrap"><img class="event-poster-img" src="${esc(src)}" alt="${esc(alt)}" onclick="openPosterLightbox(this.src,this.alt)"><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
+  const name=eventContext&&eventContext.name;
+  const alt=name?`Affiche — ${name}`:"Affiche de l'événement";
+  const src2=getEventPoster2(eventContext),lay=eventPosterLayout(eventContext);
+  const margin=lay.align==='left'?'margin-left:0;margin-right:auto':lay.align==='right'?'margin-left:auto;margin-right:0':'margin-left:auto;margin-right:auto';
+  const style=`width:${lay.size}%;${margin}`;
+  const img=(s,a)=>`<img class="event-poster-img" src="${esc(s)}" alt="${esc(a)}" onload="fitPosterPair(this)" onclick="openPosterLightbox(this.src,this.alt)">`;
+  if(src2){
+    const alt2=name?`Affiche 2 — ${name}`:"Deuxième affiche de l'événement";
+    return `<div class="event-poster-wrap event-poster-duo" style="${style}"><div class="event-poster-row${lay.side==='left'?' rev':''}">${img(src,alt)}${img(src2,alt2)}</div><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
+  }
+  return `<div class="event-poster-wrap" style="${style}"><img class="event-poster-img" src="${esc(src)}" alt="${esc(alt)}" onclick="openPosterLightbox(this.src,this.alt)"><span class="event-poster-hint">🔍 Cliquer pour agrandir</span></div>`;
 }
 function openPosterLightbox(src,alt){
   if(!isSafePosterSrc(src))return;
@@ -4997,7 +5021,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=20'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=21'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
