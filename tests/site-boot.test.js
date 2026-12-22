@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=248/);
+  assert.match(indexSource, /site\.js\?v=250/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=248/);
+  assert.match(indexSource, /site\.js\?v=250/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4865,4 +4865,30 @@ test('Calendrier : circuit choisi dans le catalogue et date modifiable',async()=
   assert.equal(vm.runInContext("!!customCalendar['2027-02-10']",sandbox),false);
   assert.equal(vm.runInContext("calendarRoundTracks(customCalendar['2027-02-17'])[0].trackId",sandbox),'zandvoort_1975');
   assert.equal(vm.runInContext("roundFormatFor('2027-02-17')",sandbox),'3 × 20 minutes','le format suit la date');
+});
+
+test('Calendrier : nom de manche affiché (PC, admin, mobile), conservé et déplacé avec la date',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=true;customCalendar={'2027-02-10':[{track:'zandvoort_1975'}]};eventContext.data.roundNames={'2027-02-10':'Grand Prix des Pays-Bas'}",sandbox);
+  vm.runInContext("page='event';render()",sandbox);
+  assert.match(vm.runInContext("document.getElementById('app').innerHTML",sandbox),/Grand Prix des Pays-Bas/);
+  await vm.runInContext('saveRemote()',sandbox);
+  assert.equal(vm.runInContext("eventContext.data.roundNames['2027-02-10']",sandbox),'Grand Prix des Pays-Bas');
+  sandbox.prompt=()=> '2027-02-24';await vm.runInContext("movePlannedRound('2027-02-10')",sandbox);
+  assert.equal(vm.runInContext("roundNameFor('2027-02-24')",sandbox),'Grand Prix des Pays-Bas');
+  const mobile=require('../mobile/mobile');
+  const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],customCalendar:{'2027-02-10':[{track:'zandvoort_1975'}]},roundNames:{'2027-02-10':'Grand Prix des Pays-Bas'},eventInfo:{}}});
+  assert.match(html,/Grand Prix des Pays-Bas/);
+});
+
+test('Calendrier : fiche Circuit sans manche listée et supprimable, retirée avec sa manche',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  sandbox.confirm=()=>true;
+  vm.runInContext("adminAuth=true;adminToken=true;sessions.length=0;customCalendar={'2027-03-03':[{track:'spa_1970'}]};eventContext.data.circuitRounds=[{name:'Zandvoort 1975',trackId:'zandvoort_1975',round:1,label:'M1',date:'2027-02-10'},{name:'Spa 1970',trackId:'spa_1970',round:2,label:'M2',date:'2027-03-03'}]",sandbox);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(orphanCircuitFiches().map(o=>o.row.name))',sandbox)),['Zandvoort 1975']);
+  vm.runInContext("adminTab='rounds';page='admin';render()",sandbox);
+  vm.runInContext('removeCircuitFiche(orphanCircuitFiches()[0].index)',sandbox);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>r.name))',sandbox)),['Spa 1970']);
+  vm.runInContext("removePlannedRound('2027-03-03')",sandbox);
+  assert.equal(vm.runInContext('(eventContext.data.circuitRounds||[]).length',sandbox),0,'la fiche part avec sa manche');
 });
