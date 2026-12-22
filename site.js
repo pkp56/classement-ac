@@ -308,6 +308,8 @@ function navSync(){
   try{if(cur)window.history.pushState(st,'',url);else window.history.replaceState(st,'',url);}catch(_){}
 }
 async function go(x){
+  // Éditeur d'événement avec des modifications non enregistrées : demander avant de partir.
+  if(page==='admin'&&x!=='admin'&&typeof confirmLeaveAdminEditor==='function'&&!confirmLeaveAdminEditor())return;
   // Pré-charger un événement par défaut si on va sur une page événementielle (event/classement/manches/pilotes)
   // sans avoir d'eventContext (ex: on arrive sur un lien profond, ou on clique sur l'onglet Événement depuis le hub).
   const eventPages=['event','classement','manches','pilotes','circuit','voiture','replay','galerie'];
@@ -4924,7 +4926,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=14'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=15'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

@@ -3760,7 +3760,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=240/);
+  assert.match(indexSource, /site\.js\?v=241/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3806,7 +3806,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=240/);
+  assert.match(indexSource, /site\.js\?v=241/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4712,6 +4712,43 @@ test('Administration / Après la course : étapes d’une manche lues sur le sit
   assert.match(getElementById('app').innerHTML,/data-step="discord" data-state="done"/);
   // Le bouton d'accès figure dans les actions rapides de l'événement.
   assert.match(vm.runInContext('adminWorkspace()',sandbox),/adminOpenTool\('afterrace'\)/);
+});
+
+test('Administration : saisie conservée au rendu, modifications non enregistrées, recherche', () => {
+  const {sandbox,getElementById}=makeBrowser();
+  const field=(o)=>Object.assign({tagName:'INPUT',type:'text',value:'',defaultValue:'',checked:false,defaultChecked:false,dataset:{},getAttribute:()=>null,focus(){this.focused=true;},setSelectionRange(a,b){this.sel=[a,b];}},o);
+  const rootOf=list=>({querySelectorAll:()=>list,contains:el=>list.includes(el)});
+  // Avant le rendu : titre modifié (focus dedans), résumé inchangé, case cochée.
+  const before=[field({id:'ed-name',value:'Coupe 2027 bis',defaultValue:'Coupe 2027',selectionStart:4,selectionEnd:4}),field({id:'ed-summary',value:'x',defaultValue:'x'}),field({id:'ed-public',type:'checkbox',checked:true,defaultChecked:false}),field({id:'ed-date',value:'2027-01-02',defaultValue:'2026-12-01'})];
+  sandbox.__root=rootOf(before);sandbox.document.activeElement=before[0];
+  const state=vm.runInContext('captureAdminForm(__root)',sandbox);
+  assert.equal(state.saved.size,3);
+  // Après le rendu : nouveaux éléments, mêmes valeurs d'origine sauf la date (enregistrée entre-temps).
+  const after=[field({id:'ed-name',value:'Coupe 2027',defaultValue:'Coupe 2027'}),field({id:'ed-summary',value:'x',defaultValue:'x'}),field({id:'ed-public',type:'checkbox'}),field({id:'ed-date',value:'2027-02-03',defaultValue:'2027-02-03'})];
+  sandbox.__root=rootOf(after);sandbox.__state=state;
+  assert.equal(vm.runInContext('restoreAdminForm(__root,__state)',sandbox),2);
+  assert.equal(after[0].value,'Coupe 2027 bis');assert.equal(after[0].focused,true);assert.deepEqual(after[0].sel,[4,4]);
+  assert.equal(after[2].checked,true);
+  assert.equal(after[3].value,'2027-02-03');
+  // Éditeur modifié : changer d'onglet demande confirmation ; refus = on reste.
+  sandbox.document.getElementById=id=>id==='adm-ev-panel-editor'?rootOf([field({id:'ed-name',value:'A',defaultValue:'B'})]):getElementById(id);
+  vm.runInContext("adminAuth=true;page='admin';adminTab='events';eventsSubTab='editor'",sandbox);
+  let asked=0;sandbox.confirm=()=>{asked++;return false;};
+  vm.runInContext("adminTabs('globalexc')",sandbox);
+  assert.equal(asked,1);assert.equal(vm.runInContext('adminTab',sandbox),'events');
+  vm.runInContext("openEventsSubTab('catalog')",sandbox);
+  assert.equal(asked,2);assert.equal(vm.runInContext('eventsSubTab',sandbox),'editor');
+  sandbox.confirm=()=>{asked++;return true;};
+  vm.runInContext("adminTabs('globalexc')",sandbox);
+  assert.equal(vm.runInContext('adminTab',sandbox),'globalexc');
+  // Recherche dans Exclusions globales, sans redessiner l'écran.
+  assert.match(vm.runInContext('renderGlobalExclusions()',sandbox),/filterAdminRows\(this,'tbody tr'\)/);
+  const rows=[{textContent:'Alice Team A',hidden:false},{textContent:'Bob Team B',hidden:false}],count={textContent:''};
+  sandbox.__input={value:'bob',closest:()=>({querySelectorAll:()=>rows,querySelector:()=>count})};
+  vm.runInContext("filterAdminRows(__input,'tbody tr')",sandbox);
+  assert.deepEqual(rows.map(r=>r.hidden),[true,false]);assert.equal(count.textContent,'1 résultat');
+  // Textes à jour : plus de Render / Neon / GitHub Pages.
+  assert.doesNotMatch(siteSource,/Render\/Neon|GitHub Pages|variables d'environnement Render/);
 });
 
 test('Après la course : Commission sans dossier, délai encore ouvert puis passé', () => {
