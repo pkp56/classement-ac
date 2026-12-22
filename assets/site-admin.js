@@ -545,6 +545,8 @@ async function movePlannedRound(dateKey){
   if(formats&&typeof formats==='object'&&formats[String(dateKey).slice(0,10)]){const next={...formats};if(!next[d])next[d]=next[String(dateKey).slice(0,10)];delete next[String(dateKey).slice(0,10)];eventContext.data.roundFormats=next;}
   const names=eventContext?.data?.roundNames,oldKey=String(dateKey).slice(0,10);
   if(names&&typeof names==='object'&&names[oldKey]){const next={...names};if(!next[d])next[d]=next[oldKey];delete next[oldKey];eventContext.data.roundNames=next;}
+  const tf=eventContext?.data?.trackFormats;
+  if(tf&&typeof tf==='object'){const next={};for(const [k,v] of Object.entries(tf))next[k.startsWith(oldKey+'|')?d+k.slice(oldKey.length):k]=v;eventContext.data.trackFormats=next;}
   saveState();render();
 }
 // Formats proposés pour une manche : ceux du règlement, sinon les formats courants.
@@ -564,6 +566,23 @@ async function setRoundFormat(dateKey){
   const value=(form.f==='custom'?String(form.c||''):String(form.f||'')).trim().slice(0,100);
   try{
     await saveEventHomePatch(currentSlug,data=>{const map=data.roundFormats&&typeof data.roundFormats==='object'&&!Array.isArray(data.roundFormats)?{...data.roundFormats}:{};if(value)map[key]=value;else delete map[key];data.roundFormats=map;},value?'✓ Format enregistré.':'✓ Format retiré.');
+    render();
+  }catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+// Format d'un seul circuit d'une manche (bouton « Format » à côté du circuit).
+async function setTrackFormat(dateKey,trackIndex){
+  const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
+  const t=calendarRoundTracks(customCalendar?.[dateKey]||customCalendar?.[key])[trackIndex];if(!t)return;
+  const name=t.trackName||track(t.trackId||t.id),fkey=trackFormatKey(key,t.trackId,t.layoutId);
+  const current=ownTrackFormat(key,t.trackId,t.layoutId),choices=eventRoundFormatChoices(),roundFmt=roundFormatFor(key);
+  const options=[{value:'',label:roundFmt?'Format de la manche ('+roundFmt+')':'Format de la manche'},...choices.map(v=>({value:v,label:v})),{value:'custom',label:'Autre format…'}];
+  const form=await adminForm({title:'Format à '+name,submit:'Enregistrer',fields:[
+    {key:'f',label:'Format sur ce circuit',type:'select',value:!current?'':choices.includes(current)?current:'custom',options},
+    {key:'c',label:'Autre format (si « Autre format… »)',value:choices.includes(current)?'':current,placeholder:'ex. 2 × 40 minutes'}]});
+  if(!form)return;
+  const value=(form.f==='custom'?String(form.c||''):String(form.f||'')).trim().slice(0,100);
+  try{
+    await saveEventHomePatch(currentSlug,data=>{const map=data.trackFormats&&typeof data.trackFormats==='object'&&!Array.isArray(data.trackFormats)?{...data.trackFormats}:{};if(value)map[fkey]=value;else delete map[fkey];data.trackFormats=map;},value?'✓ Format du circuit enregistré.':'✓ Ce circuit reprend le format de la manche.');
     render();
   }catch(e){adminNotice('Erreur : '+(e.message||e));}
 }
@@ -3550,7 +3569,7 @@ function admin(){
         const safeDt=esc(String(dt).replace(/'/g,"\\'"));
         const tracksList=calendarRoundTracks(val);
         const chips=tracksList.length>1
-          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
+          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} ${tracksList.length>1?`<button type="button" onclick="setTrackFormat('${safeDt}',${ti})" title="Format sur ce circuit" style="background:none;border:1px solid currentColor;border-radius:3px;color:inherit;cursor:pointer;font-size:10px;padding:0 4px">${ownTrackFormat(dt,t.trackId,t.layoutId)?esc(ownTrackFormat(dt,t.trackId,t.layoutId)):'Format'}</button>`:''} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
           :'';
         return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||calendarRoundLabel(val))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc(calendarRoundLabel(val))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button><button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div></div>`;
       }).join('')

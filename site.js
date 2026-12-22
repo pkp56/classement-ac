@@ -664,6 +664,30 @@ function roundFormatFor(dateKey,ev){
   const v=map&&typeof map==='object'?map[key]:'';
   return typeof v==='string'?v.trim().slice(0,100):'';
 }
+// Format propre à un circuit d'une manche à plusieurs circuits (data.trackFormats,
+// clé « AAAA-MM-JJ|circuit/config »), sinon celui de la manche.
+function trackFormatKey(dateKey,trackId,layoutId){
+  return String(dateKey||'').slice(0,10)+'|'+String(trackId||'').toLowerCase()+'/'+String(layoutId||'').toLowerCase();
+}
+function ownTrackFormat(dateKey,trackId,layoutId,ev){
+  const map=(ev||eventContext)?.data?.trackFormats;
+  const v=map&&typeof map==='object'?map[trackFormatKey(dateKey,trackId,layoutId)]:'';
+  return typeof v==='string'?v.trim().slice(0,100):'';
+}
+function trackFormatFor(dateKey,trackId,layoutId,ev){
+  return ownTrackFormat(dateKey,trackId,layoutId,ev)||roundFormatFor(dateKey,ev);
+}
+// Texte du format d'une manche : « Goodwood : Sprint · Thruxton : Endurance »
+// dès qu'un circuit a son propre format, sinon le format de la manche.
+function roundFormatSummary(dateKey,ev){
+  const key=String(dateKey||'').slice(0,10);
+  const cal=(ev||eventContext)?.data?.customCalendar||(!ev?customCalendar:null);
+  const tracks=calendarRoundTracks(cal?.[key]);
+  if(tracks.length>1&&tracks.some(t=>ownTrackFormat(key,t.trackId,t.layoutId,ev))){
+    return tracks.map(t=>(t.trackName||track(t.trackId||t.id))+' : '+(trackFormatFor(key,t.trackId,t.layoutId,ev)||'format à préciser')).join(' · ');
+  }
+  return roundFormatFor(key,ev);
+}
 function calendarRoundLabel(entry){
   const list=calendarRoundTracks(entry);
   if(!list.length)return 'Circuit à annoncer';
@@ -1930,11 +1954,11 @@ function eventHome(){
       const video=eventVideoFor(r.number,raceIdx+1);
       return `${video?`<a class="btn secondary small" href="/evenements/${encodeURIComponent(ev.slug||currentSlug)}/replay" aria-label="Regarder la vidéo de la course ${raceIdx+1} de la manche ${r.number}">▶ Course ${raceIdx+1}</a>`:''}<a class="btn secondary small" href="/api/replays/${encodeURIComponent(replayName)}" aria-label="Télécharger la course ${raceIdx+1} de la manche ${r.number}">Course ${raceIdx+1} ↓</a>`;
     }).join('');
-    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${roundNameFor(r.date,ev)?esc(roundNameFor(r.date,ev))+'</b> <span class="muted">· '+esc(r.track)+'</span><b>':esc(r.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(r.date,ev)?esc(roundFormatFor(r.date,ev))+' · ':''}${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
+    calRows.push(`<div class="ev-cal-row done"><div class="ev-cal-num">M${r.number}</div><div><b>${roundNameFor(r.date,ev)?esc(roundNameFor(r.date,ev))+'</b> <span class="muted">· '+esc(r.track)+'</span><b>':esc(r.track)}</b> &nbsp; <span class="muted">· ${roundFormatSummary(r.date,ev)?esc(roundFormatSummary(r.date,ev))+' · ':''}${esc(fmtLbl)}</span><div class="muted" style="margin-top:2px">${date(r.date)}${winTxt?` &nbsp;·&nbsp; <span style="color:#3b6341;font-weight:700;display:inline-flex;align-items:center;gap:4px">${winTxt}</span>`:''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn secondary small" onclick="openEventRoundResult(${idx})">Résultats →</button>${replayLinks}</div></div>`);
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${roundFormatFor(p.date,ev)?esc(roundFormatFor(p.date,ev))+' · ':''}Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${roundFormatSummary(p.date,ev)?esc(roundFormatSummary(p.date,ev))+' · ':''}Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
   });
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
@@ -3047,6 +3071,8 @@ function circuit(){
     ['Largeur',/^\d+(?:[.,]\d+)?$/.test(round.width)?round.width+' m':round.width||'—'],
     ['Auteur du mod', round.author || 'Non communiqué']
   ];
+  const ficheFormat = round.date ? trackFormatFor(round.date, round.trackId || round.localTrackId || round.driverFolder, round.layoutId || round.localLayoutId) : '';
+  if (ficheFormat) heroMeta.push(['Format', ficheFormat]);
   const statusChip = `<span class="cir-status ${isDone ? 'done' : ''}">${circuitStatusLabel(round)}</span>`;
   const winnerLine = round.winner
     ? `<span class="cir-winner"><small>Vainqueur</small>${esc(round.winner)}</span>`
@@ -4363,7 +4389,7 @@ async function saveRemote(){
   // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
   // par manche) : sans elles, une sauvegarde des résultats les effacerait.
   if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
-  for(const key of ['posterLayout','rankRanking','roundFormats','roundNames'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
+  for(const key of ['posterLayout','rankRanking','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
@@ -5037,7 +5063,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=27'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=28'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

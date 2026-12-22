@@ -119,6 +119,11 @@
   // ne s'affiche pas une seconde fois « à venir » et son nom sert d'intitulé à la manche importée.
   // Seules les manches programmées sans résultat (plus de courses prévues que de résultats ce jour-là)
   // restent « à venir ».
+  // Format d'un circuit (data.trackFormats « jour|circuit/config »), sinon celui de la manche.
+  function roundFormat(data,r){
+    const own=data?.trackFormats&&typeof data.trackFormats==='object'?text(data.trackFormats[r.day+'|'+text(r.track).toLowerCase()+'/'+text(r.layout).toLowerCase()]):'';
+    return (own||text(data?.roundFormats?.[r.day])).slice(0,100);
+  }
   function calendar(data){
     const entries=new Map();
     const dayOf=v=>String(v||'').slice(0,10);
@@ -127,7 +132,7 @@
     function add(day,track,label,done,layout){
       day=dayOf(day);if(!/^\d{4}-\d\d-\d\d$/.test(day))return null;
       const key=keyOf(day,track,layout),old=entries.get(key);
-      entries.set(key,{day,label:text(label)||fallback(track,layout)||'Circuit à confirmer',done:!!done||!!(old&&old.done)});
+      entries.set(key,{day,track:text(track),layout:text(layout),label:text(label)||fallback(track,layout)||'Circuit à confirmer',done:!!done||!!(old&&old.done)});
       return key;
     }
     const sessions=(Array.isArray(data?.sessions)?data.sessions:[]).filter(Boolean);
@@ -331,7 +336,7 @@
     const st=eventStandings(ev),done=rounds.filter(r=>r.done).length,signup=registrationLink(info),year=(rounds[0]?.day||'').slice(0,4);
     const chips=[rounds.length?`${done} / ${rounds.length} manches`:'',entries.length?`${entries.length} pilotes`:'',text(info.car)].filter(Boolean);
     const nextIndex=rounds.findIndex(r=>!r.done);
-    const calRows=rounds.map((r,i)=>{const w=st?.winners.get(r.day)||[];return `<div class="cal-row${i===nextIndex?' is-next':''}"><b class="cal-num">M${i+1}</b><div><b>${esc(text(data?.roundNames?.[r.day]).slice(0,120)||r.label)}</b><small>${esc(dateLabel(r.day))}${text(data?.roundFormats?.[r.day])?' · '+esc(text(data.roundFormats[r.day]).slice(0,100)):''}${w.length?' · '+esc(w.join(', ')):r.done?'':i===nextIndex?' · à venir':''}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions">${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`;}).join('');
+    const calRows=rounds.map((r,i)=>{const w=st?.winners.get(r.day)||[];return `<div class="cal-row${i===nextIndex?' is-next':''}"><b class="cal-num">M${i+1}</b><div><b>${esc(text(data?.roundNames?.[r.day]).slice(0,120)||r.label)}</b><small>${esc(dateLabel(r.day))}${roundFormat(data,r)?' · '+esc(roundFormat(data,r)):''}${w.length?' · '+esc(w.join(', ')):r.done?'':i===nextIndex?' · à venir':''}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions">${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`;}).join('');
     const pod=st&&st.top.length>=3&&st.points(st.top[0])>0?[1,0,2].map(i=>{const x=st.top[i];return `<a class="podium-step podium-${i+1}" href="#detail=${slug}"><span class="podium-avatar" aria-hidden="true">${esc(initials(x.name))}</span><b>${esc(x.name)}</b><small>${esc(st.points(x))} pts</small><span class="podium-block"><span class="sr-only">${i+1}ᵉ place</span><span aria-hidden="true">${i+1}</span></span></a>`;}).join(''):'';
     return `<section class="event-hero">${GDSP_STRIPES}<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><p>${esc([kindName(ev.kind)+(year?' '+year:''),rounds.length?rounds.length+' manche'+(rounds.length>1?'s':''):''].filter(Boolean).join(' · '))}</p>${chips.length?`<div class="hero-chips">${chips.map(c=>`<span>${esc(c)}</span>`).join('')}</div>`:''}<div class="page-actions">${shareButton(ev.name)}${signup?`<a class="btn secondary" href="${esc(signup)}" target="_blank" rel="noopener noreferrer">S’inscrire</a>`:''}</div></section>`
       +`<section class="panel"><div class="eyebrow">Briefing</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
