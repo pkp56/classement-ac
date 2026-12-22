@@ -2412,7 +2412,10 @@ function eventCircuitPlaceholders(existingRounds,data=eventContext?.data||{}){
       add({id:entry.id,trackId:entry.trackId,layoutId:entry.layoutId,name:entry.trackName||entry.trackId,date:day,country:entry.country||'',length:entry.length||''});
     }
   });
-  const selectedTracks=Array.isArray(data.modSelection?.tracks)&&data.modSelection.tracks.length
+  // Les circuits cochés dans Plateau ne servent de manches provisoires que tant
+  // que le calendrier est vide : sinon ils créaient une « M1 » sans date en trop.
+  const calendarHasRounds=found.length>0;
+  const selectedTracks=calendarHasRounds?[]:Array.isArray(data.modSelection?.tracks)&&data.modSelection.tracks.length
     ?data.modSelection.tracks
     :(data.modSelection?.track&&typeof data.modSelection.track==='object'?[data.modSelection.track]:[]);
   for(const selected of selectedTracks){

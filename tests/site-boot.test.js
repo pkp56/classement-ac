@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=250/);
+  assert.match(indexSource, /site\.js\?v=251/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=250/);
+  assert.match(indexSource, /site\.js\?v=251/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4891,4 +4891,12 @@ test('Calendrier : fiche Circuit sans manche listée et supprimable, retirée av
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>r.name))',sandbox)),['Spa 1970']);
   vm.runInContext("removePlannedRound('2027-03-03')",sandbox);
   assert.equal(vm.runInContext('(eventContext.data.circuitRounds||[]).length',sandbox),0,'la fiche part avec sa manche');
+});
+
+test('Onglet Circuit : un circuit coché dans Plateau ne crée pas de manche en trop quand le calendrier existe',async()=>{
+  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  const withCal=JSON.parse(vm.runInContext("JSON.stringify(eventCircuitPlaceholders([],{customCalendar:{'2027-02-10':[{track:'zandvoort_1975',trackName:'Zandford 1975'}]},modSelection:{tracks:[{id:'ks_zandvoort',trackId:'ks_zandvoort',name:'Zandvoort'}]}}).map(r=>r.trackId))",sandbox));
+  assert.deepEqual(withCal,['zandvoort_1975']);
+  const noCal=JSON.parse(vm.runInContext("JSON.stringify(eventCircuitPlaceholders([],{modSelection:{tracks:[{id:'ks_zandvoort',trackId:'ks_zandvoort',name:'Zandvoort'}]}}).map(r=>r.trackId))",sandbox));
+  assert.deepEqual(noCal,['ks_zandvoort'],'sans calendrier, la sélection Plateau reste une manche provisoire');
 });
