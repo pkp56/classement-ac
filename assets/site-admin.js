@@ -452,6 +452,13 @@ async function calendarTrackCatalog(){
   if(!localModsCatalog&&adminAuth){
     try{const r=await apiGet('/api/admin/local-mods');const d=await r.json().catch(()=>null);if(r.ok&&d)localModsCatalog=d;}catch(_){}
   }
+  // Le catalogue vit en mémoire du serveur : après chaque redémarrage (mise à
+  // jour du site), il faut le relire. On lance l'analyse ici plutôt que de
+  // laisser le menu vide.
+  if(adminAuth&&(!localModsCatalog||!localModsCatalog.scannedAt)){
+    adminNotice('Analyse des circuits du PC serveur…');
+    try{const r=await apiPost('/api/admin/local-mods/scan',{});const d=await r.json().catch(()=>null);if(r.ok&&d)localModsCatalog=d;}catch(_){}
+  }
   const list=Array.isArray(localModsCatalog?.tracks)?localModsCatalog.tracks.filter(t=>t&&t.id):[];
   return list.slice().sort((x,y)=>String(x.name||x.id).localeCompare(String(y.name||y.id),'fr'));
 }

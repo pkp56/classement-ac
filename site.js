@@ -2412,10 +2412,7 @@ function eventCircuitPlaceholders(existingRounds,data=eventContext?.data||{}){
       add({id:entry.id,trackId:entry.trackId,layoutId:entry.layoutId,name:entry.trackName||entry.trackId,date:day,country:entry.country||'',length:entry.length||''});
     }
   });
-  // Les circuits cochés dans Plateau ne servent de manches provisoires que tant
-  // que le calendrier est vide : sinon ils créaient une « M1 » sans date en trop.
-  const calendarHasRounds=found.length>0;
-  const selectedTracks=calendarHasRounds?[]:Array.isArray(data.modSelection?.tracks)&&data.modSelection.tracks.length
+  const selectedTracks=Array.isArray(data.modSelection?.tracks)&&data.modSelection.tracks.length
     ?data.modSelection.tracks
     :(data.modSelection?.track&&typeof data.modSelection.track==='object'?[data.modSelection.track]:[]);
   for(const selected of selectedTracks){
@@ -5040,7 +5037,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=24'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=25'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

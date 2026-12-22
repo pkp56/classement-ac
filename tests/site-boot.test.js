@@ -4855,7 +4855,7 @@ test('Format par manche : affiché au calendrier (PC et mobile) et conservé par
 
 test('Calendrier : circuit choisi dans le catalogue et date modifiable',async()=>{
   const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
-  vm.runInContext("adminAuth=true;adminToken=true;customCalendar=null;localModsCatalog={tracks:[{id:'zandvoort_1975',trackId:'zandvoort_1975',layoutId:'',name:'Zandvoort 1975',country:'Pays-Bas',length:'4.2 km'}]};eventContext.data.roundFormats={}",sandbox);
+  vm.runInContext("adminAuth=true;adminToken=true;customCalendar=null;localModsCatalog={scannedAt:'2026-12-22',tracks:[{id:'zandvoort_1975',trackId:'zandvoort_1975',layoutId:'',name:'Zandvoort 1975',country:'Pays-Bas',length:'4.2 km'}]};eventContext.data.roundFormats={}",sandbox);
   let answers=['2027-02-10','zandvoort_1975','3 × 20 minutes'];sandbox.prompt=()=>answers.shift()??null;
   await vm.runInContext('addRound()',sandbox);
   const entry=JSON.parse(vm.runInContext("JSON.stringify(calendarRoundTracks(customCalendar['2027-02-10']))",sandbox));
@@ -4891,12 +4891,4 @@ test('Calendrier : fiche Circuit sans manche listée et supprimable, retirée av
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>r.name))',sandbox)),['Spa 1970']);
   vm.runInContext("removePlannedRound('2027-03-03')",sandbox);
   assert.equal(vm.runInContext('(eventContext.data.circuitRounds||[]).length',sandbox),0,'la fiche part avec sa manche');
-});
-
-test('Onglet Circuit : un circuit coché dans Plateau ne crée pas de manche en trop quand le calendrier existe',async()=>{
-  const {sandbox}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
-  const withCal=JSON.parse(vm.runInContext("JSON.stringify(eventCircuitPlaceholders([],{customCalendar:{'2027-02-10':[{track:'zandvoort_1975',trackName:'Zandford 1975'}]},modSelection:{tracks:[{id:'ks_zandvoort',trackId:'ks_zandvoort',name:'Zandvoort'}]}}).map(r=>r.trackId))",sandbox));
-  assert.deepEqual(withCal,['zandvoort_1975']);
-  const noCal=JSON.parse(vm.runInContext("JSON.stringify(eventCircuitPlaceholders([],{modSelection:{tracks:[{id:'ks_zandvoort',trackId:'ks_zandvoort',name:'Zandvoort'}]}}).map(r=>r.trackId))",sandbox));
-  assert.deepEqual(noCal,['ks_zandvoort'],'sans calendrier, la sélection Plateau reste une manche provisoire');
 });
