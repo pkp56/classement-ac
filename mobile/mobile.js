@@ -11,6 +11,7 @@
   const validSlug=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9-]{1,60}$/.test(value);
   const readable=value=>text(value).replace(/[_-]+/g,' ').trim();
   const skinUrl=(data,car,skin)=>{const valid=s=>typeof s==='string'&&s.length>0&&s.length<=128&&s===s.trim()&&!/[\\/\0<>:"|?*]/.test(s)&&!/^\.+$/.test(s)&&!/[. ]$/.test(s);const server=data?.ahEntrantsServer||data?.ahServer;return server&&valid(car)&&valid(skin)?'/api/ah-skin-preview?'+new URLSearchParams({server,model:car,skin}):'';};
+  const kindName=kind=>({championship:'Championnat',cup:'Coupe',endurance:'Endurance',annual:'Course annuelle',open:'Open',fiesta:'Fiesta',trackday:'Trackday',archive:'Archive'})[kind]||'Événement';
   const kindLabel=kind=>({championship:'GDSP Super Series',cup:'GDSP Cup Series',endurance:'GDSP World Series',annual:'Course annuelle',open:'Open',fiesta:'Fiesta',trackday:'Trackday',archive:'Archive'})[kind]||'Événement';
   // Sélection de serveur du direct (CM1/CM2/…) — même notion de source que le live PC.
   const liveSourceStorage='gdsp_live_source';let liveSourceMemory='';
@@ -29,6 +30,7 @@
   function sourceSelectHtml(cfg,current){
     const options=sourceOptions(cfg);if(!options)return '';
     const known=options.some(o=>o.id===current);const selected=known?current:'';
+    if(options.length<=4)return `<div class="segmented live-servers" role="group" aria-label="Serveur suivi" data-live-source style="grid-template-columns:repeat(${options.length},minmax(0,1fr))">${options.map(o=>`<button type="button" data-live-pick="${esc(o.id)}" aria-pressed="${o.id===selected?'true':'false'}">${esc(o.id?o.name:'Auto')}</button>`).join('')}</div>`;
     return `<label class="driver-search live-source">Serveur suivi<select data-live-source>${options.map(o=>`<option value="${esc(o.id)}"${o.id===selected?' selected':''}>${esc(o.name)}</option>`).join('')}</select></label>`;
   }
   // Mêmes règles que le catalogue PC : le backend peut conserver des
@@ -207,6 +209,29 @@
   }
   // Bandes GDSP (rouge, orange, crème, vert) reprises de la maquette : en-tête d'accueil et cartes d'événement.
   const GDSP_STRIPES='<svg class="gdsp-stripes" width="170" height="200" viewBox="0 0 170 200" aria-hidden="true" focusable="false"><path d="M60 0h22L12 200H-10z" fill="#c8352a"/><path d="M90 0h20L40 200H20z" fill="#e99a2c"/><path d="M118 0h20L68 200H48z" fill="#f4ecd8" opacity=".85"/><path d="M146 0h24L100 200H76z" fill="#1d7a73"/></svg>';
+  // Classement d'un événement trié (jokers déduits si la règle s'applique) et vainqueurs de chaque manche.
+  function eventStandings(ev){
+    try{
+      const c=window.gdspMobileResults?.calculate(ev);if(!c)return null;
+      const key=c.jokerEnabled!==false?'joker':'total',points=x=>Number(x[key])||0;
+      const top=(Array.isArray(c.standings)?c.standings:[]).filter(x=>x&&text(x.name)).slice().sort((a,b)=>points(b)-points(a));
+      const winners=new Map(),out=p=>!!(p._dq||p.disqualified||p.comDQ||p.comDNS||p.comDNF);
+      for(const r of Array.isArray(c.rounds)?c.rounds:[]){const day=String(r.date||'').slice(0,10),names=[];for(const sess of r.sessions||[]){if(sess.type!=='RACE')continue;const w=(sess.results||[]).find(p=>!out(p)&&(p.laps||0)>0);if(w&&text(w.name))names.push(text(w.name));}if(names.length)winners.set(day,names);}
+      return {calc:c,top,points,winners};
+    }catch(_){return null;}
+  }
+  // Carte « En cours » de l'accueil : progression du calendrier et leader du classement.
+  function homeEventCard(ev){
+    if(!validSlug(ev?.slug)||!text(ev.name))return '';
+    const rounds=calendar(ev.data||{}),done=rounds.filter(r=>r.done).length,next=rounds.find(r=>!r.done),st=eventStandings(ev),leader=st&&st.top[0]&&st.points(st.top[0])>0?st.top[0]:null;
+    const wins=leader?[...st.winners.values()].flat().filter(n=>sameName(n,leader.name)).length:0;
+    return `<a class="home-event gdsp-band" href="#event=${encodeURIComponent(ev.slug)}"><span class="eyebrow">${esc(kindLabel(ev.kind))}</span><strong>${esc(ev.name)}</strong>${rounds.length?`<span class="home-event-progress"><small>${done} manche${done>1?'s':''} courue${done>1?'s':''} sur ${rounds.length}</small><small>${next?'Prochaine : '+esc(next.label):'Saison terminée'}</small></span><span class="score-bar" aria-hidden="true"><i style="width:${Math.round(done/rounds.length*100)}%"></i></span>`:''}${leader?`<span class="home-event-leader">${icon('trophy',16)}<span>Leader : <b>${esc(leader.name)}</b>${wins?` · ${wins} victoire${wins>1?'s':''}`:''}</span></span>`:''}</a>`;
+  }
+  // Lien d'inscription trouvé dans le briefing (lien dont le texte parle d'inscription).
+  function registrationLink(info){
+    const m=/\[([^\]\n]{0,120}inscri[^\]\n]{0,120})\]\(\s*<?(https?:\/\/[^)\s<>"']+)>?\s*\)/i.exec(text(info?.briefing));
+    return m?m[2]:'';
+  }
   function eventCard(ev){
     if(!validSlug(ev?.slug)||!text(ev.name))return '';
     const day=ev.kind==='archive'?eventOccurredDay(ev):'';
@@ -260,7 +285,8 @@
     rows.push({label:'Distribution des points',value:scale.join(' - ')},{label:'Manche à course unique',value:ev.slug==='lola-t290-gdsp-championnat-2026'||cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:pole?'+'+pole+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:fastest?'+'+fastest+' point(s)':'Aucun'},{label:'Règle Joker',value:!joker?'Sans Joker':lola?'1 pire manche décomptée':Number(jokerCount)>0?jokerCount+' meilleures manches':'Toutes les manches'});
     const clean=a=>(Array.isArray(a)?a:[]).slice(0,12).filter(r=>r&&typeof r==='object'&&(text(r.label)||text(r.value)));
     rows.push(...clean(st.extra));if(st.free&&typeof st.free==='object')for(const r of clean(st.free.rows))rows.push({label:(text(st.free.title)||'Rubrique libre')+' · '+text(r.label),value:r.value});
-    return `<section class="panel"><div class="eyebrow">Règlement sportif</div><h2>Format &amp; Barème</h2>${rows.map(r=>`<div class="row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</section>`;
+    const tiles=[[format?'Format':'Événement',format||kindLabel(ev.kind)],['Victoire',(scale[0]||0)+' pts'],['Joker',!joker?'Sans':lola?'1 manche':Number(jokerCount)>0?jokerCount+' meilleures':'Aucune']];
+    return `<section class="panel sporting"><div class="eyebrow">Règlement sportif</div><div class="rule-tiles">${tiles.map(([k,v])=>`<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div><details class="session-detail"><summary>Barème, bonus et règles complètes</summary>${rows.map(r=>`<div class="row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</details></section>`;
   }
   // Bouton « Partager » : menu de partage du téléphone, sinon copie du lien.
   function shareButton(title){return `<button type="button" class="btn secondary share-btn" data-share data-share-title="${esc(title)}">Partager</button>`;}
@@ -302,10 +328,16 @@
     const defaultBriefing=['lola-t290-2026','lola-t290-gdsp-championnat-2026'].includes(ev.slug)
       ?"Six manches historiques, l’esprit Gentleman Driver et tout le suivi du championnat réunis au même endroit : calendrier, classements, résultats et fiches pilotes."
       :"Retrouvez ici les informations pratiques, le calendrier, les classements et les résultats de l’événement.";
-    return `<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><div class="page-actions">${shareButton(ev.name)}</div>`
-      +`<section class="panel"><div class="eyebrow">L'événement</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
+    const st=eventStandings(ev),done=rounds.filter(r=>r.done).length,signup=registrationLink(info),year=(rounds[0]?.day||'').slice(0,4);
+    const chips=[rounds.length?`${done} / ${rounds.length} manches`:'',entries.length?`${entries.length} pilotes`:'',text(info.car)].filter(Boolean);
+    const nextIndex=rounds.findIndex(r=>!r.done);
+    const calRows=rounds.map((r,i)=>{const w=st?.winners.get(r.day)||[];return `<div class="cal-row${i===nextIndex?' is-next':''}"><b class="cal-num">M${i+1}</b><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}${w.length?' · '+esc(w.join(', ')):r.done?'':i===nextIndex?' · à venir':''}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions">${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`;}).join('');
+    const pod=st&&st.top.length>=3&&st.points(st.top[0])>0?[1,0,2].map(i=>{const x=st.top[i];return `<a class="podium-step podium-${i+1}" href="#detail=${slug}"><span class="podium-avatar" aria-hidden="true">${esc(initials(x.name))}</span><b>${esc(x.name)}</b><small>${esc(st.points(x))} pts</small><span class="podium-block"><span class="sr-only">${i+1}ᵉ place</span><span aria-hidden="true">${i+1}</span></span></a>`;}).join(''):'';
+    return `<section class="event-hero">${GDSP_STRIPES}<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><p>${esc([kindName(ev.kind)+(year?' '+year:''),rounds.length?rounds.length+' manche'+(rounds.length>1?'s':''):''].filter(Boolean).join(' · '))}</p>${chips.length?`<div class="hero-chips">${chips.map(c=>`<span>${esc(c)}</span>`).join('')}</div>`:''}<div class="page-actions">${shareButton(ev.name)}${signup?`<a class="btn secondary" href="${esc(signup)}" target="_blank" rel="noopener noreferrer">S’inscrire</a>`:''}</div></section>`
+      +`<section class="panel"><div class="eyebrow">Briefing</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
       +structuredSportingPanel(ev)
-      +`<section class="panel"><div class="eyebrow">Sur la piste</div><h2>Calendrier</h2>${rounds.length?icsSubscribeLinks(ev):''}${rounds.length?rounds.map(r=>`<div class="row"><div><b>${esc(r.label)}</b><small>${esc(dateLabel(r.day))}</small></div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions"><span class="pill">À venir</span>${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`).join(''):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
+      +`<section class="panel"><div class="card-head"><div class="eyebrow">Calendrier</div>${rounds.length?`<span class="muted">${done} sur ${rounds.length} courue${done>1?'s':''}</span>`:''}</div>${rounds.length?calRows+icsSubscribeLinks(ev):'<p>Le calendrier n’est pas encore renseigné.</p>'}</section>`
+      +(pod?`<section class="panel"><div class="card-head"><div class="eyebrow">Classement ${done<rounds.length?'provisoire':'final'}</div><a class="card-link" href="#detail=${slug}">Complet →</a></div><div class="podium event-podium">${pod}</div></section>`:'')
       +(entries.length?`<section class="panel"><div class="eyebrow">Inscriptions AssettoHosting</div><h2>${entries.length} pilote${entries.length>1?'s':''} engagé${entries.length>1?'s':''}</h2><p class="muted">Liste distincte des résultats et du classement.</p>${entries.map(d=>{const img=entrantImage(ev,d);return `<div class="row"><div><b>${entrantFlag(ev,d)}${esc(d.name)}</b><small>${esc(text(d.team)||'Équipe non renseignée')}</small></div>${img?`<img class="entrant-skin" data-livery-image src="${esc(img)}" alt="Livrée de ${esc(d.name)}" loading="lazy" style="${thumbStyle}">`:`<span class="muted">${esc(readable(d.car))}</span>`}</div>`;}).join('')}</section>`:'')
       +(services.length?`<section class="panel"><h2>Véhicules de service</h2><p class="muted">Ces inscriptions sont conservées mais ne sont pas comptées comme pilotes : ${services.map(e=>esc(e.name)+' ('+esc(entrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'')
 ;
@@ -346,18 +378,20 @@
       const x=pos.x*p.scale+p.originX,y=pos.z*p.scale+p.originY;
       if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>560)continue;
       plotted++;
-      const label=car.position!=null?`P${car.position} ${car.name||'Pilote'}`:(car.name||'Pilote');
-      dots+=`<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${car===mine?11:9}" fill="${car===mine?'#d5a14c':'#a23628'}" stroke="${car===mine?'#102a32':'#fff'}" stroke-width="3"/><text x="${(x+12).toFixed(1)}" y="${(y-10).toFixed(1)}" font-size="18" font-weight="700" fill="#102a32" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(label)}</text></g>`;
+      const label=car.position!=null?`P${car.position} ${car.name||'Pilote'}`:(car.name||'Pilote'),lead=Number(car.position)===1;
+      const fill=car===mine?'#d5a14c':lead?'#a23628':car.inPit?'#8a948f':'#102a32';
+      dots+=`<g><title>${esc(label)}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${car===mine?13:10}" fill="${fill}" stroke="#f4ecd8" stroke-width="3.5"/>${car===mine||lead?`<text x="${(x+14).toFixed(1)}" y="${(y-12).toFixed(1)}" font-size="20" font-weight="800" fill="#102a32" paint-order="stroke" stroke="#f1ead9" stroke-width="5">${esc(car===mine?`P${car.position??'?'} · vous`:label)}</text>`:''}</g>`;
     }
-    return `<details class="live-map-details" data-live-map${open?' open':''}><summary><b>Carte du circuit en direct</b><span>${plotted} voiture${plotted>1?'s':''} localisée${plotted>1?'s':''} · replier / déplier</span></summary><div class="live-map-body"><svg class="live-map-svg" role="img" aria-label="Carte du circuit et positions en direct" viewBox="0 0 1000 560"><path d="${esc(mapData.path)}" fill="none" stroke="#8b8f89" stroke-width="14" stroke-linejoin="round"/><path d="${esc(mapData.path)}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linejoin="round"/>${dots}</svg><p class="live-map-hint">Positions ACSP sur la trajectoire locale. Les voitures sans position reçue ne sont pas tracées.</p></div></details>`;
+    return `<details class="live-map-details" data-live-map${open?' open':''}><summary><b>Carte en direct</b><span>${plotted} voiture${plotted>1?'s':''} localisée${plotted>1?'s':''} · replier / déplier</span></summary><div class="live-map-body"><svg class="live-map-svg" role="img" aria-label="Carte du circuit et positions en direct" viewBox="0 0 1000 560"><path d="${esc(mapData.path)}" fill="none" stroke="#2b4a52" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="${esc(mapData.path)}" fill="none" stroke="#3d5f67" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg><p class="live-map-legend"><span><i style="background:#a23628"></i>Leader</span><span><i style="background:#d5a14c"></i>Mon pilote</span><span><i style="background:#8a948f"></i>Aux stands</span></p><p class="live-map-hint">Les voitures sans position reçue ne sont pas tracées.</p></div></details>`;
   }
   function liveView(data,selector,source,mapData,mapOpen=true,myName=''){
     const status=data?.status||{},server=data?.server||{};
     const cars=(Array.isArray(data?.cars)?data.cars:[]).filter(c=>c&&c.connected===true);
     const mine=liveMine(cars,myName);
-    const rows=cars.map(c=>`<div class="result-row${c===mine?' is-mine':''}"><span class="position">${esc(c.position??'—')}</span><div class="result-person"><b>${esc(c.name||'Pilote')}</b><small>${esc(c.team||c.model||'')} · ${esc(c.laps??0)} tours${c.inPit?' · stands':''}</small><small>Dernier : ${esc(c.lastLap||'—')} · Meilleur : ${esc(c.bestLap||'—')}</small></div><div class="score"><small>${esc(c.gap==='leader'?'Leader':c.gap||'—')}</small></div></div>`).join('');
-    const mapSection=liveTrackMapHtml(data,mapData,mapOpen,mine);
-    return `<div class="eyebrow live-eyebrow"><span class="live-dot" aria-hidden="true"></span>Live timing · en piste</div><h1 class="page-title">${esc(readable(server.track)||'Le direct')}</h1>${selector||''}${liveMinePanel(cars,mine)}${mapSection}<section class="panel"><span class="pill">${esc(status.status||'État indisponible')}</span><h2>${esc(server.name||'Serveur GDSP')}</h2><p class="muted">${esc(server.track||'Circuit non communiqué')} · Actualisation toutes les 10 secondes</p>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
+    const ordered=cars.slice().sort((a,b)=>(Number.isFinite(Number(a.position))?Number(a.position):999)-(Number.isFinite(Number(b.position))?Number(b.position):999));
+    const rows=ordered.map(c=>`<div class="result-row${c===mine?' is-mine':''}"><span class="position">${esc(c.position??'—')}</span><div class="result-person"><b>${esc(c.name||'Pilote')}${c===mine?' <span class="pill mine-pill">MOI</span>':''}${c.inPit?' <span class="pill pit-pill">STAND</span>':''}</b><small>Meilleur ${esc(c.bestLap||'—')} · dernier ${esc(c.lastLap||'—')} · ${esc(c.laps??0)} t.</small></div><div class="score"><b>${esc(c.gap==='leader'?'Leader':c.gap||'—')}</b></div></div>`).join('');
+    const mapSection=liveTrackMapHtml(data,mapData,mapOpen,mine),leadLaps=Math.max(0,...cars.map(c=>Number(c.laps)||0));
+    return `<div class="live-head"><div><div class="eyebrow live-eyebrow"><span class="live-dot" aria-hidden="true"></span>En direct · ${esc(server.name||'Serveur GDSP')}</div><h1 class="page-title">${esc(readable(server.track)||'Le direct')}</h1><p class="muted">${esc(status.status||'État indisponible')} · actualisé toutes les 10 s</p></div>${cars.length?`<div class="live-laps"><b>${leadLaps}</b><small>tours</small></div>`:''}</div>${selector||''}${liveMinePanel(cars,mine)}${mapSection}<section class="panel live-board"><div class="card-head"><h2>Classement live</h2><span class="muted">écart au leader</span></div>${rows||'<p>Aucune voiture connectée pour le moment.</p>'}<button class="btn secondary" type="button" data-retry>Actualiser</button></section><a class="more-link" href="${esc(liveUrl('/live-timing',source))}" target="_blank" rel="noopener noreferrer">Ouvrir le live complet ↗</a>`;
   }
   function telemetryView(summary){
     const cars=Array.isArray(summary?.cars)?summary.cars:[];
@@ -418,12 +452,13 @@
     const day=Number.isFinite(d.getTime())?new Intl.DateTimeFormat('fr-FR',{weekday:'short',timeZone:'UTC'}).format(d).replace('.',''):'';
     const num=Number.isFinite(d.getTime())?d.getUTCDate():'';
     const month=Number.isFinite(d.getTime())?new Intl.DateTimeFormat('fr-FR',{month:'short',timeZone:'UTC'}).format(d).replace('.',''):'';
-    return `<section class="panel next-round"><div class="card-head"><div class="eyebrow">Prochaine manche</div><span class="muted">M${esc(number)} sur ${esc(total)}</span></div><div class="next-round-body"><div class="date-tile" aria-hidden="true"><small>${esc(day)}</small><b>${esc(num)}</b><small>${esc(month)}</small></div><div><h2>${esc(round.label)}</h2><p class="muted">${esc(ev.name)} · ${esc(dateLabel(round.day))}${text(info.schedule)?' · '+esc(info.schedule):''}</p></div></div><div class="page-actions"><a class="btn" href="#event=${encodeURIComponent(ev.slug)}">Briefing</a>${icsLink(ev,round,info,origin,today).replace(' class="pill"',' class="btn secondary"').replace('📅 ','')}</div></section>`;
+    return `<section class="panel next-round"><div class="card-head"><div class="eyebrow">Prochaine manche</div><span class="muted">M${esc(number)} sur ${esc(total)}</span></div><div class="next-round-body"><div class="date-tile" aria-hidden="true"><small>${esc(day)}</small><b>${esc(num)}</b><small>${esc(month)}</small></div><div><h2>${esc(round.label)}</h2><p class="muted">${esc(ev.name)} · ${esc(dateLabel(round.day))}${text(info.schedule)?' · '+esc(info.schedule):''}</p></div></div><div class="page-actions"><a class="btn" href="#event=${encodeURIComponent(ev.slug)}">Briefing</a>${icsLink(ev,round,info,origin,today).replace(' class="pill"',' class="btn secondary"').replace('📅 ','')}${registrationLink(info)?`<a class="btn secondary" href="${esc(registrationLink(info))}" target="_blank" rel="noopener noreferrer">Inscription</a>`:''}</div></section>`;
   }
+  function raceTime(ms){ms=Number(ms);if(!Number.isFinite(ms)||ms<=0)return '';const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),sec=((ms%60000)/1000).toFixed(3).padStart(6,'0');return h?`${h}:${String(m).padStart(2,'0')}:${sec}`:`${m}:${sec}`;}
   function lastRaceCard(ev,found){
     if(!found)return '';
     const title=`M${found.round.number} · ${roundLabel(ev,found.round)}${found.race?' · course '+found.race:''}`;
-    return `<section class="panel last-race"><div class="eyebrow">Dernière course · ${esc(title)}</div><h2>${esc(ev.name)}</h2>${found.top.map((p,i)=>`<div class="result-row podium-${i+1}"><span class="position">${i+1}</span><div class="result-person"><b>${esc(p.name||'Pilote')}</b><small>${esc(p.team||'Indépendant')}</small></div></div>`).join('')}<div class="page-actions"><a class="btn" href="#detail=${encodeURIComponent(ev.slug)}">Résultats complets</a><a class="btn secondary" href="#replay=${encodeURIComponent(ev.slug)}">Replay</a></div></section>`;
+    return `<section class="panel last-race"><div class="eyebrow">Dernière course · ${esc(title)}</div><h2>${esc(ev.name)}</h2>${found.top.map((p,i)=>{const lead=found.top[0],gap=i&&Number(p.time)>0&&Number(lead.time)>0&&(p.laps||0)===(lead.laps||0)?'+'+((p.time-lead.time)/1000).toFixed(3):i&&(lead.laps||0)>(p.laps||0)?'+'+((lead.laps||0)-(p.laps||0))+' t.':'';return `<div class="result-row podium-${i+1}"><span class="position">${i+1}</span><div class="result-person"><b>${esc(p.name||'Pilote')}</b><small>${esc(p.team||'Indépendant')}</small></div><span class="score"><b>${esc(i?gap:raceTime(p.time))}</b></span></div>`;}).join('')}<div class="page-actions"><a class="btn" href="#detail=${encodeURIComponent(ev.slug)}">Résultats complets</a><a class="btn secondary" href="#replay=${encodeURIComponent(ev.slug)}">Replay</a></div></section>`;
   }
   const LEVEL_NAMES={1:'Élite',2:'Confirmé',3:'Intermédiaire',4:'Débutant'};
   // Carte « Mon pilote » : rang Global, victoires, podiums et dernière course (sans équipe : elle change selon l'événement).
@@ -438,7 +473,7 @@
   }
   // Palmarès : mêmes règles que le Hall of Fame du site (résultats corrigés par la Commission).
   function hallOfFame(events,calc){
-    const counts=new Map(),champions=[],records=new Map(),winners=new Set(),tracks=new Set();let races=0;
+    const counts=new Map(),champions=[],current=[],records=new Map(),winners=new Set(),tracks=new Set();let races=0;
     const add=(p,key)=>{if(!p||p.id==null||!text(p.name))return;const id=String(p.id);if(!counts.has(id))counts.set(id,{id,name:text(p.name),wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
     const out=p=>!!(p._dq||p.disqualified||p.comDQ||p.comDNS);
     for(const ev of Array.isArray(events)?events:[]){
@@ -451,7 +486,12 @@
         const fin=res.filter(p=>!out(p)&&!p.comDNF&&(p.laps||0)>0);if(!fin.length)continue;
         races++;if(text(r.track))tracks.add(r.track);add(fin[0],'wins');winners.add(String(fin[0].id));
         const fast=fin.filter(p=>Number(p.best)>0).sort((a,b)=>a.best-b.best)[0];
-        if(fast){add(fast,'fastest');const old=records.get(r.track);if(text(r.track)&&(!old||fast.best<old.best))records.set(r.track,{track:r.track,label:roundLabel(ev,r),best:fast.best,name:text(fast.name),event:text(ev.name)});}
+        if(fast){add(fast,'fastest');const old=records.get(r.track);if(text(r.track)&&(!old||fast.best<old.best))records.set(r.track,{track:r.track,label:roundLabel(ev,r),round:Number.isInteger(r.number)?r.number:null,best:fast.best,name:text(fast.name),event:text(ev.name)});}
+      }
+      if(!archived&&['championship','cup','endurance','annual'].includes(ev?.kind)&&Array.isArray(c?.standings)&&c.standings.length){
+        const value=c.jokerEnabled!==false?'joker':'total',top=c.standings.slice().sort((a,b)=>(Number(b[value])||0)-(Number(a[value])||0))[0];
+        const cal=calendar(ev.data||{}),next=cal.findIndex(x=>!x.done);
+        if(top&&(Number(top[value])||0)>0)current.push({event:text(ev.name),kind:ev.kind,leader:text(top.name),next:next>=0?next+1:null,car:text(ev.data?.eventInfo?.car)});
       }
       if(archived&&Array.isArray(c?.standings)&&c.standings.length){
         const value=c.jokerEnabled!==false?'joker':'total',max=Math.max(0,...c.standings.map(x=>Number(x[value])||0));
@@ -460,7 +500,14 @@
     }
     const list=key=>[...counts.values()].filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'fr'));
     champions.sort((a,b)=>String(b.day).localeCompare(String(a.day)));
-    return {races,winners:winners.size,tracks:tracks.size,wins:list('wins'),poles:list('poles'),fastest:list('fastest'),champions,records:[...records.values()].sort((a,b)=>(a.label||'').localeCompare(b.label||'','fr'))};
+    return {races,winners:winners.size,tracks:tracks.size,wins:list('wins'),poles:list('poles'),fastest:list('fastest'),champions,current,records:[...records.values()].sort((a,b)=>(a.label||'').localeCompare(b.label||'','fr'))};
+  }
+  // Recherche (loupe de l'en-tête) : événements et pilotes, filtrés pendant la saisie.
+  function searchView(events,pilots,ranked){
+    const key=v=>esc(text(v).toLocaleLowerCase('fr'));
+    const evRows=(Array.isArray(events)?events:[]).filter(e=>validSlug(e?.slug)&&text(e.name)).map(e=>`<a class="global-row" href="#event=${encodeURIComponent(e.slug)}" data-driver-item data-search="${key(e.name+' '+kindLabel(e.kind))}"><span class="menu-ico">${icon('trophy',18)}</span><span class="global-row-id"><strong>${esc(e.name)}</strong><small>${esc(kindLabel(e.kind))}</small></span>${icon('chevron',18)}</a>`).join('');
+    const pRows=(Array.isArray(pilots)?pilots:[]).map(x=>{const inner=`<span class="podium-avatar small" aria-hidden="true">${esc(initials(x.name))}</span><span class="global-row-id"><strong>${esc(x.name)}</strong><small>${ranked.has(x.id)?'Classé au Global':'Pas encore classé'} · ${esc(x.count)} course${x.count>1?'s':''}</small></span>`;return ranked.has(x.id)?`<a class="global-row" href="#global-driver=${encodeURIComponent(x.id)}" data-driver-item data-search="${key(x.name)}">${inner}${icon('chevron',18)}</a>`:`<div class="global-row is-unranked" data-driver-item data-search="${key(x.name)}">${inner}</div>`;}).join('');
+    return `<div class="eyebrow">GDSP</div><h1 class="page-title">Rechercher</h1><label class="search-field"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span class="sr-only">Rechercher un événement ou un pilote</span><input type="search" data-driver-search placeholder="Événement ou pilote" autocomplete="off"></label><p class="muted" data-search-empty hidden>Aucun résultat.</p>${evRows?`<div class="section-title"><h2>Événements</h2></div><section class="panel global-rows">${evRows}</section>`:''}${pRows?`<div class="section-title"><h2>Pilotes</h2></div><section class="panel global-rows">${pRows}</section>`:''}`;
   }
   function lapTime(ms){if(!Number.isFinite(ms)||ms<=0)return '—';const m=Math.floor(ms/60000),s=((ms%60000)/1000).toFixed(3);return m+':'+s.padStart(6,'0');}
   function hofView(h,myName){
@@ -470,12 +517,17 @@
       return items||`<p class="muted">Aucun${unit} enregistré pour le moment.</p>`;
     };
     const kinds={championship:'GDSP Super Series',endurance:'GDSP World Series',cup:'GDSP Cup Series',annual:'Course annuelle'};
-    const titles=h.champions.length?h.champions.map(c=>`<div class="hof-title"><span class="hof-title-ico kind-${esc(c.kind)}">${icon('trophy')}</span><div><small>${esc(kinds[c.kind]||'Série')}${c.day?' · '+esc(c.day.slice(0,4)):''}</small><b>${esc(c.event)}</b><span>${c.winners.map(esc).join(', ')}</span></div></div>`).join(''):'<p class="muted">Aucun titre archivé pour le moment. Un titre apparaît quand une saison est archivée avec sa catégorie d’origine.</p>';
-    const records=h.records.length?h.records.map(r=>`<div class="row"><div><b>${esc(r.label||readable(r.track))}</b><small>${esc(r.name)} · ${esc(r.event)}</small></div><b class="lap-record">${esc(lapTime(r.best))}</b></div>`).join(''):'<p class="muted">Aucun meilleur tour enregistré.</p>';
-    return `<section class="hero hof-hero"><div class="eyebrow">Hall of Fame</div><h1>Palmarès GDSP</h1><p>Titres, victoires, pole positions et records du tour, décisions de la Commission comprises.</p><div class="stat-tiles"><div><b>${esc(h.races)}</b><small>courses</small></div><div><b>${esc(h.winners)}</b><small>vainqueurs différents</small></div><div><b>${esc(h.tracks)}</b><small>circuits</small></div></div></section>`
+    const series=['championship','endurance','cup','annual'].map(kind=>{
+      const won=(h.champions||[]).filter(c=>c.kind===kind),live=(h.current||[]).filter(c=>c.kind===kind);
+      const lines=won.map(c=>`<span class="hof-title-line"><b>${esc(c.event)}${c.day?' · '+esc(c.day.slice(0,4)):''}</b> ${c.winners.map(esc).join(', ')}</span>`).concat(live.map(c=>`<span class="hof-title-line">${esc(c.event)} · saison en cours<br>Leader : <b>${esc(c.leader)}</b>${c.next?' avant la M'+esc(c.next):''}</span>`));
+      return `<div class="hof-title"><span class="hof-title-ico kind-${kind}">${icon('trophy')}</span><div><b class="hof-series">${esc(kinds[kind]==='Course annuelle'?'Courses annuelles':kinds[kind])}</b>${lines.length?lines.join(''):'<span class="muted">Aucun titre archivé pour le moment.</span>'}</div>${live.length?'<span class="pill pending-pill">À décerner</span>':''}</div>`;
+    }).join('');
+    const titleCase=v=>readable(v).replace(/(^|\s)(\p{L})/gu,(m,a,b)=>a+b.toLocaleUpperCase('fr'));
+    const records=h.records.length?h.records.map(r=>`<div class="record-row">${r.round?`<span class="round-badge">M${esc(r.round)}</span>`:''}<div><b>${esc(r.label&&r.label!==readable(r.track)?r.label:titleCase(r.track))}</b><small>${esc(r.name)} · ${esc(r.event)}</small></div><b class="lap-record">${esc(lapTime(r.best))}</b></div>`).join(''):'<p class="muted">Aucun meilleur tour enregistré.</p>';
+    return `<section class="hero hof-hero"><svg class="hof-cup" viewBox="0 0 24 24" width="150" height="150" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.trophy}</svg><div class="eyebrow">Hall of Fame</div><h1>Palmarès GDSP</h1><p>Titres, victoires, pole positions et records du tour, décisions de la Commission comprises.</p><div class="stat-tiles"><div><b>${esc(h.races)}</b><small>courses</small></div><div><b>${esc(h.winners)}</b><small>vainqueurs différents</small></div><div><b>${esc(h.tracks)}</b><small>circuits</small></div></div></section>`
       +`<div class="segmented" role="group" aria-label="Choisir le classement"><button type="button" data-hof-tab="wins" aria-pressed="true">Victoires</button><button type="button" data-hof-tab="poles" aria-pressed="false">Poles</button><button type="button" data-hof-tab="fastest" aria-pressed="false">Meilleurs tours</button></div>`
-      +`<section class="panel" data-hof-panel="wins"><h2>Victoires</h2>${board('wins',h.wins,'e victoire')}</section><section class="panel" data-hof-panel="poles" hidden><h2>Pole positions</h2>${board('poles',h.poles,'e pole')}</section><section class="panel" data-hof-panel="fastest" hidden><h2>Meilleurs tours en course</h2>${board('fastest',h.fastest,' meilleur tour')}</section>`
-      +`<section class="panel"><h2>Titres des séries</h2>${titles}</section><section class="panel"><h2>Records du tour</h2><p class="muted">Meilleur tour en course par circuit, toutes voitures confondues.</p>${records}</section><p class="muted">Statistiques calculées à partir des résultats importés, décisions de course comprises.</p>`;
+      +`<section class="panel" data-hof-panel="wins"><div class="card-head"><h2>Victoires</h2><span class="muted">toutes séries</span></div>${board('wins',h.wins,'e victoire')}</section><section class="panel" data-hof-panel="poles" hidden><h2>Pole positions</h2>${board('poles',h.poles,'e pole')}</section><section class="panel" data-hof-panel="fastest" hidden><h2>Meilleurs tours en course</h2>${board('fastest',h.fastest,' meilleur tour')}</section>`
+      +`<section class="panel"><h2>Titres des séries</h2>${series}</section><section class="panel"><h2>Records du tour</h2><p class="muted">Meilleur tour en course par circuit, toutes voitures confondues.</p>${records}</section><p class="muted">Statistiques calculées à partir des résultats importés, décisions de course comprises.</p>`;
   }
   function menuRow(href,ico,title,sub,external,tone=''){
     return `<a class="menu-row" href="${href}"${external?' target="_blank" rel="noopener noreferrer"':''}><span class="menu-ico ${tone}">${icon(ico)}</span><span><b>${title}</b><small>${sub}</small></span>${icon(external?'external':'chevron',18)}</a>`;
@@ -598,6 +650,7 @@
     const today=new Date().toISOString().slice(0,10),origin=/^https?:\/\//.test(location.origin||'')?location.origin:'';
     const full=(await Promise.all(events.slice(0,6).map(e=>request('/api/events/'+encodeURIComponent(e.slug)).catch(()=>null)))).filter(e=>e&&e.data&&typeof e.data==='object');
     if(version!==serial)return;
+    for(const ev of full){const box=content.querySelector?.(`[data-home-event="${ev.slug}"]`);if(box&&validSlug(ev.slug))box.innerHTML=homeEventCard(ev);}
     const next=slot('[data-home-next]');if(next)next.innerHTML=nextRoundCard(nextRound(full,today),origin,today);
     if(!window.gdspMobileResults)return;
     let best=null;
@@ -629,7 +682,7 @@
     const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots|replay)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry|servers)$/);
     const params=new URLSearchParams(hash),driverSlug=params.get('driver'),driverId=params.get('id'),globalDriver=params.get('global-driver');
     const driverRoute=driverSlug!==null,globalRoute=hash==='global'||globalDriver!==null;
-    const tab=driverRoute||match||view&&['detail','car','circuit','pilots','replay'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more','hof'].includes(hash)?hash:'home';
+    const tab=driverRoute||match||view&&['detail','car','circuit','pilots','replay'].includes(view[1])?'events':globalRoute?'global':view&&view[1]==='live'?'live':view?'more':['events','live','more','hof','search'].includes(hash)?hash:'home';
     updateSubnav(hash);
     document.querySelectorAll('[data-nav]').forEach(el=>{if(el.dataset.nav===tab)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
     if(driverRoute||globalRoute||view&&['detail','pilots','replay'].includes(view[1]))await loadGlobalDrivers();
@@ -709,6 +762,10 @@
         const [ev]=await Promise.all([request('/api/events/'+encodeURIComponent(slug)),loadLayoutDefaults(),loadGlobalDrivers()]);
         if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
         html=eventDetail(ev,mobileLayoutDefaults);
+      }else if(tab==='search'){
+        const events=await cachedAllEvents();let pilots=[],ranked=new Set();
+        try{const computed=await cachedGlobalProfiles();pilots=typeof computed.everyone==='function'?computed.everyone():[];ranked=new Set((computed.ratings||[]).map(r=>r.id));}catch(_){pilots=[];}
+        html=searchView(events,pilots,ranked);
       }else if(tab==='hof'){
         if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
         const events=await cachedAllEvents();
@@ -728,7 +785,7 @@
         const cards=events.map(eventCard).join('')||'<div class="panel">Aucun événement actif pour le moment.</div>';
         const archived=archivesSectionHtml(rawArchives);
         const home=classifyHomeEvents(events);homeEvents=[...home.started,...home.upcoming];
-        html=tab==='home'?`<section class="hero">${GDSP_STRIPES}<div class="eyebrow">Gentlemen Drivers Project</div><h1>La passion de la course, partout.</h1><p>Les événements, les pilotes et le direct GDSP réunis dans votre poche.</p><div class="hero-actions"><a class="btn" href="#global">Classement pilotes</a><a class="btn secondary" href="#events">Voir les événements</a></div></section><div data-home-live></div>${myDriverHome()}<div data-home-next></div><div class="section-title"><h2>En cours</h2><a href="#events">Tout voir →</a></div>${home.started.length?homeEventGroups(home.started):'<div class="panel">Aucun événement en cours.</div>'}<div data-home-last></div><div class="section-title"><h2>À venir</h2><span class="muted">${home.upcoming.length} événement(s)</span></div>${home.upcoming.length?homeEventGroups(home.upcoming):'<div class="panel">Aucun événement à venir.</div>'}${home.finished.length?`<details class="panel home-finished"><summary>Saisons terminées · ${home.finished.length}</summary>${homeEventGroups(home.finished)}</details>`:''}<a class="hof-link" href="#hof">${icon('trophy',26)}<span><b>Hall of Fame</b><small>Titres, records et vainqueurs des manches</small></span><span aria-hidden="true">→</span></a>`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
+        html=tab==='home'?`<section class="hero" aria-label="Gentlemen Drivers Project">${GDSP_STRIPES}<div class="eyebrow">Saison ${new Date().getFullYear()} · Assetto Corsa</div><h1>La passion de la course, partout.</h1><p>Événements, pilotes et direct GDSP réunis dans ta poche.</p><div class="hero-actions"><a class="btn" href="#global">Classement pilotes</a><a class="btn secondary" href="#events">Événements</a></div></section><div data-home-live></div>${myDriverHome()}<div data-home-next></div><div class="section-title"><h2>En cours</h2><a href="#events">Tout voir →</a></div>${home.started.length?`<div class="cards">${home.started.map(e=>`<div data-home-event="${esc(e.slug)}">${homeEventCard(e)}</div>`).join('')}</div>`:'<div class="panel">Aucun événement en cours.</div>'}<div data-home-last></div><div class="section-title"><h2>À venir</h2><span class="muted">${home.upcoming.length} événement(s)</span></div>${home.upcoming.length?homeEventGroups(home.upcoming):'<div class="panel">Aucun événement à venir.</div>'}${home.finished.length?`<details class="panel home-finished"><summary>Saisons terminées · ${home.finished.length}</summary>${homeEventGroups(home.finished)}</details>`:''}<a class="hof-link" href="#hof">${icon('trophy',26)}<span><b>Hall of Fame</b><small>Titres, records et vainqueurs des manches</small></span><span aria-hidden="true">→</span></a>`:`<div class="eyebrow">La communauté en piste</div><h1 class="page-title">Événements</h1><p class="muted">Sélectionne un événement pour retrouver ses informations et ses engagés.</p><div class="cards">${cards}</div>${archived}`;
       }else{
         let session=null;try{session=window.gdspAuth?await window.gdspAuth.session():null;}catch(_){session=null;}
         html=menuView(session,!!installPrompt);
@@ -742,6 +799,8 @@
   content.addEventListener('click',async event=>{
     const profileJump=event.target.closest('[data-profile-jump]');
     if(profileJump){const id=profileJump.dataset.profileJump;if(!/^mobile-profile-(scores|rythme|evolution|palmares|historique)$/.test(id))return;const target=document.getElementById(id);if(target){target.scrollIntoView({block:'start'});try{target.focus({preventScroll:true});}catch(_){}}return;}
+    const livePick=event.target.closest('[data-live-pick]');
+    if(livePick){setLiveSource(livePick.dataset.livePick||'');show();return;}
     const globalView=event.target.closest('[data-global-view]');
     if(globalView){const key=globalView.dataset.globalView;content.querySelectorAll('[data-global-view]').forEach(b=>b.setAttribute('aria-pressed',b===globalView?'true':'false'));content.querySelectorAll('[data-global-panel]').forEach(p=>{p.hidden=p.dataset.globalPanel!==key;});filterDrivers();return;}
     const levelChip=event.target.closest('[data-level-filter]');
