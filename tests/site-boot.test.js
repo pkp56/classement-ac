@@ -1309,13 +1309,19 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
   run("driverId='alice';page='pilotes';render()");
   html=getElementById('app').innerHTML;
   assert.ok(html.includes('<h1>'+flag+'Alice</h1><div class="drv-team-line">France · A</div>'),'fiche pilote : drapeau et pays');
-  // Administration / Pilotes : champ code pays avec suggestions, valeur courante, bouton dédié.
+  // Administration / Pilotes & équipes : drapeau seul et renvoi vers l'Annuaire, aucune saisie ici.
   run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  html=getElementById('app').innerHTML;
+  assert.doesNotMatch(html,/aria-label="Nationalité de/,'la nationalité ne se saisit plus dans Pilotes & équipes');
+  assert.ok(html.includes(flag),'drapeau d’Alice affiché');assert.match(html,/adminOpenTool\('driverdir'\)/);
+  assert.match(html,/aria-label="Équipe de Alice"/,'équipe modifiable sur le même écran');
+  // Annuaire pilotes : champ code pays avec suggestions, valeur courante, bouton dédié.
+  run("adminTab='driverdir';render()");await new Promise(r=>setImmediate(r));run('render()');
   html=getElementById('app').innerHTML;
   assert.match(html,/<datalist id="adm-nationality-options"><option value="AC">[^<]+<\/option>/);assert.match(html,/<option value="FR">France<\/option><option value="GA">Gabon<\/option>/);assert.match(html,/<option value="GB">Royaume-Uni<\/option>/);assert.equal((html.match(/<option value="[A-Z]{2}">/g)||[]).length,vm.runInContext('eventFlagCodes.size',sandbox),'une suggestion par code pays');
   assert.match(html,/aria-label="Nationalité de Alice"[^>]*list="adm-nationality-options"[^>]*value="FR"/);assert.match(html,/aria-label="Nationalité de Bob"[^>]*value=""/);
   assert.ok((html.match(/saveDriverNationality\(this\)/g)||[]).length>=2,'un bouton Nationalité par pilote');
-  assert.match(html,/annuaire global des pilotes/,'le texte explique que la saisie est globale');
+  assert.match(html,/indépendante des événements/,'le texte explique que la saisie est globale');
   // Enregistrement : code saisi normalisé, écrit dans l'annuaire global (PUT /api/global-drivers) — jamais dans l'événement.
   const dataSaves=()=>calls.filter(c=>c.url.endsWith('/data')).length;
   sandbox.button={parentElement:{dataset:{id:'alice'},querySelector:()=>({value:' be '})}};
@@ -1333,7 +1339,7 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
   // Inscrit AssettoHosting sans résultat : même champ, calé sur l'identifiant de sa fiche pilote.
   const charlieId=run("eventDrivers().find(d=>d.name==='Charlie').id");
   assert.match(charlieId,/^ah-entrant-/);
-  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='driverdir';page='admin';render()");
   html=getElementById('app').innerHTML;
   assert.match(html,new RegExp('<label data-driver-id="'+charlieId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*><input aria-label="Nationalité de Charlie"'));
   const deletionRow={dataset:{id:'ah-entrant:charlie'},querySelector:()=>({value:' ch '})};
@@ -1341,7 +1347,7 @@ test('Nationalité des pilotes : saisie administrateur par code pays, drapeau su
   await run('saveDriverNationality(button)');
   assert.deepEqual(registry.drivers[charlieId],{nationality:'CH',name:'Charlie'},'identifiant de fiche pilote + nom conservés');assert.equal(dataSaves(),0,'aucune écriture dans l’événement');
   assert.equal(run("driverNationality("+JSON.stringify(charlieId)+")"),'CH');assert.ok(run('driverGrid(eventDrivers())').includes('<h3><img class="driver-flag" src="/assets/flags/ch.svg" alt="Drapeau : Suisse" title="Suisse" loading="lazy">Charlie</h3>'),'vignette de l’inscrit : drapeau');
-  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='drivers';page='admin';render()");
+  run("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='driverdir';page='admin';render()");
   assert.match(getElementById('app').innerHTML,new RegExp('aria-label="Nationalité de Charlie"[^>]*value="CH"'));
   // Code invalide : rien n'est enregistré, message explicite.
   const before=calls.filter(c=>c.url==='/api/global-drivers'&&c.method==='PUT').length;
@@ -1998,6 +2004,12 @@ test('Direction de course : espaces distincts, imports conservés et miniatures 
   run("adminAuth=true;adminToken='ok';adminTab='desk';page='admin'");
   assert.match(run('admin()'),/Événement sélectionné[\s\S]+Administration générale[\s\S]+Télémétrie/);
   assert.match(run('admin()'),/Pilotes[\s\S]+Équipes/);
+  // Ménage : un seul écran Pilotes & équipes, tuiles Pénalités & points et Vidéos, plus de tuile Équipes séparée.
+  assert.match(run('admin()'),/<b>Pilotes &amp; équipes<\/b>|<b>Pilotes & équipes<\/b>/);
+  assert.doesNotMatch(run('admin()'),/adminOpenTool\('teams'\)/);
+  assert.match(run('admin()'),/<b>Pénalités & points<\/b>[\s\S]+adminOpenTool\('videos'\)/);
+  assert.match(run('admin()'),/<b>Circuits<\/b>/);
+  run("adminTab='teams'");assert.match(run('admin()'),/<h2>Pilotes &amp; équipes<\/h2>/);run("adminTab='desk'");
   assert.match(run('admin()'),/Télémétrie[\s\S]+Serveurs CM/);
   // Race Control est un onglet permanent du menu (sans événement requis).
   assert.match(run('admin()'),/adminTabs\('race-control'\)/);
@@ -2036,7 +2048,7 @@ test('Gestion du paddock : onglet Circuit retiré, 2 onglets dans Événements e
   run("adminAuth=true;adminToken='ok';adminTab='general';page='admin'");
   const generalHtml=run('admin()');
   assert.match(generalHtml,/class="adm-shell"[\s\S]*class="adm-banner"[\s\S]*class="adm-nav"/);
-  assert.match(generalHtml,/Événements[\s\S]+Serveurs AssettoHosting[\s\S]+Exclusions globales/);
+  assert.match(generalHtml,/Événements[\s\S]+Exclusions globales/);assert.doesNotMatch(generalHtml,/Serveurs AssettoHosting/);
   assert.doesNotMatch(generalHtml,/adminOpenTool\('circuits'\)/);
   run("adminTab='events'");
   const catalogHtml=run('admin()');
@@ -3748,7 +3760,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=239/);
+  assert.match(indexSource, /site\.js\?v=240/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3794,7 +3806,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=239/);
+  assert.match(indexSource, /site\.js\?v=240/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
