@@ -2142,6 +2142,23 @@ test('Event kinds endurance, cup, fiesta, trackday : hub, switcher, poids Global
   vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='events';eventsSubTab='editor';page='admin';render()", sandbox);
   const editorHtml = getElementById('app').innerHTML;
   assert.match(editorHtml, /id="evinfo-kind"/);
+  // Éditeur en onglets : Infos visible, les autres parties masquées mais présentes (un seul Enregistrer).
+  for (const t of ['infos','plateau','regles','visuels','videos']) assert.match(editorHtml, new RegExp(`data-edtab-btn="${t}"`));
+  assert.match(editorHtml, /data-edtab-btn="infos" aria-selected="true"/);
+  assert.match(editorHtml, /data-edtab="infos">Sorte d’événement/);
+  assert.match(editorHtml, /data-edtab="regles" hidden>Précision format sportif/);
+  assert.match(editorHtml, /data-edtab="visuels" hidden><div id="evlay-section"/);
+  assert.match(editorHtml, /data-edtab="regles" hidden>[\s\S]*Barème du championnat/);
+  assert.match(editorHtml, /id="evinfo-format"/);
+  const blocks=[{dataset:{edtab:'infos'},hidden:false},{dataset:{edtab:'regles'},hidden:true},{dataset:{edtab:'infos regles'},hidden:false}];
+  const btns=['infos','regles'].map(id=>({dataset:{edtabBtn:id},attrs:{},setAttribute(k,v){this.attrs[k]=v;}}));
+  const realGet=sandbox.document.getElementById;
+  sandbox.document.getElementById=id=>id==='adm-ev-panel-editor'?{querySelectorAll:sel=>sel==='[data-edtab]'?blocks:btns}:realGet(id);
+  vm.runInContext("openEditorTab('regles')", sandbox);
+  assert.deepEqual(blocks.map(b=>b.hidden),[true,false,false]);
+  assert.equal(btns[1].attrs['aria-selected'],'true');assert.equal(btns[0].attrs['aria-selected'],'false');
+  sandbox.document.getElementById=realGet;
+  vm.runInContext("openEditorTab('infos')", sandbox);
   assert.match(editorHtml, /value="endurance"[^>]*>GDSP World Series — poids Global ×1\.0/);
   assert.match(editorHtml, /value="cup"[^>]*>GDSP Cup Series — poids Global ×0\.75/);
   assert.match(editorHtml, /value="fiesta"[^>]*>Fiesta — poids Global ×0\.0/);
@@ -3760,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=241/);
+  assert.match(indexSource, /site\.js\?v=242/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3806,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=241/);
+  assert.match(indexSource, /site\.js\?v=242/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
