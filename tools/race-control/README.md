@@ -68,7 +68,12 @@ au préalable la configuration et le message existants avant remplacement.
   (tirée du dossier `content/cars` du PC, comme pour le pace car IA).
 - Pendant la formation, la mise en grille et la neutralisation, le script
   dessine ce modèle à la position du pace car virtuel (vitesse `paceKmh`).
-  Aucune voiture en plus sur le serveur, aucune collision. Il disparaît au vert.
+  Aucune voiture en plus sur le serveur, aucune collision.
+- Au dernier tour de formation, il rentre au stand avant la ligne du vert, à
+  60 km/h, puis s'efface au milieu de la voie des stands. Le site lit le tracé
+  dans `pit_lane.ai` du circuit de l'événement (`pace-pit.js`, champs `pitAt` et
+  `pitPath`). Sans tracé (emplacements 1 à 4, circuit absent du PC), il s'efface
+  100 m avant la ligne. Après une neutralisation, il disparaît au vert.
 - Le site indique dans `__GDSP_RS_SERVED__` le fichier 3D principal du modèle
   (`paceModel`, `paceKn5`, trouvé dans ses dossiers `content`). Le script essaie
   ce fichier, puis les `.kn5` du dossier si CSP permet de le lister, puis

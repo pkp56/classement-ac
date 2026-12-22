@@ -351,6 +351,12 @@ function servedTrailer(meta = {}) {
     info.paceModel = String(meta.pace.paceModel);
     info.paceKn5 = String(meta.pace.paceKn5);
   }
+  // Voie des stands du circuit de l'événement : le fantôme y rentre avant la ligne.
+  if (meta.pit && Number(meta.pit.pitAt) >= 0 && Number(meta.pit.pitAt) <= 1
+    && /^[-0-9.,;]{1,8000}$/.test(String(meta.pit.pitPath || ''))) {
+    info.pitAt = Number(meta.pit.pitAt);
+    info.pitPath = String(meta.pit.pitPath);
+  }
   return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
 }
 
