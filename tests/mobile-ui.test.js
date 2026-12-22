@@ -77,7 +77,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   b.sandbox.location.hash='#more';await b.listeners.hashchange();
   assert.doesNotMatch(b.content.innerHTML,/Mise à jour du PC serveur/);assert.match(b.content.innerHTML,/href="#service=admin"/);assert.match(b.content.innerHTML,/Mise à jour du site/);
   b.sandbox.location.hash='#service=live';await b.listeners.hashchange();
-  assert.match(b.content.innerHTML,/Live timing/);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
+  assert.match(b.content.innerHTML,/En direct · /);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[2].attrs['aria-current'],'page');
 });
 test('administration mobile : le panneau CM est intégré et aucun basculement vers /admin PC n’est proposé',()=>{

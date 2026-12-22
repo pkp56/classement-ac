@@ -51,7 +51,7 @@ test('palmarès : rendu échappé, onglets et pilote mis en avant',()=>{
   assert.doesNotMatch(html,/<b>Al<\/b>|<i>S<\/i>|<x>/);assert.match(html,/&lt;b&gt;Al&lt;\/b&gt;/);
   assert.match(html,/hof-row is-mine/);assert.match(html,/MOI/);
   assert.match(html,/data-hof-tab="wins" aria-pressed="true"/);assert.match(html,/data-hof-panel="poles" hidden/);
-  assert.match(html,/GDSP Cup Series · 2025/);assert.match(html,/1:31\.417/);assert.match(html,/Aucune pole enregistré|Aucune pole|Aucun/);
+  assert.match(html,/GDSP Cup Series<\/b><span class="hof-title-line"><b>&lt;i&gt;S&lt;\/i&gt; · 2025<\/b> &lt;x&gt;/);assert.match(html,/Mid Ohio/,'circuit lisible');assert.match(html,/GDSP Super Series<\/b><span class="muted">Aucun titre archivé/);assert.match(html,/1:31\.417/);assert.match(html,/Aucune pole enregistré|Aucune pole|Aucun/);
 });
 
 test('menu : accès administration en tête, état de connexion affiché',()=>{
@@ -120,7 +120,7 @@ test('tendances depuis la dernière manche : flèches dans la liste, ma position
   const r={...mk(1),details:{regularite:50,proprete:50,vitesse:50,resultats:50},window:[],jokers:[],retainedCount:6};
   assert.match(views.profile(r,r,[],{global:true,rank:5,total:23,trend:3}),/sur 23 <span class="trend up"><span aria-hidden="true">▲ 3<\/span>/);
   const src=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
-  assert.match(src,/<section class="hero">\$\{GDSP_STRIPES\}/);assert.match(src,/class="event-card gdsp-band"/);
+  assert.match(src,/<section class="hero" aria-label="Gentlemen Drivers Project">\$\{GDSP_STRIPES\}/);assert.match(src,/<section class="event-hero">\$\{GDSP_STRIPES\}/);assert.match(src,/class="event-card gdsp-band"/);
 });
 
 test('tendances calculées sur les vraies données (classement d’avant la dernière manche)',()=>{
@@ -130,4 +130,19 @@ test('tendances calculées sur les vraies données (classement d’avant la dern
   const t=computed.rankTrend();assert.match(t.since,/^\d{4}-\d{2}-\d{2}$/);
   assert.equal(Object.keys(t.byId).sort().join(),computed.ratings.map(r=>r.id).sort().join());assert.ok(Object.values(t.byId).some(v=>Number.isInteger(v)),'au moins une tendance chiffrée');
   assert.ok(Object.values(t.byId).every(v=>v===null||Number.isInteger(v)));
+});
+
+test('maquette : en cours, événement, direct, palmarès et recherche', async()=>{
+  const m=require('../mobile/mobile');
+  // Palmarès : quatre séries listées, saison en cours « à décerner », badge de manche sur les records.
+  const html=m.hofView({races:1,winners:1,tracks:1,wins:[],poles:[],fastest:[],champions:[],current:[{event:'Lola',kind:'championship',leader:'PONGE',next:6}],records:[{track:'mid_ohio',round:4,best:91417,name:'Bo',event:'E'}]},'');
+  assert.match(html,/À décerner/);assert.match(html,/Leader : <b>PONGE<\/b> avant la M6/);assert.match(html,/<span class="round-badge">M4<\/span>/);
+  for(const s of ['GDSP World Series','GDSP Cup Series','Courses annuelles'])assert.match(html,new RegExp(s+'<\\/b><span class="muted">Aucun titre archivé'));
+  assert.match(html,/class="hof-cup"/);
+  // Direct : classement compact trié, MOI et STAND, serveurs en boutons.
+  const live=m.liveView({status:{status:'online'},server:{name:'CM 1',track:'ks_red_bull_ring'},cars:[{connected:true,position:2,name:'Kimy',laps:11,gap:'+1.0',inPit:true},{connected:true,position:1,name:'Ponge',laps:12,gap:'leader'}]},'',null,null,true,'Kimy');
+  assert.ok(live.indexOf('Ponge')<live.indexOf('Kimy <span'),'trié par position');assert.match(live,/MOI<\/span> <span class="pill pit-pill">STAND/);assert.match(live,/<div class="live-laps"><b>12<\/b>/);
+  const html2=fs.readFileSync(path.join(__dirname,'../mobile/index.html'),'utf8');assert.match(html2,/href="#search" data-nav="search"/);
+  const src=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
+  assert.match(src,/data-live-pick/);assert.match(src,/class="rule-tiles"/);assert.match(src,/class="cal-num">M\$\{i\+1\}/);assert.match(src,/function homeEventCard/);assert.match(src,/function searchView/);
 });
