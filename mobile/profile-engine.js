@@ -489,6 +489,26 @@ function rhythmFromGroups(groups,id){
  }
  return rows.sort((a,b)=>{const an=Number.isFinite(a.ts),bn=Number.isFinite(b.ts);return an!==bn?(an?-1:1):an?b.ts-a.ts:0;});
 }
+// Tous les pilotes ayant couru dans un événement compté au Global, classés ou non (A → Z).
+function globalEveryone(ratings){
+ const seen=new Map(),ranked=new Map((ratings||[]).map(r=>[r.id,r]));
+ for(const r of globalPerformanceRecords()){
+  if(!r.id||globalHidden[r.id]||!Number.isFinite(r.ts)||r.dns||r.started===false)continue;
+  const w=r.weight==null?1:Number(r.weight);if(!Number.isFinite(w)||w<=0)continue;
+  if(!seen.has(r.id))seen.set(r.id,{id:r.id,name:String(r.name||r.id),keys:new Set()});seen.get(r.id).keys.add(r.key);
+ }
+ return [...seen.values()].map(x=>({id:x.id,name:ranked.get(x.id)?.name||x.name,count:ranked.get(x.id)?.count??x.keys.size})).sort((a,b)=>a.name.localeCompare(b.name,'fr',{sensitivity:'base'})||String(a.id).localeCompare(String(b.id)));
+}
+// Tendance : places gagnées ou perdues depuis la dernière manche, c'est-à-dire par rapport au
+// classement Global calculé sans le dernier jour de course. null = pas encore classé avant.
+function globalRankTrend(ratings){
+ const latest=Math.max(-Infinity,...globalPerformanceRecords().map(r=>r.ts).filter(Number.isFinite));
+ if(!Number.isFinite(latest))return {since:null,byId:{}};
+ const day=new Date(latest);day.setUTCHours(0,0,0,0);const since=day.getTime()-1,before=GDSPGlobalRating.aggregate(globalPerformanceRecords(since),{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
+ const prev=new Map(before.map((r,i)=>[r.id,i+1])),byId={};
+ (ratings||[]).forEach((r,i)=>{byId[r.id]=prev.has(r.id)?prev.get(r.id)-(i+1):null;});
+ return {since:new Date(since).toISOString().slice(0,10),byId};
+}
 function historyFromGroups(groups,id,sortedSessions){
  const history=[];
  groups.forEach(rd=>{
@@ -498,7 +518,7 @@ function historyFromGroups(groups,id,sortedSessions){
    const r=arr[idx],name=String(r.name||'').trim().toLowerCase(),laps=(s.laps||[]).filter(l=>l.id===id&&Number.isFinite(l.time)&&l.time>0&&l.time<600000),consistency=raceConsistencyMs(laps);
    const rest=laps.slice(1),bestLap=rest.length?Math.min(...rest.map(l=>l.time)):null,clean=rest.filter(l=>bestLap!=null&&l.time-bestLap<=PIT_SLOW_MS);
    const avgRaceMs=clean.length>=2?clean.reduce((sum,l)=>sum+l.time,0)/clean.length:null,pitExcluded=rest.length>=2?rest.length-clean.length:null;
-   history.push({date:s.date,track:s.track,eventName:rd.eventName,eventSlug:rd.eventSlug,position:idx+1,grid:r.grid||null,delta:typeof r.grid==='number'&&r.grid>0?r.grid-(idx+1):null,collisions:(s.events||[]).filter(e=>[e.a,e.b].some(v=>String(v||'').trim().toLowerCase()===name)).length,best:r.best,weekendBest:best.get(id)?.best??null,weekendSession:best.get(id)?.bestSession??null,consistency,avgRaceMs,pitExcluded,laps:laps.length,status:r.comDNS?'DNS':r._dq?'DQ':r.comDNF?'DNF':''});
+   history.push({date:s.date,track:s.track,eventName:rd.eventName,eventSlug:rd.eventSlug,team:typeof r.team==='string'?r.team:'',fastest:Number.isFinite(r.best)&&r.best>0&&r.best<99999999&&arr.every(x=>!(Number.isFinite(x.best)&&x.best>0)||x.best>=r.best),position:idx+1,grid:r.grid||null,delta:typeof r.grid==='number'&&r.grid>0?r.grid-(idx+1):null,collisions:(s.events||[]).filter(e=>[e.a,e.b].some(v=>String(v||'').trim().toLowerCase()===name)).length,best:r.best,weekendBest:best.get(id)?.best??null,weekendSession:best.get(id)?.bestSession??null,consistency,avgRaceMs,pitExcluded,laps:laps.length,status:r.comDNS?'DNS':r._dq?'DQ':r.comDNF?'DNF':''});
   });
  });return history;
 }
@@ -527,7 +547,7 @@ root.gdspMobileProfiles={
   const ratings=globalPerformanceRatings();const groups=[];
   for(const ev of events){if(!(eventGlobalWeight(ev)>0))continue;groupSessionsByDate(ev.data.sessions).forEach((rd,i)=>groups.push({...rd,roundIndex:i,penMap:ev.data.penMap||{},eventName:ev.name,eventSlug:ev.slug}));}
   groups.sort((a,b)=>a.date.localeCompare(b.date));
-  return {ratings,history:id=>historyFromGroups(groups,id,false),rhythm:id=>rhythmFromGroups(groups,id),reperes:id=>{const rating=ratings.find(x=>x.id===id);return rating?summarizeGlobalProfileRaces(rating.window,globalProfileRaceFacts(id)):null;},highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trend:id=>GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}),trueskill:trueSkillExperiment()};
+  return {ratings,history:id=>historyFromGroups(groups,id,false),rhythm:id=>rhythmFromGroups(groups,id),reperes:id=>{const rating=ratings.find(x=>x.id===id);return rating?summarizeGlobalProfileRaces(rating.window,globalProfileRaceFacts(id)):null;},highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trend:id=>GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}),trueskill:trueSkillExperiment(),everyone:()=>globalEveryone(ratings),rankTrend:()=>globalRankTrend(ratings)};
  }
 };
 })(typeof window!=='undefined'?window:globalThis);
