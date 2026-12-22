@@ -1264,9 +1264,9 @@ async function createEventPrompt(){
     intro:'Le circuit, les voitures et la date cochés dans l’onglet Plateau sont repris pour le nouvel événement.',
     fields:[
       {key:'name',label:'Nom du championnat/open (ex: Open de Spa 2026) ?',required:true,placeholder:'Open de Spa 2026'},
-      {key:'kind',label:'Type : "championship", "endurance", "cup", "annual", "open", "fiesta", "trackday" ou "archive" ?',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
+      {key:'kind',label:'Catégorie de l’événement',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
       {key:'slug',label:'Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',value:slugOf,required:true},
-      {key:'coef',label:'Coefficient global (1 = championnat/endurance/course annuelle, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
+      {key:'coef',label:'Coefficient global (rempli selon la catégorie : 1 = Super Series, World Series et course annuelle, 0.75 = Cup Series, 0.5 = Open, 0 = Fiesta et Trackday)',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
       {key:'scale',label:'Barème (points de la 1re à la 28e place, séparés par des virgules) ?',value:defaultScale},
       {key:'long2',label:'Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui',type:'checkbox'},
       {key:'jokerOn',label:'Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker',type:'checkbox'},
