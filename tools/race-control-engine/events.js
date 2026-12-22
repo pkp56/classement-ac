@@ -11,6 +11,16 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const CONTENT_ID = /^[A-Za-z0-9_. -]{1,120}$/;
 const WEATHERS = ['1_heavy_fog', '2_light_fog', '3_clear', '4_mid_clear', '5_light_clouds', '6_mid_clouds', '7_heavy_clouds'];
 const MAX_SLOTS = 60;
+// Préréglages d'état de piste (mêmes valeurs que Content Manager).
+const GRIP_PRESETS = {
+  dusty: { start: 86, randomness: 1, transfer: 50, lapGain: 30 },
+  old: { start: 89, randomness: 3, transfer: 80, lapGain: 50 },
+  slow: { start: 96, randomness: 1, transfer: 80, lapGain: 300 },
+  green: { start: 95, randomness: 2, transfer: 90, lapGain: 132 },
+  fast: { start: 98, randomness: 2, transfer: 80, lapGain: 700 },
+  optimum: { start: 100, randomness: 0, transfer: 100, lapGain: 1 }
+};
+const PASSWORD_MODES = ['server', 'none', 'custom'];
 
 function contentId(value) {
   const v = String(value == null ? '' : value).trim();
@@ -62,27 +72,67 @@ function normalizeEvent(raw = {}) {
   if (!cars.length) return { error: 'Ajoute au moins une voiture.' };
   const slots = cars.reduce((n, c) => n + c.count, 0);
   if (slots > MAX_SLOTS) return { error: 'Trop de places : ' + slots + ' (maximum ' + MAX_SLOTS + ').' };
+  // Grille : pilotes inscrits (facultatif), placés en tête des places de leur voiture.
+  const drivers = [];
+  const perModel = {};
+  for (const d of (Array.isArray(raw.drivers) ? raw.drivers.slice(0, MAX_SLOTS) : [])) {
+    if (!d || typeof d !== 'object') continue;
+    const dname = text(d.name, 40);
+    const guid = String(d.guid == null ? '' : d.guid).trim();
+    if (!dname && !guid) continue;
+    if (guid && !/^\d{17}$/.test(guid)) return { error: 'GUID Steam invalide pour ' + (dname || 'un pilote') + ' (17 chiffres).' };
+    const model = contentId(d.model) || cars[0].model;
+    if (!cars.some(c => c.model === model)) return { error: (dname || guid) + ' : la voiture ' + model + ' n’est pas dans l’événement.' };
+    perModel[model] = (perModel[model] || 0) + 1;
+    const room = cars.filter(c => c.model === model).reduce((n, c) => n + c.count, 0);
+    if (perModel[model] > room) return { error: 'Plus de pilotes inscrits que de places en ' + model + '.' };
+    drivers.push({ name: dname, guid, team: text(d.team, 40), model, ballast: int(d.ballast, 0, 150, 0), restrictor: int(d.restrictor, 0, 100, 0) });
+  }
   const s = raw.sessions || {};
   const p = s.practice || {}, q = s.qualify || {}, r = s.race || {};
   const sessions = {
-    practice: { enabled: flag(p.enabled, 1), minutes: int(p.minutes, 1, 600, 20) },
-    qualify: { enabled: flag(q.enabled, 1), minutes: int(q.minutes, 1, 600, 10) },
+    practice: { enabled: flag(p.enabled, 1), minutes: int(p.minutes, 1, 600, 20), isOpen: flag(p.isOpen, 1) },
+    qualify: { enabled: flag(q.enabled, 1), minutes: int(q.minutes, 1, 600, 10), isOpen: flag(q.isOpen, 1), maxWaitPerc: int(q.maxWaitPerc, 100, 300, 120) },
     race: {
       enabled: flag(r.enabled, 1),
       mode: r.mode === 'time' ? 'time' : 'laps',
       laps: int(r.laps, 1, 200, 10),
       minutes: int(r.minutes, 1, 600, 20),
       waitSec: int(r.waitSec, 0, 600, 60),
-      extraLap: flag(r.extraLap, 0)
+      extraLap: flag(r.extraLap, 0),
+      // 0 fermée, 1 ouverte, 2 ouverte jusqu'à 20 s avant le départ
+      isOpen: int(r.isOpen, 0, 2, 2),
+      overTimeSec: int(r.overTimeSec, 0, 600, 180),
+      pitWindowStart: int(r.pitWindowStart, 0, 200, 0),
+      pitWindowEnd: int(r.pitWindowEnd, 0, 200, 0)
     }
   };
+  if (sessions.race.pitWindowEnd && sessions.race.pitWindowEnd <= sessions.race.pitWindowStart) return { error: 'Fenêtre d’arrêt : le dernier tour doit suivre le premier.' };
   if (!sessions.practice.enabled && !sessions.qualify.enabled && !sessions.race.enabled) return { error: 'Active au moins une séance.' };
   const w = raw.weather || {};
   const weather = {
     graphics: WEATHERS.includes(w.graphics) ? w.graphics : '3_clear',
     ambient: int(w.ambient, -10, 45, 22),
     roadDelta: int(w.roadDelta, 0, 36, 8),
-    hour: int(w.hour, 8, 18, 14)
+    hour: int(w.hour, 8, 18, 14),
+    timeMult: int(w.timeMult, 0, 60, 1),
+    varAmbient: int(w.varAmbient, 0, 10, 1),
+    varRoad: int(w.varRoad, 0, 10, 1),
+    windMin: int(w.windMin, 0, 40, 0),
+    windMax: int(w.windMax, 0, 40, 0),
+    windDir: int(w.windDir, 0, 359, 0),
+    windVar: int(w.windVar, 0, 180, 0)
+  };
+  if (weather.windMax < weather.windMin) weather.windMax = weather.windMin;
+  const g = raw.grip || {};
+  const preset = GRIP_PRESETS[g.preset] ? g.preset : 'custom';
+  const gripBase = GRIP_PRESETS[preset] || {};
+  const grip = {
+    preset,
+    start: int(preset === 'custom' ? g.start : gripBase.start, 0, 100, 95),
+    randomness: int(preset === 'custom' ? g.randomness : gripBase.randomness, 0, 10, 2),
+    transfer: int(preset === 'custom' ? g.transfer : gripBase.transfer, 0, 100, 90),
+    lapGain: int(preset === 'custom' ? g.lapGain : gripBase.lapGain, 1, 1000, 10)
   };
   const ru = raw.rules || {};
   const rules = {
@@ -94,8 +144,16 @@ function normalizeEvent(raw = {}) {
     damage: int(ru.damage, 0, 100, 50),
     fuelRate: int(ru.fuelRate, 0, 500, 100),
     tyreWear: int(ru.tyreWear, 0, 500, 100),
-    tyresOut: int(ru.tyresOut, -1, 4, 2)
+    tyresOut: int(ru.tyresOut, -1, 4, 2),
+    // 0 voiture bloquée jusqu'au feu vert, 1 retour au stand, 2 drive-through
+    startRule: int(ru.startRule, 0, 2, 0),
+    forceMirror: flag(ru.forceMirror, 0),
+    lockedEntryList: flag(ru.lockedEntryList, 0),
+    passwordMode: PASSWORD_MODES.includes(ru.passwordMode) ? ru.passwordMode : 'server',
+    password: String(ru.password == null ? '' : ru.password).replace(/[\u0000-\u001f\u007f]+/g, '').trim().slice(0, 64)
   };
+  if (rules.passwordMode !== 'custom') rules.password = '';
+  if (rules.lockedEntryList && !drivers.length) return { error: 'Grille fermée : inscris au moins un pilote.' };
   const rc = raw.raceControl || {};
   const url = scriptUrl(rc.scriptUrl);
   if (url === null) return { error: 'Adresse du script Race Control invalide.' };
@@ -106,8 +164,10 @@ function normalizeEvent(raw = {}) {
     layout,
     cars,
     slots,
+    drivers,
     sessions,
     weather,
+    grip,
     rules,
     raceControl: { scriptUrl: url, cspMinBuild: int(rc.cspMinBuild, 0, 99999, 0) },
     welcome: text(raw.welcome, 400)
@@ -126,6 +186,14 @@ function createEventStore({ dir }) {
     if (!ID_RE.test(id)) throw new Error('Identifiant d’événement invalide.');
     return path.join(dir, id + '.json');
   };
+  const pub = ev => ev && { ...ev, rules: { ...ev.rules, password: '', hasPassword: !!ev.rules.password } };
+  async function readRaw(id) {
+    try {
+      const ev = JSON.parse(await fs.readFile(file(id), 'utf8'));
+      const norm = normalizeEvent(ev);
+      return norm.event ? { ...norm.event, id, updatedAt: ev.updatedAt || null } : null;
+    } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  }
   async function list() {
     let names;
     try { names = await fs.readdir(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
@@ -134,40 +202,42 @@ function createEventStore({ dir }) {
       try {
         const ev = JSON.parse(await fs.readFile(path.join(dir, n), 'utf8'));
         const norm = normalizeEvent(ev);
-        if (norm.event) out.push({ ...norm.event, id: n.slice(0, -5), updatedAt: ev.updatedAt || null });
+        if (norm.event) out.push(pub({ ...norm.event, id: n.slice(0, -5), updatedAt: ev.updatedAt || null }));
       } catch (_) { /* fichier illisible ignoré */ }
     }
     return out.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   }
-  async function get(id) {
-    try {
-      const ev = JSON.parse(await fs.readFile(file(id), 'utf8'));
-      const norm = normalizeEvent(ev);
-      return norm.event ? { ...norm.event, id, updatedAt: ev.updatedAt || null } : null;
-    } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  }
-  async function save(raw, { now = Date.now() } = {}) {
+  /** Événement sans son mot de passe (pour la page). */
+  async function get(id) { return pub(await readRaw(id)); }
+  async function save(raw, { now = Date.now(), copyPasswordFrom = '' } = {}) {
     const norm = normalizeEvent(raw);
     if (norm.error) return norm;
     const ev = norm.event;
+    // Mot de passe propre laissé vide = garder celui déjà enregistré (il n'est jamais renvoyé à la page).
+    if (ev.rules.passwordMode === 'custom' && !ev.rules.password) {
+      const from = ev.id || (ID_RE.test(copyPasswordFrom) ? copyPasswordFrom : '');
+      const prev = from ? await readRaw(from) : null;
+      if (!prev || !prev.rules.password) return { error: 'Saisis le mot de passe de l’événement.' };
+      ev.rules.password = prev.rules.password;
+    }
     await fs.mkdir(dir, { recursive: true });
     if (!ev.id) {
       const base = slugify(ev.name);
       let id = base, i = 2;
-      while (await get(id)) id = (base.slice(0, 44) + '-' + i++);
+      while (await readRaw(id)) id = (base.slice(0, 44) + '-' + i++);
       ev.id = id;
     }
     ev.updatedAt = new Date(now).toISOString();
     const target = file(ev.id), tmp = target + '.' + crypto.randomUUID() + '.tmp';
     await fs.writeFile(tmp, JSON.stringify(ev, null, 2), 'utf8');
     await fs.rename(tmp, target);
-    return { event: ev };
+    return { event: pub(ev) };
   }
   async function remove(id) {
     await fs.rm(file(id), { force: true });
     return true;
   }
-  return { list, get, save, remove };
+  return { list, get, getWithSecrets: readRaw, save, remove };
 }
 
-module.exports = { normalizeEvent, createEventStore, sunAngle, slugify, WEATHERS, MAX_SLOTS };
+module.exports = { normalizeEvent, createEventStore, sunAngle, slugify, WEATHERS, MAX_SLOTS, GRIP_PRESETS };

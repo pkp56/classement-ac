@@ -35,3 +35,12 @@ Plan complet : Claude Doc « GDSP Race Control : plan de la refonte ».
 
 Lancer et arrêter demandent Windows, `GDSP_AC_SERVER_ROOT` et
 `GDSP_CM_CONTROL_ENABLED=1`, comme l'ancien outil.
+
+## Étape 2 : éditeur complet
+
+- Grille : pilotes inscrits facultatifs (nom, GUID Steam 17 chiffres, voiture, équipe, lest, bride), placés en tête des places de leur voiture dans `entry_list.ini` ; « grille fermée » = `LOCKED_ENTRY_LIST=1`.
+- Séances : rejoindre ouvert/fermé par séance, temps max du tour lancé en qualif, temps après le vainqueur, fenêtre d'arrêt obligatoire, règle de faux départ.
+- Météo : vitesse du temps, variations de température, vent (mini/maxi, direction, variation).
+- Piste : préréglages de gomme de Content Manager (`GRIP_PRESETS`) ou valeurs personnalisées (`DYNAMIC_TRACK`).
+- Mot de passe pour rejoindre : celui du serveur, aucun, ou propre à l'événement. Le mot de passe propre n'est jamais renvoyé à la page (`hasPassword`) ; laissé vide à la modification, il est gardé ; « Dupliquer » le recopie (`copyOf`). `getWithSecrets` sert seulement à l'aperçu masqué et au lancement.
+- Onglet Serveurs : « Réglages » modifie nom, ports, plugin live timing, mots de passe du serveur (vide = inchangé).
