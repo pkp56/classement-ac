@@ -54,13 +54,18 @@ test('local : aucun proxy implicite, routes retirées explicites et readiness di
   assert.equal(requests,0,'pas de retour au backend suspendu');
 });
 test('proxy AssettoHosting : les trois routes rejettent les origines forgées sans requête sortante',async t=>{
-  const {call,url}=await server(t);
+  const {call,url,login}=await server(t);
   const target='http://fr2.assettohosting.com@127.0.0.1:'+new URL(url).port+'/healthz';
-  let r=await call('/api/ah-fetch?url='+encodeURIComponent(target));
-  assert.equal(r.status,400);assert.match((await r.json()).error,/non autorisée/);
   const params=new URLSearchParams({server:target,uuid:'a'.repeat(36),eventId:'ev1',rawType:'RACE'});
+  // Sans session admin : aucun relais public vers AssettoHosting.
+  for(const p of ['/api/ah-scan','/api/ah-championships','/api/ah-fetch?url='+encodeURIComponent(target),'/api/ah-championship-sessions?'+params,'/api/ah-championship-session-json?'+params]){
+    const res=await call(p);assert.equal(res.status,401,p);
+  }
+  const auth={headers:{authorization:'Bearer '+(await login())}};
+  let r=await call('/api/ah-fetch?url='+encodeURIComponent(target),auth);
+  assert.equal(r.status,400);assert.match((await r.json()).error,/non autorisée/);
   for(const route of ['/api/ah-championship-sessions','/api/ah-championship-session-json']){
-    r=await call(route+'?'+params);assert.equal(r.status,400,route);assert.match((await r.json()).error,/non autorisé/);
+    r=await call(route+'?'+params,auth);assert.equal(r.status,400,route);assert.match((await r.json()).error,/non autorisé/);
   }
 });
 test('mise à jour mobile : authentification navigateur et CSRF obligatoires, désactivée par défaut',async t=>{

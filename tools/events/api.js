@@ -622,6 +622,7 @@ module.exports = {
   checkCredentials,
   signAdminToken,
   verifyAdminToken,
+  jwtSecret,
   EventStore,
   openEventStore,
   mountEventRoutes

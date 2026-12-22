@@ -31,7 +31,16 @@ app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }
 app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
 app.use('/api/race-control/status', express.json({ limit: '32kb' }));
 app.use('/api/race-control/penalty', express.json({ limit: '32kb' }));
-require('./tools/lib/json-body-limits').mountJsonBodyLimits(app);
+require('./tools/lib/json-body-limits').mountJsonBodyLimits(app,{trusted:req=>{
+  if(require('./tools/lib/admin-session').hasAdminSession(req))return true;
+  // Ancien backend : ses jetons ne se vérifient pas ici, il les contrôle lui-même.
+  if(eventsSource()==='backend'&&/^Bearer\s+\S/.test(String(req.headers.authorization||'')))return true;
+  if(req.path==='/api/live/push'){
+    const expected=livePushToken(),given=String(req.get('X-Live-Token')||'').trim()||String(req.get('Authorization')||'').replace(/^Bearer\s+/i,'').trim();
+    return !!expected&&safeEqual(given,expected);
+  }
+  return false;
+}});
 require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
 app.use((req, res, next) => {
   let publicPath;
@@ -169,6 +178,15 @@ async function ahListResults(serverUrl){
   return out;
 }
 
+// Outils d'import AssettoHosting : utilisés seulement par l'administration.
+// Réservés à l'admin pour que le site ne serve pas de relais public vers AH
+// (chaque appel déclenche des requêtes sortantes depuis le PC serveur).
+app.use(['/api/ah-scan','/api/ah-fetch','/api/ah-championships','/api/ah-championship-sessions','/api/ah-championship-session-json'],async(req,res,next)=>{
+  const verdict=await verifyAdminDetail(req);
+  if(verdict==='ok')return next();
+  res.set('Cache-Control','no-store');
+  return res.status(verdict==='denied'?401:503).json({error:verdict==='denied'?'Connexion administrateur requise.':'Vérification administrateur indisponible.'});
+});
 app.get('/api/ah-scan', async(req,res)=>{
   try{
     let all=[];
@@ -187,7 +205,7 @@ app.get('/api/ah-fetch', async(req,res)=>{
   try{ahClient.authorize(url)}catch(_){return res.status(400).json({error:'URL non autorisée.'})}
   try{
     const r=await ahFetch(url,20000);
-    res.set('Cache-Control',req.query.refresh==='1'?'no-store':'public, max-age=300');
+    res.set('Cache-Control','private, no-store');
     res.set('Content-Type','application/json');
     res.status(r.status).send(r.body);
   }catch(e){res.status(502).json({error:e.message})}
@@ -1087,7 +1105,8 @@ app.post('/api/live/push',(req,res)=>{
   res.set('Cache-Control','no-store');
   const expected=livePushToken();
   if(!expected)return res.status(503).json({error:'Le mode push n\'est pas activé sur ce site (LIVE_PUSH_TOKEN manquant).'});
-  const given=(req.get('X-Live-Token')||req.query.token||'').trim()||((req.get('Authorization')||'').replace(/^Bearer\s+/i,''));
+  // En-tête seulement : un jeton dans l'URL finit dans les journaux (Caddy, proxy).
+  const given=String(req.get('X-Live-Token')||'').trim()||String(req.get('Authorization')||'').replace(/^Bearer\s+/i,'').trim();
   if(!safeEqual(given,expected))return res.status(401).json({error:'Jeton invalide.'});
   const result=getLivePush().publish(req.body);
   if(!result.ok)return res.status(400).json({error:result.error});
@@ -1132,8 +1151,15 @@ app.post('/api/live/empty-archives',async(req,res)=>{
   try{const result=await queueLiveHistory(async()=>{const store=await getLiveHistory();if(!store)throw new Error('Historique indisponible.');return require('./tools/live-timing/history-cleanup').remove(store,req.body?.items,process.env.GDSP_AC_BACKUP_ROOT,ROOT);});res.json(result);}
   catch(e){res.status(400).json({error:e.message});}
 });
+// Plafond de spectateurs du direct : chaque connexion garde une minuterie
+// d'une seconde. Valeurs larges (plusieurs onglets, pilotes derrière une même box).
+const LIVE_STREAM_MAX_CLIENTS=Math.max(1,Number(process.env.LIVE_STREAM_MAX_CLIENTS)||500);
+const LIVE_STREAM_MAX_PER_IP=Math.max(1,Number(process.env.LIVE_STREAM_MAX_PER_IP)||20);
 app.get('/api/live/stream',(req,res)=>{
   if(!liveTimingEnabled())return res.status(503).end();
+  const ip=String(req.ip||'');
+  let sameIp=0;for(const c of liveClients)if(c.ip===ip)sameIp++;
+  if(liveClients.size>=LIVE_STREAM_MAX_CLIENTS||sameIp>=LIVE_STREAM_MAX_PER_IP)return res.set('Retry-After','30').status(503).end();
   res.writeHead(200,{
     'Content-Type':'text/event-stream; charset=utf-8',
     'Cache-Control':'no-store',
@@ -1144,7 +1170,7 @@ app.get('/api/live/stream',(req,res)=>{
   const push=()=>{try{res.write('event: snapshot\ndata: '+JSON.stringify(liveSnapshot(req.query.source))+'\n\n');if(typeof res.flush==='function')res.flush()}catch(e){/* client parti */}};
   push();
   const timer=setInterval(push,1000);
-  const client={res,source:String(req.query.source||'')};
+  const client={res,ip,source:String(req.query.source||'')};
   liveClients.add(client);
   req.on('close',()=>{clearInterval(timer);liveClients.delete(client)});
 });
@@ -2714,7 +2740,11 @@ app.get('*',(_req,res)=>{
     content:'<div class="panel"><h1>Page introuvable</h1><p>Cette adresse n’existe pas ou n’est plus disponible.</p><p><a href="/">Revenir à l’accueil GDSP</a></p></div>'
   }));
 });
-const gdspServer=app.listen(PORT,'0.0.0.0',()=>console.log(`GDSP frontend démarré sur le port ${PORT}. API proxifiée vers : ${BACKEND_URL}`));
+// Caddy est sur la même machine : Node n'écoute que la boucle locale par défaut,
+// pour qu'on ne puisse pas le joindre en HTTP clair sans passer par Caddy.
+// HOST=0.0.0.0 rétablit l'écoute sur toutes les interfaces si un besoin l'exige.
+const HOST=String(process.env.HOST||'127.0.0.1').trim()||'127.0.0.1';
+const gdspServer=app.listen(PORT,HOST,()=>console.log(`GDSP frontend démarré sur ${HOST}:${PORT}. API proxifiée vers : ${BACKEND_URL}`));
 // Replays (.acreplay) et vidéos MP4 : Node limite par défaut à 5 min la réception
 // d'une requête, ce qui couperait un envoi volumineux sur une connexion lente.
 gdspServer.requestTimeout=Number(process.env.UPLOAD_REQUEST_TIMEOUT_MS||30*60*1000);

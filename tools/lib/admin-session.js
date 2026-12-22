@@ -112,4 +112,11 @@ function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
     clearSession(req,res);res.json({ok:true});
   });
 }
-module.exports={mountAdminSession};
+// Vrai si la requête porte une session admin valide (cookie navigateur ou Bearer).
+// Utilisé avant le parseur JSON, donc avant le middleware de session ci-dessus.
+function hasAdminSession(req){
+  const token=readCookie(req);
+  if(token&&auth.verifyAdminToken('Bearer '+token).ok)return true;
+  return auth.verifyAdminToken(req.headers.authorization||'').ok;
+}
+module.exports={mountAdminSession,hasAdminSession};
