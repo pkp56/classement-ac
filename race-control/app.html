@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GDSP Race Control</title>
-  <link rel="stylesheet" href="/race-control/app.css?v=6" />
+  <link rel="stylesheet" href="/race-control/app.css?v=7" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -142,6 +142,8 @@
               <option value="none">Aucun script</option>
             </select></label>
             <label>Version CSP minimale (0 = aucune) <input name="cspMinBuild" type="number" min="0" max="99999" value="0" /></label>
+            <label class="check"><input type="checkbox" name="rcTelemetry" checked /> Ajouter aussi la télémétrie du site</label>
+            <label class="check"><input type="checkbox" name="rcCleanliness" checked /> Ajouter aussi le classement de propreté</label>
           </div>
           <div id="rcUrlBox">
             <div class="grid">
@@ -209,6 +211,11 @@
         </div>
       </form>
       <div id="serverCards" class="servers"></div>
+      <div class="card" id="otherServers" hidden>
+        <h2>Autres serveurs (AssettoHosting…)</h2>
+        <p class="hint">Serveurs qui chargent un script du site, en dehors de CM1 et CM2.</p>
+        <div id="otherServerList" class="list"></div>
+      </div>
       <div class="card">
         <div class="row-between">
           <h2>Journal de <span id="logServerLabel">acServer</span></h2>
@@ -230,6 +237,23 @@
     </section>
   </main>
 
+  <dialog id="ahDialog">
+    <div class="row-between"><h2>AssettoHosting · <span id="ahTitle"></span></h2><form method="dialog"><button class="btn btn-sm">Fermer</button></form></div>
+    <p class="hint">Le site ne pilote pas AssettoHosting : copie ces éléments dans ton panneau. Modifier l’événement ici change les réglages du script au prochain chargement, sans retoucher le snippet.</p>
+    <h3>1. Snippets « Extra Options »</h3>
+    <p class="hint">AssettoHosting : CSP Options → CSP Extra Options → Extra Options Snippets → + Add. Un snippet par script : le nom dans le champ <b>Name</b>, le bloc dans le champ <b>Section</b>.</p>
+    <div id="ahSnippets"></div>
+    <details><summary>Autre méthode : message d’accueil <code>$CSP0:</code></summary>
+      <p class="hint">À la place des snippets : colle ce texte comme message d’accueil du serveur (il contient les mêmes scripts).</p>
+      <div class="copy-row"><textarea id="ahMotd" rows="4" readonly></textarea><button class="btn btn-sm" type="button" data-copy="ahMotd">Copier</button></div>
+    </details>
+    <h3>2. Réglages à recopier dans le panneau</h3>
+    <table class="ah-table"><tbody id="ahSummary"></tbody></table>
+    <div id="ahDrivers"></div>
+    <h3>3. Contenu à installer sur le serveur</h3>
+    <ul id="ahMods" class="pen-list"></ul>
+  </dialog>
+
   <dialog id="previewDialog">
     <h2>Fichiers qui seront écrits</h2>
     <pre id="previewText" class="log"></pre>
@@ -239,6 +263,6 @@
   <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=1"></script>
-  <script src="/race-control/rc-console.js?v=6"></script>
+  <script src="/race-control/rc-console.js?v=7"></script>
 </body>
 </html>

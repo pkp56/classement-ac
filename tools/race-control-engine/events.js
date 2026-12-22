@@ -177,7 +177,12 @@ function normalizeEvent(raw = {}) {
     weather,
     grip,
     rules,
-    raceControl: { mode, scriptUrl: mode === 'url' ? url : '', cspMinBuild: int(rc.cspMinBuild, 0, 99999, 0), settings: settingsIn.config },
+    raceControl: {
+      mode, scriptUrl: mode === 'url' ? url : '', cspMinBuild: int(rc.cspMinBuild, 0, 99999, 0), settings: settingsIn.config,
+      // Autres scripts du site ajoutés au serveur (comme les presets CM : [SCRIPT_2] télémétrie, [SCRIPT_3] propreté).
+      telemetry: flag(rc.telemetry, 1),
+      cleanliness: flag(rc.cleanliness, 1)
+    },
     welcome: text(raw.welcome, 400)
   };
   return { event };
