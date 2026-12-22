@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createEventStore } = require('./events');
 const { SERVERS, createProfileStore, profileFromPreset, publicProfile } = require('./profiles');
 const { createRunner } = require('./runner');
+const build = require('./build');
 
 const SAFE = /^(Serveur inconnu\.|.*tourne déjà.*|.*ne tourne pas\.|Contenu introuvable.*|Un acServer inconnu.*|Impossible de lire.*|Lancement possible uniquement.*|Ports déjà utilisés.*|Une opération serveur est déjà en cours\.|Identité du processus indisponible\.|Arrêt non confirmé\.)$/;
 
@@ -67,6 +68,11 @@ function mountRaceControlEngine(app, deps) {
     if (!(await events.get(req.params.eventId))) return res.status(404).json({ error: 'Événement introuvable.' });
     await events.remove(req.params.eventId);
     res.json({ ok: true });
+  }));
+  app.get('/api/rc/events/:eventId/assettohosting', guard(async (req, res) => {
+    const ev = await events.get(req.params.eventId);
+    if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
+    res.json(build.buildAssettoHostingExport(ev, { origin: publicOrigin(req) }));
   }));
   app.post('/api/rc/servers/:id/import', guard(async (req, res) => {
     const id = serverId(req);

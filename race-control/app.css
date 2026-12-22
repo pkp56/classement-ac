@@ -77,3 +77,11 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 .inplace.err { border-left-color: var(--red); }
 .pen-list { margin: 4px 0 10px; padding-left: 18px; font-size: .86rem; }
 .pen-list .badge { margin-left: 6px; }
+#ahDialog { max-width: 760px; width: calc(100% - 24px); }
+.copy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; margin: 4px 0 10px; }
+.copy-row textarea, .copy-row input { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
+.snippet { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; background: var(--panel-2); }
+.ah-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.ah-table th { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; white-space: nowrap; }
+.ah-table td { padding: 4px 0; }
+@media (max-width: 640px) { .ah-table th { white-space: normal; } }

@@ -130,10 +130,74 @@ function scriptUrlFor(event, { origin = '' } = {}) {
   return '';
 }
 
-/** Options CSP du serveur (script Race Control) transmises par le message d'accueil. */
+const ORIGIN_RE = /^https?:\/\/[^\s"'\\<>\[\]/]+$/;
+/** Scripts du site à déclarer sur le serveur, dans l'ordre des sections [SCRIPT_n]. */
+function serverScripts(event, { origin = '' } = {}) {
+  const rc = event.raceControl || {};
+  const out = [];
+  const main = scriptUrlFor(event, { origin });
+  if (main) out.push({ id: 'race-control', label: 'Race Control (départ lancé, cuts, pace car)', url: main, required: false });
+  if (ORIGIN_RE.test(String(origin || ''))) {
+    if (rc.telemetry !== 0) out.push({ id: 'telemetry', label: 'Télémétrie & BoP', url: origin + '/csp/telemetry.lua?guid={SteamID}', required: false });
+    if (rc.cleanliness !== 0) out.push({ id: 'cleanliness', label: 'Classement de propreté', url: origin + '/csp/cleanliness.lua', required: false });
+  }
+  return out;
+}
+function scriptSection(script, n) {
+  return '[SCRIPT_' + n + ']\nSCRIPT=' + script.url + '\n' + (script.id === 'race-control' ? '' : 'REQUIRED=0\n');
+}
+
+/** Options CSP du serveur (scripts du site) transmises par le message d'accueil. */
 function buildCspConfig(event, opts = {}) {
-  const url = scriptUrlFor(event, opts);
-  return url ? '[SCRIPT_1]\nSCRIPT=' + url + '\n' : '';
+  return serverScripts(event, opts).map((sc, i) => scriptSection(sc, i + 1)).join('\n');
+}
+
+const WEATHER_LABELS = { '1_heavy_fog': 'Brouillard', '2_light_fog': 'Brume', '3_clear': 'Dégagé', '4_mid_clear': 'Peu nuageux', '5_light_clouds': 'Quelques nuages', '6_mid_clouds': 'Nuageux', '7_heavy_clouds': 'Couvert' };
+const AIDS = ['interdit', 'd’origine', 'forcé'];
+const START_RULES = ['voiture bloquée jusqu’au vert', 'renvoyé au stand', 'drive-through'];
+const JOIN_RACE = ['impossible', 'possible tout le temps', 'jusqu’à 20 s avant le départ'];
+
+/**
+ * Export AssettoHosting : snippets « Extra Options » (champ Name + champ Section),
+ * message d'accueil $CSP0: en alternative, récapitulatif des réglages à recopier
+ * dans le panneau, et contenu à installer. Le site ne pilote pas AssettoHosting.
+ */
+function buildAssettoHostingExport(event, { origin = '' } = {}) {
+  const scripts = serverScripts(event, { origin });
+  const short = String(event.name).slice(0, 50);
+  const names = { 'race-control': 'GDSP RC — ' + short, telemetry: 'GDSP Télémétrie', cleanliness: 'GDSP Propreté' };
+  const snippets = scripts.map((sc, i) => ({ id: sc.id, label: sc.label, name: names[sc.id], section: scriptSection(sc, i + 1) }));
+  let motd = '', motdError = '';
+  try { motd = buildWelcome(event, { origin }); } catch (e) { motdError = e.message; }
+  const s = event.sessions, w = event.weather, r = event.rules, g = event.grip || {};
+  const sessions = [];
+  if (s.practice.enabled) sessions.push('Essais : ' + s.practice.minutes + ' min' + (s.practice.isOpen === 0 ? ', fermés en cours de séance' : ''));
+  if (s.qualify.enabled) sessions.push('Qualification : ' + s.qualify.minutes + ' min' + (s.qualify.isOpen === 0 ? ', fermée en cours de séance' : '') + ', tour lancé fini jusqu’à ' + (s.qualify.maxWaitPerc || 120) + ' %');
+  if (s.race.enabled) {
+    sessions.push('Course : ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min' + (s.race.extraLap ? ' + 1 tour' : ''))
+      + ', attente ' + s.race.waitSec + ' s, rejoindre ' + JOIN_RACE[s.race.isOpen ?? 2] + ', ' + (s.race.overTimeSec ?? 180) + ' s après le vainqueur'
+      + (s.race.pitWindowEnd ? ', arrêt obligatoire entre les tours ' + s.race.pitWindowStart + ' et ' + s.race.pitWindowEnd : ''));
+  }
+  const summary = [
+    ['Circuit', event.track + (event.layout ? ' — variante ' + event.layout : '')],
+    ['Voitures', event.cars.map(c => c.model + (c.skin ? ' (skin ' + c.skin + ')' : '') + ' × ' + c.count).join(', ')],
+    ['Places', String(event.slots) + (event.drivers && event.drivers.length ? ' dont ' + event.drivers.length + ' pilote(s) inscrit(s)' + (r.lockedEntryList ? ', grille fermée' : '') : '')],
+    ['Séances', sessions.join(' ; ')],
+    ['Météo', (WEATHER_LABELS[w.graphics] || w.graphics) + ', air ' + w.ambient + ' °C, piste +' + w.roadDelta + ' °C, départ à ' + w.hour + ' h'
+      + (w.timeMult && w.timeMult !== 1 ? ', temps ×' + w.timeMult : '') + (w.windMax ? ', vent ' + w.windMin + '–' + w.windMax + ' km/h vers ' + w.windDir + '°' : '')],
+    ['Piste', 'adhérence ' + g.start + ' %, variation ' + g.randomness + ' %, gardée ' + g.transfer + ' %, +1 % tous les ' + g.lapGain + ' tours'],
+    ['Aides', 'ABS ' + AIDS[r.abs] + ', antipatinage ' + AIDS[r.tc] + ', stabilité ' + (r.stability ? 'oui' : 'non') + ', embrayage auto ' + (r.autoclutch ? 'oui' : 'non') + ', couvertures ' + (r.tyreBlankets ? 'oui' : 'non')],
+    ['Règles', 'dégâts ' + r.damage + ' %, consommation ' + r.fuelRate + ' %, usure ' + r.tyreWear + ' %, roues hors piste ' + r.tyresOut + ', faux départ : ' + START_RULES[r.startRule || 0] + (r.forceMirror ? ', rétro virtuel imposé' : '')],
+    ['Mot de passe', r.passwordMode === 'none' ? 'aucun' : r.passwordMode === 'custom' ? 'celui de l’événement (à saisir dans AssettoHosting)' : 'celui que tu utilises sur AssettoHosting'],
+    ['CSP minimale', event.raceControl && event.raceControl.cspMinBuild ? 'build ' + event.raceControl.cspMinBuild : 'aucune']
+  ];
+  const mods = [{ kind: 'Circuit', id: event.track }, ...[...new Set(event.cars.map(c => c.model))].map(id => ({ kind: 'Voiture', id }))];
+  const st = event.raceControl && event.raceControl.settings || {};
+  if (event.raceControl && event.raceControl.mode === 'event' && st.aiPaceMode === 'ghost') {
+    mods.push({ kind: 'Pace car fantôme (côté pilotes seulement)', id: st.aiPaceModel || 'dodge_monaco_police' });
+  }
+  for (const m of mods) m.kunos = /^ks_/.test(m.id);
+  return { snippets, motd, motdError, summary, mods, drivers: event.drivers || [] };
 }
 
 function buildWelcome(event, opts = {}) {
@@ -145,4 +209,4 @@ function maskSecrets(cfgText) {
   return cfgText.replace(/^((?:ADMIN_)?PASSWORD=).+$/gm, '$1••••••');
 }
 
-module.exports = { buildServerCfg, buildEntryList, buildWelcome, buildCspConfig, scriptUrlFor, maskSecrets, trackValue };
+module.exports = { buildServerCfg, buildEntryList, buildWelcome, buildCspConfig, scriptUrlFor, serverScripts, buildAssettoHostingExport, maskSecrets, trackValue };

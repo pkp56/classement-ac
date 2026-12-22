@@ -53,3 +53,9 @@ Lancer et arrêter demandent Windows, `GDSP_AC_SERVER_ROOT` et
 - Au lancement, l'adresse `PUBLIC_SITE_URL/csp/rc/<id>.lua` est écrite dans les options CSP du message d'accueil (refus si l'adresse publique est inconnue).
 - Page : réglages clés + « Avancé » (`race-control/rc-settings.js`), modèles (`GDSPRaceEncoder.PRESETS`), « Reprendre les réglages d'un emplacement ».
 - Onglet Serveurs : « Script en place » (état envoyé par le script, même nom de serveur ; réglages à jour si l'empreinte correspond à `configHash`) et dernières pénalités du serveur.
+
+## Étape 4 : AssettoHosting
+
+- Scripts du site déclarés sur le serveur (`serverScripts`) : `[SCRIPT_1]` Race Control, puis télémétrie (`/csp/telemetry.lua?guid={SteamID}`) et propreté (`/csp/cleanliness.lua`) avec `REQUIRED=0`, cochés par défaut (`raceControl.telemetry` / `cleanliness`). Mêmes sections au lancement sur CM1/CM2 (message d'accueil) et dans l'export.
+- `GET /api/rc/events/:id/assettohosting` (admin) → `buildAssettoHostingExport` : un snippet par script (champ Name + champ Section), message d'accueil `$CSP0:` en alternative, récapitulatif des réglages à recopier, pilotes inscrits, contenu à installer (`ks_…` signalé comme Kunos). Jamais de mot de passe.
+- Onglet Serveurs : « Autres serveurs (AssettoHosting…) » liste les états « En place » des serveurs qui ne sont ni CM1 ni CM2, avec réglages à jour ou non.

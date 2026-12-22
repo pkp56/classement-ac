@@ -108,6 +108,7 @@
           el('button', { class: 'btn btn-sm', type: 'button', onclick: () => openEditor({ ...ev, id: '', copyOf: ev.id, name: (ev.name + ' (copie)').slice(0, 60) }) }, 'Dupliquer'),
           ...S.servers.map(sv => el('button', { class: 'btn btn-sm btn-gold', type: 'button', disabled: !S.caps.canControl || null, title: S.caps.canControl ? '' : 'Lancement possible seulement sur le PC des serveurs', onclick: () => startServer(sv, ev) }, 'Lancer sur ' + sv.label)),
           el('button', { class: 'btn btn-sm', type: 'button', onclick: () => previewFiles(ev) }, 'Voir les fichiers'),
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportAssettoHosting(ev) }, 'AssettoHosting'),
           el('button', { class: 'btn btn-sm btn-red', type: 'button', onclick: () => removeEvent(ev) }, 'Supprimer'))));
     }
   }
@@ -355,6 +356,7 @@
     f.rcMode.value = rcb.mode || (rcb.scriptUrl ? 'url' : 'none');
     scriptOptions(rcb.scriptUrl || window.location.origin + '/csp/rolling_start.lua'); f.cspMinBuild.value = rcb.cspMinBuild || 0;
     setRcSettings(rcb.settings || {});
+    f.rcTelemetry.checked = rcb.telemetry !== 0; f.rcCleanliness.checked = rcb.cleanliness !== 0;
     syncRcMode();
     f.welcome.value = base.welcome || '';
     $('editorStatus').textContent = base.id ? 'Modification de « ' + base.name + ' »' : 'Nouvel événement';
@@ -376,7 +378,7 @@
       weather: { graphics: f.graphics.value, ambient: n('ambient'), roadDelta: n('roadDelta'), hour: n('hour'), timeMult: n('timeMult'), varAmbient: n('varAmbient'), varRoad: n('varRoad'), windMin: n('windMin'), windMax: n('windMax'), windDir: n('windDir'), windVar: n('windVar') },
       grip: { preset: f.gripPreset.value, start: n('gripStart'), randomness: n('gripRandomness'), transfer: n('gripTransfer'), lapGain: n('gripLapGain') },
       rules: { abs: n('abs'), tc: n('tc'), stability: f.stability.checked ? 1 : 0, autoclutch: f.autoclutch.checked ? 1 : 0, tyreBlankets: f.tyreBlankets.checked ? 1 : 0, damage: n('damage'), fuelRate: n('fuelRate'), tyreWear: n('tyreWear'), tyresOut: n('tyresOut'), startRule: n('startRule'), forceMirror: f.forceMirror.checked ? 1 : 0, lockedEntryList: f.lockedEntryList.checked ? 1 : 0, passwordMode: f.passwordMode.value, password: f.eventPassword.value },
-      raceControl: { mode: f.rcMode.value, scriptUrl: f.rcMode.value === 'url' ? f.scriptUrl.value : '', cspMinBuild: n('cspMinBuild'), settings: f.rcMode.value === 'event' ? rcOverrides() : (S.editing && S.editing.raceControl && S.editing.raceControl.settings || {}) },
+      raceControl: { mode: f.rcMode.value, scriptUrl: f.rcMode.value === 'url' ? f.scriptUrl.value : '', cspMinBuild: n('cspMinBuild'), settings: f.rcMode.value === 'event' ? rcOverrides() : (S.editing && S.editing.raceControl && S.editing.raceControl.settings || {}), telemetry: f.rcTelemetry.checked ? 1 : 0, cleanliness: f.rcCleanliness.checked ? 1 : 0 },
       welcome: f.welcome.value
     };
   }
@@ -409,6 +411,37 @@
       $('previewDialog').showModal();
     } catch (err) { flash(err.message, true); }
   }
+
+  // ── Export AssettoHosting ──
+  function copyRow(value, rows) {
+    const id = 'c' + Math.random().toString(36).slice(2);
+    const field = rows ? el('textarea', { id, rows, readonly: true }) : el('input', { id, readonly: true });
+    field.value = value;
+    return el('div', { class: 'copy-row' }, field, el('button', { class: 'btn btn-sm', type: 'button', 'data-copy': id }, 'Copier'));
+  }
+  async function exportAssettoHosting(ev) {
+    try {
+      const x = await json('/api/rc/events/' + encodeURIComponent(ev.id) + '/assettohosting');
+      $('ahTitle').textContent = ev.name;
+      $('ahSnippets').replaceChildren(...(x.snippets.length ? x.snippets.map(sn => el('div', { class: 'snippet' },
+        el('b', {}, sn.label), el('div', { class: 'hint' }, 'Name'), copyRow(sn.name), el('div', { class: 'hint' }, 'Section'), copyRow(sn.section, sn.section.split('\n').length)))
+        : [el('p', { class: 'hint' }, 'Aucun script à déclarer (événement sans script, ou adresse publique du site inconnue : PUBLIC_SITE_URL).')]));
+      $('ahMotd').value = x.motd || x.motdError || '';
+      $('ahSummary').replaceChildren(...x.summary.map(([k, v]) => el('tr', {}, el('th', {}, k), el('td', {}, v))));
+      $('ahDrivers').replaceChildren(...(x.drivers.length ? [el('h3', {}, 'Pilotes inscrits (liste d’engagés)'),
+        el('table', { class: 'ah-table' }, el('tbody', {}, ...x.drivers.map(d => el('tr', {}, el('th', {}, d.name || '—'), el('td', {}, [d.guid || 'sans GUID', d.model, d.team, d.ballast ? 'lest ' + d.ballast + ' kg' : '', d.restrictor ? 'bride ' + d.restrictor + ' %' : ''].filter(Boolean).join(' · '))))))] : []));
+      $('ahMods').replaceChildren(...x.mods.map(m => el('li', {}, m.kind + ' : ', el('code', {}, m.id), m.kunos ? ' (contenu Kunos, déjà présent)' : '')));
+      $('ahDialog').showModal();
+    } catch (err) { flash(err.message, true); }
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    const f = $(b.dataset.copy);
+    try { await navigator.clipboard.writeText(f.value); }
+    catch (_) { f.select(); document.execCommand && document.execCommand('copy'); }
+    const old = b.textContent; b.textContent = 'Copié ✓'; setTimeout(() => { b.textContent = old; }, 1500);
+  });
 
   // ── Serveurs ───────────────────────────────────────────────────────────────
   // « En place » : ce que le script dit appliquer sur ce serveur (même nom de serveur).
@@ -444,7 +477,22 @@
       el('ul', { class: 'pen-list' }, ...items.map(it => el('li', {}, el('b', {}, it.driver || '?'), ' — ' + penLabel(it.penalty) + (it.value ? ' (' + it.value + ' s)' : '') + (it.lap ? ', tour ' + it.lap : '') + (it.why ? ' · ' + it.why : ''),
         it.needsCommission ? el('span', { class: 'badge err' }, 'à reporter') : null))));
   }
+  function renderOtherServers() {
+    const mine = new Set(S.servers.map(sv => String(sv.name || '').trim().toLowerCase()));
+    const others = (S.inPlace || []).filter(r => !mine.has(String(r.server || '').trim().toLowerCase()));
+    $('otherServers').hidden = !others.length;
+    $('otherServerList').replaceChildren(...others.map(r => el('div', { class: 'item' },
+      el('div', {}, el('b', {}, r.server || 'Serveur sans nom'),
+        el('div', { class: 'meta' }, [(r.version || 'GDSP-RS') + (r.label ? ' « ' + r.label + ' »' : ''), r.track, (r.cars || 0) + ' voiture(s)',
+          r.ageSec < 90 ? 'il y a ' + r.ageSec + ' s' : 'il y a ' + Math.round(r.ageSec / 60) + ' min'].filter(Boolean).join(' · '))),
+      (() => {
+        const ev = S.events.find(e => e.name === r.label && e.raceControl && e.raceControl.mode === 'event');
+        if (!ev) return null;
+        return el('span', { class: 'badge ' + (r.configHash === ev.raceControl.configHash ? 'ok' : 'err') }, r.configHash === ev.raceControl.configHash ? 'réglages à jour' : 'anciens réglages');
+      })())));
+  }
   function renderServers() {
+    renderOtherServers();
     const caps = S.caps;
     $('capsHint').textContent = caps.canControl ? 'Lancement et arrêt actifs sur ce PC.'
       : !caps.serverRoot ? 'Dossier des serveurs non configuré sur le PC (GDSP_AC_SERVER_ROOT) : lancement impossible.'
