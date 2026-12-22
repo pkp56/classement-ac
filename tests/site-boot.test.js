@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=242/);
+  assert.match(indexSource, /site\.js\?v=243/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=242/);
+  assert.match(indexSource, /site\.js\?v=243/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4766,6 +4766,27 @@ test('Administration : saisie conservée au rendu, modifications non enregistré
   assert.deepEqual(rows.map(r=>r.hidden),[true,false]);assert.equal(count.textContent,'1 résultat');
   // Textes à jour : plus de Render / Neon / GitHub Pages.
   assert.doesNotMatch(siteSource,/Render\/Neon|GitHub Pages|variables d'environnement Render/);
+});
+
+test('Administration : messages et questions dans la page, repli sur les fenêtres sans page réelle', async () => {
+  const {sandbox}=makeBrowser();
+  const adminSrc=fs.readFileSync(path.join(root,'assets/site-admin.js'),'utf8');
+  // Plus aucun alert()/prompt() direct dans le code d'administration, hors repli.
+  assert.equal((adminSrc.match(/(?<![\w.$])alert\(/g)||[]).length,1);
+  assert.equal((adminSrc.match(/(?<![\w.$])prompt\(/g)||[]).length,2);
+  const alerts=[];sandbox.alert=m=>alerts.push(m);
+  vm.runInContext("adminNotice('❌ Erreur test')",sandbox);
+  assert.deepEqual(alerts,['❌ Erreur test']);
+  assert.equal(vm.runInContext("adminNoticeKind('❌ Erreur')",sandbox),'error');
+  assert.equal(vm.runInContext("adminNoticeKind('Ajustement enregistré.')",sandbox),'ok');
+  // Repli : un champ masqué (when) n'est pas demandé, nullOk vaut vide, Annuler sur un champ obligatoire annule tout.
+  const asked=[];const answers=['Nom','',null];
+  sandbox.prompt=(label,def)=>{asked.push([label,def]);return answers.shift();};sandbox.confirm=()=>false;
+  sandbox.__form=await vm.runInContext(`adminForm({title:'T',fields:[{key:'name',label:'Nom',required:true},{key:'slug',label:'Id',value:v=>v.name.toLowerCase()},{key:'on',label:'Activer',type:'checkbox'},{key:'n',label:'Nombre',when:v=>v.on},{key:'x',label:'Bonus',nullOk:true}]})`,sandbox);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(__form)',sandbox)),{name:'Nom',slug:'',on:false,n:'',x:''});
+  assert.equal(asked[1][1],'nom');assert.equal(asked.length,3);
+  sandbox.prompt=()=>null;
+  assert.equal(await vm.runInContext(`adminAsk('Titre ?','a')`,sandbox),null);
 });
 
 test('Après la course : Commission sans dossier, délai encore ouvert puis passé', () => {
