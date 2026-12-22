@@ -475,6 +475,25 @@ function calendarTrackEntries(form,catalog){
   const raw=pick==='__other'?String(form.other||''):pick;
   return raw.split(',').map(x=>x.trim()).filter(Boolean).map(t=>({track:t}));
 }
+// Fiche Circuit de chaque circuit ajouté au calendrier, lue depuis le mod du
+// PC serveur (comme « Ajouter la manche sélectionnée » de Plateau). Sans elle,
+// seul l'emplacement « fiche partielle » apparaissait dans l'onglet Circuit.
+async function importCalendarFiches(day,entries){
+  if(!backendMulti||!eventContext||!Array.isArray(entries)||!entries.length)return 0;
+  eventContext.data=eventContext.data||{};
+  const number=nextCircuitRoundNumber(eventContext.data,day);
+  let count=0;
+  for(const e of entries){
+    const trackId=String(e.trackId||e.track||'').split('/')[0];if(!trackId)continue;
+    const layoutId=String(e.layoutId||(String(e.track||'').includes('/')?String(e.track).split('/').slice(1).join('/'):''));
+    try{
+      const imp=await requestLocalCircuitImport({id:trackId+(layoutId?'/'+layoutId:''),trackId,layoutId,name:e.trackName||''},day,number);
+      if(imp?.round){upsertLocalCircuitRound(eventContext.data,{...imp.round,round:number,label:`M${number}`});count++;}
+    }catch(_){/* fiche partielle conservée */}
+  }
+  if(count){circuitsCache=null;circuitsError='';}
+  return count;
+}
 async function addRound(){
   const catalog=await calendarTrackCatalog();
   const today=new Date().toISOString().slice(0,10);
@@ -491,6 +510,7 @@ async function addRound(){
   customCalendar[d]=mergeCalendarRoundTracks(customCalendar[d],entries);
   const fmt=String(form.fmt||'').trim().slice(0,100);
   if(fmt&&eventContext){eventContext.data=eventContext.data||{};eventContext.data.roundFormats={...(eventContext.data.roundFormats||{}),[d]:fmt};}
+  await importCalendarFiches(d,entries);
   saveState();render();
 }
 // Change la date d'une manche programmée (son format suit).
@@ -548,6 +568,7 @@ async function addCircuitToPlannedRound(dateKey){
   if(!entries.length)return;
   customCalendar=customCalendar||{};
   customCalendar[dateKey]=mergeCalendarRoundTracks(customCalendar[dateKey],entries);
+  await importCalendarFiches(String(dateKey).slice(0,10),entries);
   saveState();render();
 }
 function removeCircuitFromPlannedRound(dateKey,trackIndex){
