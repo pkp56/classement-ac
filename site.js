@@ -4604,7 +4604,7 @@ async function saveEventHomePatch(slug,mutator,okMessage){
 
 function structuredRulesRows(ev,info,cfg){
   const st=ev?.data?.eventInfo?.sportingStructured;if(!st||typeof st!=='object')return null;
-  const raw=ev.data.eventInfo, format=[st.standard,st.long&&st.long!=='Aucune'?'Longue : '+st.long:''].filter(Boolean).join(' · ');
+  const raw=ev.data.eventInfo, format=(Array.isArray(st.formats)?st.formats.slice(0,6).map(v=>String(v||'').trim()):[st.standard,st.long&&st.long!=='Aucune'?'Longue : '+st.long:'']).filter(Boolean).join(' · ');
   const rows=[{label:'Événement',value:eventKindMeta(ev.kind).label},{label:'Voiture',value:raw.car||info.car}];
   if(format)rows.push({label:'Manche',value:format});
   rows.push({label:'Distribution des points',value:(cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(' - ')},{label:'Manche à course unique',value:cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:cfg.polePoints?'+'+cfg.polePoints+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:cfg.fastestLapPoints?'+'+cfg.fastestLapPoints+' point(s)':'Aucun'});
@@ -4997,7 +4997,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=19'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=20'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
