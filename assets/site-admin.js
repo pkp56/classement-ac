@@ -2739,35 +2739,38 @@ function renderEventsAdmin(){
       </div>
     </div>
     <div id="ah-current-sync" aria-live="polite"></div>
-    ${currentPoster?`<img src="${esc(currentPoster)}" alt="Aperçu affiche" style="display:block;max-width:440px;width:100%;height:auto;border:1px solid var(--line);margin-bottom:14px">`:''}
+    ${currentPoster?`<img data-edtab="infos"${edTabAttr('infos')} src="${esc(currentPoster)}" alt="Aperçu affiche" style="display:block;max-width:440px;width:100%;height:auto;border:1px solid var(--line);margin-bottom:14px">`:''}
     <div class="admin-evhome-grid">
-      <label style="grid-column:1 / -1">Sorte d’événement (poids dans Global)
+      <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Sorte d’événement (poids dans Global)
         <select id="evinfo-kind" data-nodirty aria-label="Sorte d’événement" onchange="changeCurrentEventKind(this.value)">
           ${EVENT_KINDS.map(k=>`<option value="${k.id}" ${(eventContext.kind||'championship')===k.id?'selected':''}>${esc(k.label)}${k.id==='archive'?' (saison terminée)':` — poids Global ×${formatGlobalCoef(k.coef)}`}</option>`).join('')}
         </select>
         <small>Modifie immédiatement le type affiché et le coefficient dans le classement Global (actuel : ×${formatGlobalCoef(pointsConfig().globalCoef??eventKindMeta(eventContext.kind).coef)}).</small>
       </label>
-      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer">
+      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer" data-edtab="infos"${edTabAttr('infos')}>
         <input id="evinfo-no-commission" type="checkbox" ${rawInfo.noCommission||NO_COMMISSION_KINDS.has(eventContext.kind)?'checked':''} ${NO_COMMISSION_KINDS.has(eventContext.kind)?'disabled':''} style="width:auto;margin:0">
         <span><b>Sans Commission de course</b> <small class="muted">(${NO_COMMISSION_KINDS.has(eventContext.kind)?'automatique pour les Opens, Fiestas et Trackdays':'masque Commission sur l’événement et désactive les réclamations'})</small></span>
       </label>
-      <label>Voiture / Catégorie<input id="evinfo-car" type="text" value="${esc(rawInfo.car||'')}" placeholder="Ex : Lola T290 · Prototypes historiques"></label>
-      <label>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
-      <label style="grid-column:1 / -1">Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="3" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
-      <p class="note" style="grid-column:1 / -1;margin:0">Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
-      <div class="ev-link-insert" style="grid-column:1 / -1"><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
-      <label style="grid-column:1 / -1">Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
-      <div style="grid-column:1 / -1">${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
-      <label>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
-      <label>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
-      <label>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>
-      <label>Lien Discord (optionnel)<input id="evinfo-discord" type="text" value="${esc(rawInfo.discordUrl||'')}" placeholder="https://discord.gg/kDZXwRgRS"></label>
+      <label data-edtab="infos"${edTabAttr('infos')}>Voiture / Catégorie<input id="evinfo-car" type="text" value="${esc(rawInfo.car||'')}" placeholder="Ex : Lola T290 · Prototypes historiques"></label>
+      <label data-edtab="infos"${edTabAttr('infos')}>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
+      <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="3" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
+      <p class="note" style="grid-column:1 / -1;margin:0" data-edtab="infos"${edTabAttr('infos')}>Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
+      <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
+      <label style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
+      <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
+      <label data-edtab="infos"${edTabAttr('infos')}>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
+      <label data-edtab="infos"${edTabAttr('infos')}>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
+      <label data-edtab="infos"${edTabAttr('infos')}>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>
+      <label data-edtab="infos"${edTabAttr('infos')}>Lien Discord (optionnel)<input id="evinfo-discord" type="text" value="${esc(rawInfo.discordUrl||'')}" placeholder="https://discord.gg/kDZXwRgRS"></label>
     </div>
-    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="btn small" onclick="saveEventInfoForm()">💾 Enregistrer la présentation</button>
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-edtab="regles"${edTabAttr('regles')}>
+      <button type="button" class="btn secondary small" onclick="saveEventInfoForm()">💾 Enregistrer les lignes du règlement</button>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-edtab="infos"${edTabAttr('infos')}>
+      <button type="button" class="btn small" onclick="saveEventInfoForm()">💾 Enregistrer les infos</button>
       <span class="muted">Astuce : pour ajouter des manches « À venir » au calendrier, utilise l'onglet <b>Manches</b>.</span>
     </div>
-    ${renderEventLayoutEditor()}
+    <div data-edtab="visuels"${edTabAttr('visuels')}>${renderEventLayoutEditor()}
     <div style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
       <div class="eyebrow">Autres images · Galerie (${gallery.length})</div><p class="note">Les photos sont regroupées par circuit quand le nom du fichier correspond à une manche. Les anciennes photos sans nom de fichier restent dans « Autres photos ».</p>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
@@ -2775,7 +2778,7 @@ function renderEventsAdmin(){
         <button type="button" class="btn secondary small" onclick="triggerEventGalleryUpload()">📷 Ajouter des images à la galerie</button>
       </div>
       ${gallery.length?`<div class="admin-gal-thumbs">${gallery.map((g,idx)=>`<div class="admin-gal-thumb"><button type="button" class="admin-gal-del" title="Retirer" onclick="removeEventGalleryImage(${idx})">✕</button><img src="${esc(g.src)}" alt="${esc(g.caption||'Photo')}"><div class="muted" style="font-size:10px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(g.caption||'Sans légende')}</div></div>`).join('')}</div>`:''}
-    </div>
+    </div></div>
   </section>`:'';
 
   const editorPanel=`<div id="adm-ev-panel-editor" class="adm-tabpanel" role="tabpanel" aria-labelledby="adm-ev-tab-editor"${isCatalog?' hidden':''}>
@@ -2787,7 +2790,8 @@ function renderEventsAdmin(){
         <button type="button" class="btn secondary" style="border-color:var(--red);color:var(--red)" onclick="deleteCurrentEvent()">Supprimer l'événement courant</button>`:''}
       </div>
     </div>
-    ${renderLocalModsPanel()}${evHomeEditor}${renderEventParticipantsEditor()}${renderEligibleCarsEditor()}${renderEventPointsEditor()}${renderEventVideosAdmin()}
+    ${activeEv?editorTabsBar():''}
+    <div data-edtab="plateau"${edTabAttr('plateau')}>${renderLocalModsPanel()}</div>${evHomeEditor}<div data-edtab="plateau"${edTabAttr('plateau')}>${renderEventParticipantsEditor()}${renderEligibleCarsEditor()}</div><div data-edtab="regles"${edTabAttr('regles')}>${renderEventPointsEditor()}</div><div data-edtab="videos"${edTabAttr('videos')}>${renderEventVideosAdmin()}</div>
   </div>`;
 
   return subTabs+catalogPanel+editorPanel;
@@ -2822,7 +2826,7 @@ function renderEventPointsEditor(){
     <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <button type="button" class="btn small" onclick="saveEventPointsConfigForm()">💾 Enregistrer le barème</button>
       <button type="button" class="btn secondary small" onclick="regenerateSportingRulesFromPoints()">🔄 Régénérer les lignes du règlement depuis le barème</button>
-      <span class="muted">Puis « 💾 Enregistrer la présentation » pour publier les lignes régénérées.</span>
+      <span class="muted">Puis « 💾 Enregistrer les lignes du règlement » pour publier les lignes régénérées.</span>
       <button type="button" class="btn secondary small" onclick="applySportingRulesFromEditor()">📥 Appliquer les lignes du règlement au barème</button>
       <button type="button" class="btn secondary small" onclick="setEventPointsStatus(fastestLapDiagnosis(),false)">🔍 Qui reçoit le point du meilleur tour ?</button>
       <span class="muted">Lit la distribution des points, la pole, le meilleur tour, la distance, la course 1 h et le Joker saisis dans « Lignes du règlement sportif ».</span>
@@ -2962,13 +2966,13 @@ async function saveEventPointsConfigForm(){
 }
 function regenerateSportingRulesFromPoints(){
   // Remplit les champs des lignes du règlement avec les valeurs dérivées du barème
-  // enregistré ; l'administrateur valide ensuite avec « Enregistrer la présentation ».
+  // enregistré ; l'administrateur valide ensuite avec « Enregistrer les lignes du règlement ».
   const box=document.getElementById&&document.getElementById('evinfo-sporting-rules');
   if(!box){alert('Zone des lignes du règlement introuvable.');return;}
   const info=getEventInfo(eventContext);
   const rows=defaultSportingRules(eventContext,info,pointsConfig());
   box.innerHTML=renderEventSportingRuleRows(rows);
-  setEventPointsStatus('Lignes du règlement régénérées depuis le barème : vérifie-les puis clique sur « 💾 Enregistrer la présentation ».',false);
+  setEventPointsStatus('Lignes du règlement régénérées depuis le barème : vérifie-les puis clique sur « 💾 Enregistrer les lignes du règlement ».',false);
 }
 // ---------- Vidéos des courses (MP4) : envoi depuis l'administration ----------
 // Une vidéo par course, nommée par le serveur `<slug>-m<manche>-course-<course>.mp4`,
@@ -4033,7 +4037,7 @@ function toggleAfterRaceDiscord(date,checked){
 }
 function selectAfterRaceRound(key){afterRaceRoundKey=String(key||'');render();}
 function afterRaceSessionCard(roundIndex,sessIndex){round=roundIndex;sessionIndex=sessIndex;return downloadSessionPodiumCard();}
-function afterRaceOpenVideos(){eventSheetTab='settings';eventsSubTab='editor';adminTab='events';render();setTimeout(()=>{try{document.getElementById('event-video-status')?.scrollIntoView?.({block:'center'});}catch(_){}},60);}
+function afterRaceOpenVideos(){eventSheetTab='settings';eventsSubTab='editor';editorTab='videos';adminTab='events';render();setTimeout(()=>{try{document.getElementById('event-video-status')?.scrollIntoView?.({block:'center'});}catch(_){}},60);}
 // Étapes d'une manche, calculées à partir des données chargées : testable sans DOM.
 function afterRaceSteps({item,slug,videos=[],replays=null,commission=null,discordDone=false,now=Date.now()}){
   const races=item.round?item.round.sessions.filter(s=>s.type==='RACE'):[];
@@ -4186,4 +4190,28 @@ function filterAdminRows(input,selector){
 }
 function adminListFilter(selector,placeholder){
   return `<div style="display:flex;gap:10px;align-items:center;margin:8px 0 12px"><input type="search" data-nodirty class="admin-input" style="max-width:320px" placeholder="${esc(placeholder||'Rechercher un pilote ou une équipe…')}" aria-label="${esc(placeholder||'Rechercher')}" oninput="filterAdminRows(this,'${selector}')"><span class="muted" data-filter-count></span></div>`;
+}
+
+// ---------- Éditeur d'événement en onglets ----------
+// Tous les champs restent dans la page (un seul « Enregistrer » lit Infos et Règlement
+// ensemble) : changer d'onglet masque ou affiche des blocs, sans redessiner l'écran.
+const EDITOR_TABS=[
+  {id:'infos',label:'Infos',hint:'Type, présentation, liens, affiche'},
+  {id:'plateau',label:'Plateau',hint:'Circuit, mods, participants, voitures admises'},
+  {id:'regles',label:'Règlement',hint:'Format sportif et barème'},
+  {id:'visuels',label:'Vignettes',hint:'Fiches Discord, grille Pilotes, galerie'},
+  {id:'videos',label:'Vidéos',hint:'MP4 des courses'}
+];
+let editorTab='infos';
+function edTabAttr(tabs){return String(tabs).split(' ').includes(editorTab)?'':' hidden';}
+function editorTabsBar(){
+  return `<div class="adm-subtabs adm-edtabs" role="tablist" aria-label="Parties de l’éditeur">${EDITOR_TABS.map(t=>`<button type="button" role="tab" data-edtab-btn="${t.id}" aria-selected="${t.id===editorTab}" title="${esc(t.hint)}" onclick="openEditorTab('${t.id}')">${esc(t.label)}</button>`).join('')}</div>`;
+}
+function openEditorTab(tab){
+  if(!EDITOR_TABS.some(t=>t.id===tab))tab='infos';
+  editorTab=tab;
+  const root=typeof document!=='undefined'&&document.getElementById?document.getElementById('adm-ev-panel-editor'):null;
+  if(!root||!root.querySelectorAll){render();return;}
+  root.querySelectorAll('[data-edtab]').forEach(el=>{el.hidden=!String(el.dataset.edtab).split(' ').includes(tab);});
+  root.querySelectorAll('[data-edtab-btn]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.edtabBtn===tab)));
 }
