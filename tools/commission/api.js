@@ -98,14 +98,17 @@ function equalSafe(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-function jwtSecret(env = process.env) {
-  const s = String(env.JWT_SECRET || env.ADMIN_PASSWORD || 'gdsp-commission-dev-fallback-secret-0123456789').trim();
-  return s;
+// Clé propre à chaque rôle, dérivée du secret des jetons admin (même règle
+// que tools/events/api.js). Jamais le mot de passe brut : un jeton Pilote,
+// facile à obtenir, ne doit pas permettre de tester ADMIN_PASSWORD hors ligne.
+// Sans secret configuré, la signature échoue au lieu d'utiliser une constante.
+function roleSecret(role, env = process.env) {
+  return crypto.createHmac('sha256', eventsApi.jwtSecret(env)).update('gdsp-commission-' + role + '-v2').digest('hex');
 }
 
 function signRoleToken(payload, ttlSeconds, env = process.env) {
   const jwt = require('jsonwebtoken');
-  return jwt.sign(payload, jwtSecret(env), {
+  return jwt.sign(payload, roleSecret(payload.role, env), {
     algorithm: 'HS256',
     expiresIn: ttlSeconds,
     jwtid: crypto.randomUUID()
@@ -116,7 +119,7 @@ function verifyRoleToken(token, expectedRole, env = process.env) {
   if (!token) return null;
   try {
     const jwt = require('jsonwebtoken');
-    const payload = jwt.verify(token, jwtSecret(env), { algorithms: ['HS256'] });
+    const payload = jwt.verify(token, roleSecret(expectedRole, env), { algorithms: ['HS256'] });
     if (!payload || payload.role !== expectedRole || !Number.isFinite(payload.exp)) return null;
     return payload;
   } catch (_) {
@@ -418,7 +421,13 @@ function mountCommissionRoutes(app, deps = {}) {
     if (!check.ok) {
       return res.status(401).json({ error: check.error || 'Identifiant ou mot de passe incorrect.' });
     }
-    const token = signRoleToken({ role: 'steward', sub: check.user }, STEWARD_TTL_SECONDS, env);
+    let token;
+    try {
+      token = signRoleToken({ role: 'steward', sub: check.user }, STEWARD_TTL_SECONDS, env);
+    } catch (e) {
+      console.error('commission steward login:', e.message);
+      return res.status(503).json({ error: 'Connexion Commissaire non configurée sur ce serveur (JWT_SECRET).', code: 'auth-not-configured' });
+    }
     setNamedCookie(req, res, STEWARD_COOKIE, STEWARD_DEV_COOKIE, token, STEWARD_TTL_SECONDS);
     return res.json({
       authenticated: true,

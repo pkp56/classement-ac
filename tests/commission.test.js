@@ -388,6 +388,12 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   const aliceCookie = aliceLogin.headers.get('set-cookie').split(';')[0];
   const aliceJson = await aliceLogin.json();
   assert.equal(aliceJson.pilot.driverId, ID_ALICE);
+  // Le jeton Pilote est signé par une clé propre au rôle : ni JWT_SECRET ni
+  // ADMIN_PASSWORD bruts ne le vérifient (pas d'attaque hors ligne du mot de passe).
+  const pilotJwt = decodeURIComponent(aliceCookie.slice(aliceCookie.indexOf('=') + 1));
+  const jsonwebtoken = require('jsonwebtoken');
+  assert.throws(() => jsonwebtoken.verify(pilotJwt, jwtSecret, { algorithms: ['HS256'] }));
+  assert.throws(() => jsonwebtoken.verify(pilotJwt, adminHash, { algorithms: ['HS256'] }));
 
   // 3. Alice dépose une réclamation contre Bob sur Manche 1 Course 1 (roundIndex=0, sessionIndex=1)
   // Sans CSRF -> 403
