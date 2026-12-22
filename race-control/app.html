@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GDSP Race Control</title>
-  <link rel="stylesheet" href="/race-control/app.css?v=3" />
+  <link rel="stylesheet" href="/race-control/app.css?v=4" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -55,10 +55,9 @@
           <h2>1. Nom et circuit</h2>
           <div class="grid">
             <label>Nom de l’événement <input name="name" maxlength="60" required placeholder="ex. Lola Spa dimanche" /></label>
-            <label>Circuit (dossier content/tracks) <input name="track" list="trackList" required /></label>
+            <label>Circuit (dossier content/tracks) <span id="trackSlot"></span></label>
             <label>Variante <select name="layout"><option value="">— aucune —</option></select></label>
           </div>
-          <datalist id="trackList"></datalist>
           <p class="hint" id="inventoryHint"></p>
         </div>
 
@@ -67,7 +66,6 @@
           <div id="carRows"></div>
           <button class="btn btn-sm" type="button" id="addCarBtn">+ Ajouter une voiture</button>
           <p class="hint">Total : <b id="slotTotal">0</b> places. Les pilotes choisissent leur place à l’arrivée.</p>
-          <datalist id="carList"></datalist>
         </div>
 
         <div class="card">
@@ -164,6 +162,6 @@
   </dialog>
 
   <script src="/assets/admin-session.js"></script>
-  <script src="/race-control/rc-console.js?v=3"></script>
+  <script src="/race-control/rc-console.js?v=4"></script>
 </body>
 </html>

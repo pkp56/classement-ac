@@ -23,7 +23,7 @@ h2 { margin: 0 0 8px; font-size: 1.25rem; }
 .tabs button.active { background: var(--gold); color: var(--ink); border-color: var(--gold); }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; margin-bottom: 8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 16px; margin-bottom: 8px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: .88rem; font-weight: 600; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 label.inline { display: inline-flex; margin-left: 10px; }
@@ -39,8 +39,12 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
 .item .meta { color: var(--muted); font-size: .84rem; }
 .item .acts { display: flex; gap: 6px; flex-wrap: wrap; }
-.car-row { display: grid; grid-template-columns: 2fr 1.5fr 90px auto; gap: 8px; margin-bottom: 8px; align-items: end; }
-.servers { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.car-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) 90px auto; gap: 8px; margin-bottom: 12px; align-items: end; }
+.car-row label, .grid label { min-width: 0; }
+input, select, textarea { max-width: 100%; min-width: 0; }
+.picker { display: grid; gap: 4px; }
+.picker input, .picker select, #trackSlot > input { width: 100%; }
+.servers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
 .server { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; border-top: 5px solid var(--border); }
 .server.phase-running { border-top-color: var(--green); }
 .server.phase-starting { border-top-color: var(--amber); }
@@ -58,4 +62,7 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); max-width: 900px; width: 92vw; }
 code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
-@media (max-width: 640px) { .car-row { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) {
+  .car-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .car-row .car-model { grid-column: 1 / -1; }
+}

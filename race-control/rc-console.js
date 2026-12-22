@@ -112,9 +112,36 @@
       S.inventory = { cars: [], tracks: [] };
       $('inventoryHint').textContent = 'Liste des circuits et voitures indisponible (' + e.message + ') : saisie manuelle.';
     }
-    $('trackList').replaceChildren(...S.inventory.tracks.map(t => el('option', { value: t.id })));
-    $('carList').replaceChildren(...S.inventory.cars.map(c => el('option', { value: c.id })));
     return S.inventory;
+  }
+  // Liste déroulante complète + champ « chercher » qui la filtre. Sans inventaire : saisie libre.
+  function picker(ids, value, { placeholder = '', onchange } = {}) {
+    if (!ids.length) {
+      const input = el('input', { value: value || '', placeholder, required: true });
+      if (onchange) input.addEventListener('change', onchange);
+      return { node: input, get: () => input.value.trim() };
+    }
+    const search = el('input', { type: 'search', placeholder: 'Chercher parmi ' + ids.length + '…', 'aria-label': 'Chercher' });
+    const sel = el('select', { required: true });
+    const fill = () => {
+      const q = search.value.trim().toLowerCase(), cur = sel.value || value || '';
+      const list = ids.filter(id => !q || id.toLowerCase().includes(q) || id === cur);
+      if (cur && !ids.includes(cur) && !list.includes(cur)) list.unshift(cur);
+      sel.replaceChildren(el('option', { value: '' }, '— ' + placeholder + ' —'), ...list.map(id => el('option', { value: id }, id + (ids.includes(id) ? '' : ' (introuvable)'))));
+      sel.value = cur;
+    };
+    search.addEventListener('input', () => {
+      fill();
+      const hits = [...sel.options].filter(o => o.value);
+      if (search.value.trim() && hits.length === 1 && sel.value !== hits[0].value) { sel.value = hits[0].value; if (onchange) onchange(); }
+    });
+    if (onchange) sel.addEventListener('change', onchange);
+    fill();
+    return { node: el('div', { class: 'picker' }, search, sel), get: () => sel.value };
+  }
+  function trackPicker(value) {
+    S.track = picker((S.inventory.tracks || []).map(t => t.id), value, { placeholder: 'choisir le circuit', onchange: () => fillLayouts(S.track.get(), '') });
+    $('trackSlot').replaceChildren(S.track.node);
   }
   function fillLayouts(trackId, selected) {
     const sel = $('eventForm').elements.layout;
@@ -125,19 +152,24 @@
     sel.value = selected || '';
   }
   function carRow(car) {
-    const skins = el('datalist', { id: 'skins-' + Math.random().toString(36).slice(2) });
-    const model = el('input', { list: 'carList', value: car.model || '', placeholder: 'dossier de la voiture', required: true });
-    const skin = el('input', { list: skins.id, value: car.skin || '', placeholder: 'skin par défaut' });
+    const cars = S.inventory && S.inventory.cars || [];
+    const skin = el('select', {});
     const count = el('input', { type: 'number', min: 1, max: 60, value: car.count || 1 });
+    let wanted = car.skin || '';
     const updateSkins = () => {
-      const c = (S.inventory && S.inventory.cars || []).find(x => x.id === model.value.trim());
-      skins.replaceChildren(...(c ? c.skins : []).map(s => el('option', { value: s })));
+      const c = cars.find(x => x.id === model.get());
+      const list = c ? c.skins.slice() : [];
+      if (wanted && !list.includes(wanted)) list.unshift(wanted);
+      skin.replaceChildren(el('option', { value: '' }, 'skin par défaut'), ...list.map(s => el('option', { value: s }, s)));
+      skin.value = list.includes(wanted) ? wanted : '';
     };
-    model.addEventListener('change', updateSkins); count.addEventListener('input', updateTotal);
+    const model = picker(cars.map(c => c.id), car.model || '', { placeholder: 'choisir la voiture', onchange: () => { wanted = ''; updateSkins(); } });
+    skin.addEventListener('change', () => { wanted = skin.value; });
+    count.addEventListener('input', updateTotal);
     const row = el('div', { class: 'car-row' },
-      el('label', {}, 'Voiture', model), el('label', {}, 'Skin', skin), el('label', {}, 'Places', count),
-      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { row.remove(); updateTotal(); } }, 'Retirer'), skins);
-    row._get = () => ({ model: model.value.trim(), skin: skin.value.trim(), count: Number(count.value) || 1 });
+      el('label', { class: 'car-model' }, 'Voiture', model.node), el('label', {}, 'Skin', skin), el('label', {}, 'Places', count),
+      el('button', { class: 'btn btn-sm', type: 'button', onclick: () => { row.remove(); updateTotal(); } }, 'Retirer'));
+    row._get = () => ({ model: model.get(), skin: skin.value, count: Number(count.value) || 1 });
     updateSkins();
     return row;
   }
@@ -162,7 +194,7 @@
     };
     S.editing = base;
     const f = $('eventForm').elements, s = base.sessions;
-    f.name.value = base.name; f.track.value = base.track; fillLayouts(base.track, base.layout);
+    f.name.value = base.name; trackPicker(base.track); fillLayouts(base.track, base.layout);
     $('carRows').replaceChildren(...base.cars.map(carRow)); updateTotal();
     f.practiceOn.checked = !!s.practice.enabled; f.practiceMin.value = s.practice.minutes;
     f.qualifyOn.checked = !!s.qualify.enabled; f.qualifyMin.value = s.qualify.minutes;
@@ -180,7 +212,7 @@
     const f = $('eventForm').elements, n = k => Number(f[k].value);
     return {
       id: S.editing && S.editing.id || '',
-      name: f.name.value, track: f.track.value.trim(), layout: f.layout.value,
+      name: f.name.value, track: S.track ? S.track.get() : '', layout: f.layout.value,
       cars: [...$('carRows').children].map(r => r._get()),
       sessions: {
         practice: { enabled: f.practiceOn.checked ? 1 : 0, minutes: n('practiceMin') },
@@ -193,7 +225,6 @@
       welcome: f.welcome.value
     };
   }
-  $('eventForm').elements.track.addEventListener('change', e => fillLayouts(e.target.value.trim(), ''));
   $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });
   $('newEventBtn').addEventListener('click', () => openEditor(null));
   $('cancelEditBtn').addEventListener('click', () => { S.editing = null; show('events'); });
