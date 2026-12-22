@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.5.1');
+  assert.equal(body.v, 'GDSP-RS 1.5.2');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -349,7 +349,7 @@ const GHOST_SETUP = WEB_SETUP + `
   render.debugArrow = function() ARROWS = ARROWS + 1 end
   GHOST = { visible = false }
   function GHOST:setPosition(p) self.pos = p return self end
-  function GHOST:setOrientation(d) self.dir = d return self end
+  function GHOST:setOrientation(d, up) self.dir, self.up = d, up return self end
   function GHOST:setVisible(v) self.visible = v return self end
   function GHOST:dispose() self.disposed = true end
   function GHOST:loadKN5(path)
@@ -410,6 +410,58 @@ test('Pace car fantôme : part devant la pole et accélère après les feux', ()
     if not near(x0, 0.5 * 4000 + 30) then FAIL('fantôme pas 30 m devant la pole : ' .. x0) end
     if not near((x2 - x0) / unit, 5) then FAIL('pas d’accélération progressive : ' .. table.concat(POS, ' ')) end
     if not near((x20 - x0) / unit, 80 / 3.6 * (20 - 80 / 3.6 / 2.5 / 2)) then FAIL('distance à 20 s fausse : ' .. table.concat(POS, ' ')) end
+  `);
+});
+
+test('Pace car fantôme : posé sur la piste, incliné avec elle, et le peloton reste à sa vitesse', () => {
+  const setup = GHOST_SETUP + `
+    WANT_KN5 = 'C:/AC/content/cars/ks_porsche_911_gt3_r_2016/porsche_911_gt3_r_2016.kn5'
+    ac.trackCoordinateToWorld = function(p) return vec3(p.z * 4000, 0.5, 0) end
+    CFG_OVERRIDES.startLength, CFG_OVERRIDES.fastKmh, CFG_OVERRIDES.catchupKmh = 'full', 160, 25
+  `;
+  const L = runLua(setup + `
+    physics.raycastTrack = function(pos, dir, length, point, normal)
+      point.x, point.y, point.z = pos.x, 0.1, pos.z
+      normal.x, normal.y, normal.z = 0, 0.99, 0.1
+      return pos.y - 0.1
+    end
+  `, `
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    SIM.currentSessionTime = 20000
+    TICK(1.0)
+    script.draw3D()
+    if math.abs(GHOST.pos.y - 0.1) > 1e-6 then FAIL('fantôme pas posé au sol : ' .. GHOST.pos.y) end
+    if GHOST.up.z ~= 0.1 then FAIL('fantôme pas incliné avec la piste') end
+    local limit = localState.allowedKmh
+    if limit < 80 or limit > 80 + 25 then FAIL('limite fausse derrière le fantôme : ' .. limit) end
+    -- Un leader passé devant sa place est ralenti sous la vitesse du pace car.
+    CARS[0].splinePosition = CARS[0].splinePosition + 0.24
+    TICK(0.05)
+    if localState.slotDeltaM > -3 or localState.allowedKmh >= 80 then FAIL('leader non ralenti devant le pace car') end
+    -- Affichage : vraies valeurs, plus de « Green: 0 m ».
+    ui.windowSize = function() return vec2(1920, 1080) end
+    ui.measureDWriteText = function() return vec2(10, 10) end
+    G_HUD.readMouse = function() return vec2(0, 0), false, 0 end
+    local texts = {}
+    G_HUD.drawCentered = function(t) texts[#texts + 1] = t end
+    script.drawUI()
+    HUD_TEXT = table.concat(texts, '\\n')
+  `);
+  const hud = luaGlobalString(L, 'HUD_TEXT');
+  assert.match(hud, /SUIVEZ LE PACE CAR A 80 km\/h/);
+  assert.match(hud, /Vert à la ligne/);
+  assert.doesNotMatch(hud, /160|Green: /);
+  // Sans fantôme, les paliers du tour complet ne changent pas.
+  runLua(setup + "CFG_OVERRIDES.aiPaceMode = 'off'", `
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    TICK(1.0)
+    if localState.allowedKmh ~= 160 then FAIL('palier rapide perdu : ' .. localState.allowedKmh) end
+  `);
+  // Aucun impact trouvé : hauteur du circuit, sans erreur.
+  runLua(setup + 'physics.raycastTrack = function() return -1 end', `
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
+    script.draw3D()
+    if GHOST.pos.y ~= 0.5 then FAIL('repli absent') end
   `);
 });
 
