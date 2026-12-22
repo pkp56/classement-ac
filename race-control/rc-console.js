@@ -66,7 +66,7 @@
     if (tab === 'servers') refreshLog();
     if (tab === 'journal') loadPenalties();
   }
-  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.tab === 'editor' && !S.editing) openEditor(null);
     else show(b.dataset.tab);
   }));
@@ -588,6 +588,23 @@
       }
     } catch (err) { list.append(el('p', { class: 'hint' }, err.message)); }
   }
+
+  // ── Appli installable (Edge / Chrome) ──
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || /Electron\//.test(navigator.userAgent);
+  if (!standalone) {
+    $('installUrl').textContent = window.location.protocol === 'https:' ? window.location.origin : 'https://gdsp.duckdns.org';
+    $('installHint').hidden = false;
+  }
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); S.installPrompt = e; $('installBtn').hidden = false;
+  });
+  $('installBtn').addEventListener('click', async () => {
+    if (!S.installPrompt) return;
+    S.installPrompt.prompt();
+    try { await S.installPrompt.userChoice; } catch (_) { /* refus */ }
+    S.installPrompt = null; $('installBtn').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { $('installBtn').hidden = true; $('installHint').hidden = true; flash('GDSP Race Control est installé : retrouve-le dans le menu Démarrer.'); });
 
   // ── Démarrage ──────────────────────────────────────────────────────────────
   async function boot() {

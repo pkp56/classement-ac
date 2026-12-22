@@ -327,3 +327,31 @@ test('Export AssettoHosting : snippets, message d’accueil, récapitulatif, con
   const urlEv = normalizeEvent({ ...EVENT, raceControl: { mode: 'url', scriptUrl: 'https://gdsp.example/csp/rolling_start/p2.lua', telemetry: 0, cleanliness: 0 } }).event;
   assert.equal(build.buildCspConfig(urlEv, { origin: 'https://gdsp.example' }), '[SCRIPT_1]\nSCRIPT=https://gdsp.example/csp/rolling_start/p2.lua\n');
 });
+
+test('Appli installable : manifeste, icônes et portée de GDSP Race Control', () => {
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'race-control', 'app.html'), 'utf8');
+  assert.match(html, /<link rel="manifest" href="\/race-control\/rc\.webmanifest" \/>/);
+  const m = JSON.parse(fs.readFileSync(path.join(root, 'race-control', 'rc.webmanifest'), 'utf8'));
+  assert.equal(m.start_url, '/race-control/app.html');
+  assert.ok(m.start_url.startsWith(m.scope));
+  assert.equal(m.display, 'standalone');
+  for (const icon of m.icons) assert.ok(fs.existsSync(path.join(root, icon.src)), icon.src);
+  assert.ok(m.icons.some(i => i.sizes === '512x512' && i.purpose === 'any'));
+  assert.ok(m.icons.some(i => i.sizes === '192x192'));
+});
+
+test('Appli Windows : adresse https imposée, fichiers empaquetés présents', () => {
+  const dir = path.join(__dirname, '..', 'tools', 'race-control-app');
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  for (const f of pkg.build.files) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  assert.ok(fs.existsSync(path.join(dir, pkg.build.win.icon)));
+  // main.js charge electron : on en extrait seulement normalizeSite, sans Electron.
+  const src = fs.readFileSync(path.join(dir, 'main.js'), 'utf8');
+  const fn = new Function(src.match(/function normalizeSite\(raw\) \{[\s\S]*?\n\}/)[0] + '; return normalizeSite;')();
+  assert.equal(fn('https://gdsp.duckdns.org/race-control/app.html'), 'https://gdsp.duckdns.org');
+  assert.equal(fn('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(fn('http://192.168.1.20:3000'), null, 'http en réseau local : cookie admin refusé');
+  assert.equal(fn('javascript:alert(1)'), null);
+  assert.equal(fn(''), null);
+});

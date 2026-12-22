@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'" />
+  <title>Adresse du site</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #e9e0cb; color: #102a32; margin: 0; padding: 22px; }
+    h1 { font-family: Impact, 'Arial Narrow', sans-serif; text-transform: uppercase; font-weight: normal; margin: 0 0 10px; font-size: 1.4rem; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #bdb09a; border-radius: 8px; font: inherit; }
+    p { font-size: .9rem; color: #4a5a5e; }
+    button { margin-top: 12px; border: 0; background: #d7a347; color: #102a32; font-weight: 700; padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+    .err { color: #9c3021; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Adresse du site GDSP</h1>
+  <form id="f">
+    <input id="site" type="url" required placeholder="https://gdsp.duckdns.org" />
+    <p>Adresse https du site (la même que dans ton navigateur). La connexion admin n’est acceptée qu’en https : pas l’adresse IP du PC serveur.</p>
+    <p class="err" id="err"></p>
+    <button type="submit">Enregistrer et ouvrir</button>
+  </form>
+  <script>
+    const q = new URLSearchParams(location.search);
+    document.getElementById('site').value = q.get('site') || 'https://gdsp.duckdns.org';
+    document.getElementById('f').addEventListener('submit', async e => {
+      e.preventDefault();
+      const r = await window.gdsp.saveSite(document.getElementById('site').value);
+      if (!r.ok) document.getElementById('err').textContent = r.error;
+    });
+  </script>
+</body>
+</html>

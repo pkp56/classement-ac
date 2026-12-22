@@ -1,0 +1,16 @@
+{
+  "name": "GDSP Race Control",
+  "short_name": "GDSP RC",
+  "description": "Événements serveur, lancement de CM1 et CM2, Race Control et export AssettoHosting.",
+  "id": "/race-control/app.html",
+  "start_url": "/race-control/app.html",
+  "scope": "/race-control/",
+  "display": "standalone",
+  "background_color": "#e9e0cb",
+  "theme_color": "#102a32",
+  "icons": [
+    {"src":"/race-control/icons/rc-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/race-control/icons/rc-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"/race-control/icons/rc-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

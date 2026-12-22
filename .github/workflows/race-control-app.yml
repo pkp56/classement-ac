@@ -1,0 +1,64 @@
+name: GDSP Race Control (Windows)
+
+# Construit GDSP Race Control.exe (Electron, exécutable portable) et le publie
+# dans une version GitHub « race-control-app-v<version> ». Aucun secret autre
+# que le jeton GitHub fourni par Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/race-control-app/**'
+      - '.github/workflows/race-control-app.yml'
+  pull_request:
+    paths:
+      - 'tools/race-control-app/**'
+      - '.github/workflows/race-control-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: race-control-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Construire l'exe Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/race-control-app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Installer Electron
+        run: npm ci --no-audit --no-fund
+      - name: Construire
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Garder l'exe dans le résumé du job
+        uses: actions/upload-artifact@v4
+        with:
+          name: GDSP-Race-Control
+          path: tools/race-control-app/dist/*.exe
+          if-no-files-found: error
+      - name: Publier dans la version GitHub
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="race-control-app-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.exe --clobber
+          else
+            gh release create "$TAG" dist/*.exe --title "GDSP Race Control pour Windows $VERSION" \
+              --notes "Exécutable portable : télécharge le .exe et lance-le. Au premier lancement, garde l'adresse https://gdsp.duckdns.org puis connecte-toi avec ton identifiant admin du site."
+          fi
