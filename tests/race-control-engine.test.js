@@ -128,7 +128,10 @@ test('Lancement, état, journal, arrêt et plantage de CM2', async () => {
   fs.appendFileSync(adapter.started[0].logFile, 'TCP server listening on port 9601\r\nLobby registration successful\r\n');
   st = await runner.status();
   assert.equal(st.local2.phase, 'running');
-  assert.match((await runner.log('local2')).text, /Lobby registration successful/);
+  // Des heures plus tard, la fin du journal n'a plus que des requêtes JSON : toujours « en marche ».
+  fs.appendFileSync(adapter.started[0].logFile, 'PAGE: /JSON|76561199134009819\r\nServe JSON took 12 ms\r\n'.repeat(1500));
+  assert.equal((await runner.status()).local2.phase, 'running');
+  assert.match((await runner.log('local2')).text, /Serve JSON/);
   const stopped = await runner.stop('local2');
   assert.equal(stopped.mode, 'STOPPED_GRACEFULLY');
   assert.equal(adapter.stopped[0].pid, 4242);
@@ -354,4 +357,19 @@ test('Appli Windows : adresse https imposée, fichiers empaquetés présents', (
   assert.equal(fn('http://192.168.1.20:3000'), null, 'http en réseau local : cookie admin refusé');
   assert.equal(fn('javascript:alert(1)'), null);
   assert.equal(fn(''), null);
+});
+
+test('Circuit à variantes lancé sans variante : message clair', async () => {
+  const server = tmp(), content = tmp();
+  for (const l of ['fosters', 'international']) {
+    fs.mkdirSync(path.join(content, 'tracks', 'rt_oulton_park', l, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(content, 'tracks', 'rt_oulton_park', l, 'data', 'surfaces.ini'), '[SURFACE_0]');
+  }
+  const base = { ...EVENT, track: 'rt_oulton_park', cars: [{ model: 'lola_t290', count: 1 }] };
+  fs.mkdirSync(path.join(server, 'content', 'cars', 'lola_t290'), { recursive: true });
+  let r = await prepareServerContent({ sourceRoots: [content], serverRoot: server, event: normalizeEvent({ ...base, layout: '' }).event });
+  assert.match(r.missing[0], /rt_oulton_park sans variante : choisis-en une.*fosters, international/);
+  r = await prepareServerContent({ sourceRoots: [content], serverRoot: server, event: normalizeEvent({ ...base, layout: 'international' }).event });
+  assert.deepEqual(r.missing, []);
+  assert.ok(fs.existsSync(path.join(server, 'content', 'tracks', 'rt_oulton_park', 'international', 'data', 'surfaces.ini')));
 });
