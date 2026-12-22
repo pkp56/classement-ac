@@ -2729,9 +2729,13 @@ app.get(['/admin','/mobile/admin'],(req,res)=>{
   if(req.path==='/mobile/admin')html=html.replace('</head>','<link rel="stylesheet" href="/mobile/admin.css?v=1"></head>');
   res.type('html').send(html);
 });
-app.use(express.static(ROOT,{dotfiles:'deny',etag:true,maxAge:'1h',setHeaders(res,filePath){
+// Liste blanche (tools/lib/public-files.js) : seul ce que les pages chargent est
+// servi. La liste noire FORBIDDEN plus haut reste une seconde barrière.
+const {isPublicFile}=require('./tools/lib/public-files');
+const publicStatic=express.static(ROOT,{dotfiles:'deny',etag:true,maxAge:'1h',setHeaders(res,filePath){
   if(/data\.json$/i.test(filePath)||/\.(?:html|js)$/i.test(filePath))res.set('Cache-Control','no-cache');
-}}));
+}});
+app.use((req,res,next)=>isPublicFile(req.path)?publicStatic(req,res,next):next());
 app.get('*',(_req,res)=>{
   res.set('Cache-Control','no-store');res.set('X-Robots-Tag','noindex, follow');
   res.status(404).type('html').send(seo.renderPage(getIndex(),{
