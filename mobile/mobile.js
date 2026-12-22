@@ -280,7 +280,7 @@
     const cfg=ev.points_config||{},lola=['lola-t290-2026','lola-t290-gdsp-championnat-2026'].includes(ev.slug),scale=Array.isArray(cfg.pointsScale)?cfg.pointsScale:[41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1];
     const fastest=Number(cfg.fastestLapPoints)>0?Number(cfg.fastestLapPoints):Number(cfg.bestLapPoints)||0,pole=cfg.polePoints===undefined?1:Number(cfg.polePoints)||0,jokerCount=cfg.jokerCount??5;
     const joker=typeof cfg.jokerEnabled==='boolean'?cfg.jokerEnabled:(lola?true:!['open','fiesta','trackday'].includes(ev.kind)&&Number(jokerCount)>0);
-    const format=[text(st.standard),text(st.long)&&st.long!=='Aucune'?'Longue : '+text(st.long):''].filter(Boolean).join(' · ');
+    const format=(Array.isArray(st.formats)?st.formats.slice(0,6).map(text):[text(st.standard),text(st.long)&&st.long!=='Aucune'?'Longue : '+text(st.long):'']).filter(Boolean).join(' · ');
     const rows=[{label:'Événement',value:kindLabel(ev.kind)},{label:'Voiture',value:text(info.car)||'À renseigner'}];if(format)rows.push({label:'Manche',value:format});
     rows.push({label:'Distribution des points',value:scale.join(' - ')},{label:'Manche à course unique',value:ev.slug==='lola-t290-gdsp-championnat-2026'||cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:pole?'+'+pole+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:fastest?'+'+fastest+' point(s)':'Aucun'},{label:'Règle Joker',value:!joker?'Sans Joker':lola?'1 pire manche décomptée':Number(jokerCount)>0?jokerCount+' meilleures manches':'Toutes les manches'});
     const clean=a=>(Array.isArray(a)?a:[]).slice(0,12).filter(r=>r&&typeof r==='object'&&(text(r.label)||text(r.value)));

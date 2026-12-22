@@ -1264,9 +1264,9 @@ async function createEventPrompt(){
     intro:'Le circuit, les voitures et la date cochés dans l’onglet Plateau sont repris pour le nouvel événement.',
     fields:[
       {key:'name',label:'Nom du championnat/open (ex: Open de Spa 2026) ?',required:true,placeholder:'Open de Spa 2026'},
-      {key:'kind',label:'Type : "championship", "endurance", "cup", "annual", "open", "fiesta", "trackday" ou "archive" ?',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
+      {key:'kind',label:'Catégorie de l’événement',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
       {key:'slug',label:'Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',value:slugOf,required:true},
-      {key:'coef',label:'Coefficient global (1 = championnat/endurance/course annuelle, 0.75 = cup, 0.5 = open, 0 = fiesta/trackday) ?',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
+      {key:'coef',label:'Coefficient global (rempli selon la catégorie : 1 = Super Series, World Series et course annuelle, 0.75 = Cup Series, 0.5 = Open, 0 = Fiesta et Trackday)',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
       {key:'scale',label:'Barème (points de la 1re à la 28e place, séparés par des virgules) ?',value:defaultScale},
       {key:'long2',label:'Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui',type:'checkbox'},
       {key:'jokerOn',label:'Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker',type:'checkbox'},
@@ -1963,17 +1963,32 @@ function addStructuredRule(group){const rows=readStructuredFreeRows(group);if(ro
 function removeStructuredRule(group,index){const rows=readStructuredFreeRows(group);rows.splice(index,1);document.getElementById('sr-'+group+'-rows').innerHTML=renderStructuredFreeRows(group,rows);updateStructuredPreview();}
 function toggleStructuredFree(show){const area=document.getElementById('sr-free-area'),add=document.getElementById('sr-add-free');if(area)area.hidden=!show;if(add)add.hidden=show;updateStructuredPreview();}
 function toggleStructuredFormat(group){const field=document.getElementById('sr-'+group+'-custom-wrap'),sel=document.getElementById('sr-'+group);if(field&&sel)field.hidden=sel.value!=='custom';updateStructuredPreview();}
+const STRUCTURED_FORMAT_PRESETS=['3 × 20 minutes','2 × 20 minutes','2 × 25 minutes','1 × 25 minutes','2 × 30 minutes','1 × 45 minutes','1 × 60 minutes','1 × 1 heure','1 × 90 minutes','1 × 2 heures'],STRUCTURED_FORMAT_MAX=6;
 function structuredFormatField(group,label,value,options){
   const known=!value||options.includes(value),selection=known?(value||''):'custom';
   return `<label>${label}<select id="sr-${group}" onchange="toggleStructuredFormat('${group}')"><option value="">À renseigner</option>${options.map(v=>`<option value="${esc(v)}" ${selection===v?'selected':''}>${esc(v)}</option>`).join('')}<option value="custom" ${selection==='custom'?'selected':''}>Personnalisé…</option></select></label><label id="sr-${group}-custom-wrap" ${selection==='custom'?'':'hidden'}>Format personnalisé<input id="sr-${group}-custom" maxlength="100" value="${selection==='custom'?esc(value):''}"></label>`;
 }
+function structuredInitialFormats(st){
+  const list=Array.isArray(st?.formats)?st.formats:[st?.standard,st?.long&&st.long!=='Aucune'?st.long:''];
+  const clean=list.map(v=>String(v||'').trim().slice(0,100)).filter(Boolean).slice(0,STRUCTURED_FORMAT_MAX);
+  return clean.length?clean:[''];
+}
+function renderStructuredFormatRows(formats){
+  const list=(Array.isArray(formats)&&formats.length?formats:['']).slice(0,STRUCTURED_FORMAT_MAX);
+  return `<input type="hidden" id="sr-format-count" value="${list.length}">`+list.map((v,i)=>`<div class="admin-rule-row">${structuredFormatField('format-'+i,'Format '+(i+1),v,STRUCTURED_FORMAT_PRESETS)}${list.length>1?`<button type="button" class="btn secondary small" style="align-self:end;justify-self:start" onclick="removeStructuredFormat(${i})">Supprimer</button>`:''}</div>`).join('');
+}
+function readStructuredFormats(){
+  const value=id=>String(document.getElementById(id)?.value||'').trim(),count=Number(value('sr-format-count')||0);
+  return Array.from({length:Math.min(STRUCTURED_FORMAT_MAX,Math.max(0,count))},(_,i)=>(value('sr-format-'+i)==='custom'?value('sr-format-'+i+'-custom'):value('sr-format-'+i)).slice(0,100));
+}
+function redrawStructuredFormats(list){const el=document.getElementById('sr-formats-rows');if(el)el.innerHTML=renderStructuredFormatRows(list);updateStructuredPreview();}
+function addStructuredFormat(){const list=readStructuredFormats();if(list.length>=STRUCTURED_FORMAT_MAX)return adminNotice('Maximum '+STRUCTURED_FORMAT_MAX+' formats de manche.');list.push('');redrawStructuredFormats(list);}
+function removeStructuredFormat(index){const list=readStructuredFormats();if(list.length<=1)return;list.splice(index,1);redrawStructuredFormats(list);}
 function updateStructuredPreview(){
   const el=document.getElementById('sr-preview-rows');if(!el)return;
   const value=id=>String(document.getElementById(id)?.value||'').trim(),kind=value('sr-kind');
-  const fmt=id=>value('sr-'+id)==='custom'?value('sr-'+id+'-custom'):value('sr-'+id);
-  const standard=fmt('standard'),long=fmt('long');
   const rows=[{label:'Événement',value:eventKindMeta(kind).label},{label:'Voiture',value:value('sr-car')||'À renseigner'}];
-  const format=[standard,long&&long!=='Aucune'?'Longue : '+long:''].filter(Boolean).join(' · ');if(format)rows.push({label:'Manche',value:format});
+  const format=readStructuredFormats().filter(Boolean).join(' · ');if(format)rows.push({label:'Manche',value:format});
   rows.push({label:'Barème',value:value('sr-scale').replace(/[,;]+/g,' - ')||'À renseigner'},{label:'Manche à course unique',value:document.getElementById('sr-double')?.checked?'Points doublés ×2':'Barème standard'},{label:'Qualification',value:Number(value('sr-pole'))?'+'+value('sr-pole')+' point(s)':'Aucun bonus'},{label:'Meilleur tour',value:Number(value('sr-fast'))?'+'+value('sr-fast')+' point(s)':'Aucun bonus'},{label:'Joker',value:value('sr-joker')==='on'?'Activé':'Désactivé'});
   rows.push(...readStructuredFreeRows('extra').filter(r=>r.label||r.value));
   const free=document.getElementById('sr-free-area');if(free&&!free.hidden)for(const r of readStructuredFreeRows('free').filter(r=>r.label||r.value))rows.push({label:(value('sr-free-title')||'Rubrique libre')+' · '+r.label,value:r.value});
@@ -1988,7 +2003,7 @@ function renderStructuredSportingEditor(ev){
   const initial=structuredRulesRows({...ev,data:{...(ev.data||{}),eventInfo:{...info,car,sportingStructured:{...st,extra,free}}}},getEventInfo(ev),cfg)||[];
   return `<div class="sporting-layout"><div class="sporting-editor" oninput="updateStructuredPreview()" onchange="updateStructuredPreview()"><div class="sporting-editor-head"><div class="eyebrow">Configuration</div><h3>Règlement sportif</h3><p class="note">Les points enregistrés ici sont appliqués aux classements. Les formats et lignes libres sont descriptifs.</p></div>
     <div class="sporting-section"><h4><span>01</span> Événement &amp; voiture</h4><div class="admin-evhome-grid"><label>Type d’événement<select id="sr-kind">${EVENT_KINDS.map(k=>`<option value="${k.id}" ${ev.kind===k.id?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><label>Voiture / catégorie<input id="sr-car" maxlength="200" value="${esc(car)}"></label></div></div>
-    <div class="sporting-section"><h4><span>02</span> Format des manches</h4><div class="admin-evhome-grid">${structuredFormatField('standard','Manche classique',st.standard||'',['2 × 25 minutes','1 × 25 minutes','2 × 20 minutes','2 × 30 minutes','1 × 45 minutes','1 × 60 minutes'])}${structuredFormatField('long','Manche longue',st.long||'',['1 × 1 heure','1 × 90 minutes','1 × 2 heures','Aucune'])}</div></div>
+    <div class="sporting-section"><h4><span>02</span> Format des manches</h4><p class="note">Un ou plusieurs formats possibles selon les manches (ex. 3 × 20 min, 2 × 30 min, 1 h).</p><div id="sr-formats-rows" class="admin-sporting-rules">${renderStructuredFormatRows(structuredInitialFormats(st))}</div><button type="button" class="btn secondary small" onclick="addStructuredFormat()">+ Ajouter un format</button></div>
     <div class="sporting-section"><h4><span>03</span> Distribution des points</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Barème · de la 1re à la dernière place<input id="sr-scale" value="${esc((cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(', '))}"></label><label>Points qualification · pole<input id="sr-pole" type="number" min="0" max="20" step="1" value="${Number(cfg.polePoints)||0}"></label><label>Points meilleur tour en course<input id="sr-fast" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label><label>Joker<select id="sr-joker"><option value="on" ${jokerEnabledFor(ev,cfg)?'selected':''}>Activé${lola?' · 1 pire manche décomptée':''}</option><option value="off" ${!jokerEnabledFor(ev,cfg)?'selected':''}>Désactivé</option></select><small>Le nombre de manches retenues reste réglable dans le barème ci-dessous.</small></label><label style="flex-direction:row;align-items:center"><input id="sr-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} ${lola?'disabled':''}> Points doublés ×2 pour une manche à course unique</label></div>${lola?'<p class="note">Le double barème est imposé pour ce championnat Lola historique.</p>':''}<div id="sr-extra-rows" class="admin-sporting-rules">${renderStructuredFreeRows('extra',extra)}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('extra')">+ Ajouter une ligne libre</button></div>
     <div class="sporting-section" id="sr-free-area" ${free?'':'hidden'}><h4><span>04</span> Rubrique libre</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Titre de la rubrique<input id="sr-free-title" maxlength="100" value="${esc(free?.title||'')}"></label></div><div id="sr-free-rows" class="admin-sporting-rules">${renderStructuredFreeRows('free',free?.rows||[])}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('free')">+ Ajouter une ligne libre</button> <button type="button" class="btn secondary small" onclick="toggleStructuredFree(false)">Retirer le 04</button></div><button type="button" id="sr-add-free" class="btn secondary small" ${free?'hidden':''} onclick="toggleStructuredFree(true)">+ Ajouter un 04 libre</button>
     <div style="margin-top:16px"><button type="button" class="btn small" onclick="saveStructuredSportingRules()">Enregistrer le règlement</button> <span id="sr-status" class="note" role="status"></span></div></div><aside class="sporting-preview"><div class="sporting-preview-head"><div class="eyebrow">Aperçu public</div><h3>Règlement sportif</h3></div><div id="sr-preview-rows">${initial.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div><p class="note">Aperçu indicatif avant enregistrement.</p></aside></div>`;
@@ -1999,9 +2014,9 @@ async function saveStructuredSportingRules(){
   const scaleText=value('sr-scale'),parts=scaleText.split(/[,;\s–-]+/).filter(Boolean);
   if(!EVENT_KIND_MAP[kind]||/(^|[,;])\s*[-–]\s*\d/.test(scaleText)||!parts.length||parts.length>28||parts.some(x=>!/^\d+$/.test(x)||Number(x)>10000)){adminNotice('Vérifie le type et le barème : 1 à 28 nombres positifs ou nuls.');return;}
   const pole=value('sr-pole'),fast=value('sr-fast');if(!/^\d+$/.test(pole)||!/^\d+$/.test(fast)||Number(pole)>20||Number(fast)>20){adminNotice('Les bonus doivent être des nombres entiers entre 0 et 20.');return;}
-  const getFormat=id=>(value('sr-'+id)==='custom'?value('sr-'+id+'-custom'):value('sr-'+id)).slice(0,100);
+  const formats=readStructuredFormats().filter(Boolean);
   const freeArea=get('sr-free-area'),free=freeArea&&!freeArea.hidden?{title:value('sr-free-title').slice(0,100)||'Rubrique libre',rows:readStructuredFreeRows('free').filter(r=>r.label||r.value)}:null;
-  const st={standard:getFormat('standard'),long:getFormat('long'),extra:readStructuredFreeRows('extra').filter(r=>r.label||r.value),free};
+  const st={formats,standard:formats[0]||'',long:formats[1]||'',extra:readStructuredFreeRows('extra').filter(r=>r.label||r.value),free};
   const slug=currentSlug,car=value('sr-car').slice(0,200),isLola=slug===ACTIVE_LOLA_SLUG;
   try{
     const r=await apiGet('/api/events/'+encodeURIComponent(slug));if(!r.ok)throw Error('Chargement de l’événement impossible.');
@@ -2050,6 +2065,55 @@ function removeEventSportingRule(index){
   if(box)box.innerHTML=renderEventSportingRuleRows(rows);
 }
 function eventLayoutFormIds(){return layoutFormIds('evlay-');}
+// ---------- Classement par rang : réglage par événement ----------
+let rankAdminLevelsLoading=false;
+function renderRankRankingEditor(){
+  const raw=eventContext&&eventContext.data&&eventContext.data.rankRanking;
+  const cfg=raw&&typeof raw==='object'?raw:{};
+  const levels=rankLiveLevels();
+  if(!levels&&!rankAdminLevelsLoading){
+    rankAdminLevelsLoading=true;
+    loadAllEventsData().catch(()=>false).finally(()=>{rankAdminLevelsLoading=false;if(page==='admin'&&rankLiveLevels())render();});
+  }
+  const drivers=(typeof eventDrivers==='function'?eventDrivers():[]).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const rows=drivers.map(d=>{
+    const e=rankEntryFor(cfg,levels,d.id,d.name),key=rankNameKey(d.name),manual=cfg.overrides&&cfg.overrides[key]||'';
+    const auto=levels?(e.level&&e.level<=2?'1-2':'3-4'):'…';
+    const levelCell=!levels?'<span class="muted">Calcul…</span>':e.level?levelBadge(e.level,20)+' Niveau '+e.level:'<span class="muted">Sans niveau</span>';
+    return `<tr><td>${esc(d.name)}</td><td>${levelCell}</td><td><select data-rank-override="${esc(key)}" aria-label="Catégorie de ${esc(d.name)}"><option value=""${manual?'':' selected'}>Automatique (${auto})</option><option value="haut"${manual==='haut'?' selected':''}>Rangs 1-2</option><option value="bas"${manual==='bas'?' selected':''}>Rangs 3-4</option></select></td></tr>`;
+  }).join('');
+  return `<div id="rank-ranking-section" style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
+    <div class="adm-subhead"><div><div class="eyebrow">Classements · cet événement</div><h3>Classement par rang (niveau Global)</h3></div><span class="tag ${cfg.enabled?'live':''}">${cfg.enabled?'Affiché':'Désactivé'}</span></div>
+    <p class="note">Ajoute l’onglet « Par rang » aux Classements : rangs 1-2 (Élite &amp; Confirmé) ensemble, rangs 3-4 (Intermédiaire &amp; Débutant) ensemble. La catégorie suit le <b>niveau Global actuel</b> de chaque pilote. Un pilote sans niveau Global court en rangs 3-4. Tu peux forcer la catégorie d’un pilote ci-dessous.</p>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer"><input id="rank-enabled" type="checkbox" ${cfg.enabled?'checked':''} style="width:auto;margin:0"> Afficher le classement par rang</label>
+      <label style="display:flex;align-items:center;gap:8px;flex-direction:row">Joker de ce classement : meilleures manches retenues <input id="rank-joker" type="number" min="0" max="30" step="1" value="${esc(String(Number(cfg.jokerCount)||0))}" style="width:70px"> <small class="muted">(0 = toutes)</small></label>
+    </div>
+    ${rows?`<details style="margin-top:8px"${Object.keys(cfg.overrides||{}).length?' open':''}><summary>Catégorie des pilotes de l’événement (${drivers.length})</summary><div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Niveau Global actuel</th><th>Catégorie</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'<p class="note">Les pilotes apparaîtront ici après la première importation ou l’inscription.</p>'}
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn small" onclick="saveRankRanking()">💾 Enregistrer le classement par rang</button>
+      <span id="rank-status" class="muted" role="status"></span>
+    </div>
+  </div>`;
+}
+async function saveRankRanking(){
+  if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
+  const setStatus=(text,error)=>{const el=document.getElementById('rank-status');if(el){el.textContent=text;el.style.color=error?'var(--red)':'';}};
+  const enabled=!!document.getElementById('rank-enabled')?.checked;
+  const jokerCount=Math.max(0,Math.min(30,Math.round(Number(document.getElementById('rank-joker')?.value)||0)));
+  // Seuls les pilotes affichés sont modifiés ; les autres choix enregistrés restent.
+  const edits=[...document.querySelectorAll('[data-rank-override]')].map(el=>[el.dataset.rankOverride,el.value]);
+  setStatus('Enregistrement…');
+  try{
+    await saveEventHomePatch(currentSlug,data=>{
+      const prev=data.rankRanking&&typeof data.rankRanking==='object'?data.rankRanking:{};
+      const overrides={...(prev.overrides&&typeof prev.overrides==='object'?prev.overrides:{})};
+      for(const [key,value] of edits){if(value==='haut'||value==='bas')overrides[key]=value;else delete overrides[key];}
+      data.rankRanking={...prev,enabled,jokerCount,overrides};
+    },enabled?'✓ Classement par rang enregistré.':'✓ Classement par rang désactivé.');
+    setStatus('✓ Enregistré.');
+  }catch(e){setStatus('✗ Non enregistré : '+(e&&e.message?e.message:e),true);}
+}
 function renderEventLayoutEditor(){
   const own=eventContext&&eventContext.data&&eventContext.data.layout&&typeof eventContext.data.layout==='object'?eventContext.data.layout:null;
   const cur=effectiveLayout(),g=cur.pilots;
@@ -2771,6 +2835,7 @@ function renderEventsAdmin(){
       <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
       <label style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
+      <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderRankRankingEditor()}</div>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>

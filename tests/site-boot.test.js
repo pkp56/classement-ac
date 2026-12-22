@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=243/);
+  assert.match(indexSource, /site\.js\?v=246/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=243/);
+  assert.match(indexSource, /site\.js\?v=246/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4408,13 +4408,13 @@ test('Règlement structuré : sauvegarde atomique, lignes libres et barème rée
   const editor=vm.runInContext('renderStructuredSportingEditor(eventContext)',sandbox);
   assert.match(editor,/Événement &amp; voiture/);assert.match(editor,/Ancienne Lola/);assert.match(editor,/value="Départ"/,'les lignes personnalisées historiques sont proposées');assert.match(editor,/Ajouter un 04 libre/);assert.match(editor,/Aperçu public/);
   const set=(id,v)=>{getElementById(id).value=v;};
-  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'Lola T290','sr-standard':'2 × 25 minutes','sr-long':'custom','sr-long-custom':'1 × 75 minutes','sr-scale':'13, 11, 9','sr-pole':'2','sr-fast':'1','sr-joker':'on','sr-extra-count':'1','sr-extra-label-0':'Départ','sr-extra-value-0':'Lancé','sr-free-title':'Conditions','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Variable'}))set(id,v);
+  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'Lola T290','sr-format-count':'2','sr-format-0':'2 × 25 minutes','sr-format-1':'custom','sr-format-1-custom':'1 × 75 minutes','sr-scale':'13, 11, 9','sr-pole':'2','sr-fast':'1','sr-joker':'on','sr-extra-count':'1','sr-extra-label-0':'Départ','sr-extra-value-0':'Lancé','sr-free-title':'Conditions','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Variable'}))set(id,v);
   getElementById('sr-double').checked=true;getElementById('sr-free-area').hidden=false;
   await vm.runInContext('saveStructuredSportingRules()',sandbox);
   const puts=calls.filter(c=>c.url==='/api/events/'+slug&&c.method==='PUT');assert.equal(puts.length,1,'les métadonnées et données sont envoyées ensemble');
   assert.deepEqual(remote.points_config.pointsScale,[13,11,9]);assert.equal(remote.points_config.polePoints,2);assert.equal(remote.points_config.fastestLapPoints,1);assert.equal(remote.points_config.doubleLongRaces,true);
   assert.deepEqual(remote.data.participantRoles,{abc:'staff'});assert.equal(remote.data.sessions.length,1);assert.equal(remote.data.eventInfo.briefing,'Texte conservé');assert.equal(remote.data.eventInfo.sportingRules[1].value,'Lancé','les anciennes lignes restent sauvegardées');
-  assert.equal(remote.data.eventInfo.sportingStructured.long,'1 × 75 minutes');assert.equal(remote.data.eventInfo.sportingStructured.free.rows[0].value,'Variable');
+  assert.equal(remote.data.eventInfo.sportingStructured.long,'1 × 75 minutes');assert.deepEqual(JSON.parse(JSON.stringify(remote.data.eventInfo.sportingStructured.formats)),['2 × 25 minutes','1 × 75 minutes']);assert.equal(remote.data.eventInfo.sportingStructured.free.rows[0].value,'Variable');
   const rows=JSON.parse(vm.runInContext('JSON.stringify(eventSportingRules(eventContext,getEventInfo(eventContext),pointsConfig()))',sandbox));
   assert.ok(rows.some(r=>r.label==='Manche'&&r.value.includes('1 × 75 minutes')));assert.ok(rows.some(r=>r.label==='Conditions · Météo'&&r.value==='Variable'));
   assert.equal(vm.runInContext('sportingRulesMismatch(eventContext,pointsConfig())',sandbox),'');
@@ -4441,7 +4441,7 @@ test('Règlement structuré : aperçu actualisé, suppression du 04 et échec sa
   });
   await new Promise(resolve=>setImmediate(resolve));await vm.runInContext(`loadEvent('${slug}')`,sandbox);vm.runInContext('adminAuth=true;adminToken=true',sandbox);
   const set=(id,value)=>{getElementById(id).value=value;};
-  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'<Lola>','sr-standard':'custom','sr-standard-custom':'3 × 15 min','sr-long':'Aucune','sr-scale':'25,18','sr-pole':'1','sr-fast':'0','sr-joker':'off','sr-extra-count':'1','sr-extra-label-0':'Pénalité','sr-extra-value-0':'Aucune','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Pluie','sr-free-title':'Conditions'}))set(id,v);
+  for(const [id,v] of Object.entries({'sr-kind':'cup','sr-car':'<Lola>','sr-format-count':'1','sr-format-0':'custom','sr-format-0-custom':'3 × 15 min','sr-scale':'25,18','sr-pole':'1','sr-fast':'0','sr-joker':'off','sr-extra-count':'1','sr-extra-label-0':'Pénalité','sr-extra-value-0':'Aucune','sr-free-count':'1','sr-free-label-0':'Météo','sr-free-value-0':'Pluie','sr-free-title':'Conditions'}))set(id,v);
   getElementById('sr-double').checked=false;getElementById('sr-free-area').hidden=false;
   vm.runInContext('updateStructuredPreview()',sandbox);const preview=getElementById('sr-preview-rows').innerHTML;
   assert.match(preview,/&lt;Lola&gt;/);assert.match(preview,/3 × 15 min/);assert.match(preview,/Conditions · Météo/);
@@ -4797,4 +4797,26 @@ test('Après la course : Commission sans dossier, délai encore ouvert puis pass
   assert.equal(steps(Date.parse('2026-10-10T12:00:00Z')).find(s=>s.id==='commission').state,'done');
   const none=JSON.parse(vm.runInContext(`JSON.stringify(afterRaceSteps({item:{date:'2026-10-07',number:1,imported:true,round:{sessions:[{type:'RACE'}]}},slug:'x',commission:{catalog:[],cases:[]}}))`,sandbox));
   assert.equal(none.find(s=>s.id==='commission').state,'none');
+});
+
+test('Règlement structuré : formats de manche en liste (ajout, suppression, affichage public et mobile)',async()=>{
+  const {sandbox,getElementById}=makeBrowser();await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=true",sandbox);
+  const old=vm.runInContext("renderStructuredFormatRows(structuredInitialFormats({standard:'2 × 25 minutes',long:'Aucune'}))",sandbox);
+  assert.match(old,/id="sr-format-count" value="1"/,'ancien règlement : un seul format quand la manche longue vaut Aucune');assert.doesNotMatch(old,/Supprimer/,'le dernier format ne peut pas être supprimé');
+  const three=vm.runInContext("renderStructuredFormatRows(structuredInitialFormats({formats:['3 × 20 minutes','2 × 30 minutes','1 × 1 heure']}))",sandbox);
+  assert.match(three,/value="3"/);assert.match(three,/Format 3/);assert.equal((three.match(/removeStructuredFormat\(/g)||[]).length,3);
+  const set=(id,v)=>{getElementById(id).value=v;};
+  set('sr-format-count','2');set('sr-format-0','3 × 20 minutes');set('sr-format-1','2 × 30 minutes');
+  vm.runInContext('addStructuredFormat()',sandbox);
+  assert.match(getElementById('sr-formats-rows').innerHTML,/Format 3/);
+  set('sr-format-count','3');set('sr-format-2','custom');set('sr-format-2-custom','1 h 00');
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(readStructuredFormats())',sandbox)),['3 × 20 minutes','2 × 30 minutes','1 h 00']);
+  vm.runInContext('removeStructuredFormat(1)',sandbox);
+  assert.doesNotMatch(getElementById('sr-formats-rows').innerHTML,/2 × 30 minutes" selected/);
+  const rows=JSON.parse(vm.runInContext("JSON.stringify(structuredRulesRows({slug:'x',kind:'championship',data:{eventInfo:{car:'Escort',sportingStructured:{formats:['3 × 20 minutes','2 × 30 minutes','1 h 00'],standard:'3 × 20 minutes',long:'2 × 30 minutes'}}}},{car:'Escort'},pointsConfig()))",sandbox));
+  assert.equal(rows.find(r=>r.label==='Manche').value,'3 × 20 minutes · 2 × 30 minutes · 1 h 00');
+  const mobile=require('../mobile/mobile');
+  const html=mobile.eventDetail({slug:'x',name:'X',kind:'championship',points_config:{},data:{sessions:[],eventInfo:{car:'Escort',sportingStructured:{formats:['3 × 20 minutes','2 × 30 minutes','1 h 00']}}}});
+  assert.match(html,/3 × 20 minutes · 2 × 30 minutes · 1 h 00/);assert.doesNotMatch(html,/Longue :/);
 });
