@@ -5,7 +5,7 @@ const views=require('../mobile/profile-views');
 const rating={id:'ID&1',name:'<Alice>',team:'Team',level:2,score:68.4,count:10,windowCount:10,retainedCount:9,conductReviewed:1,conductPending:1,provisional:true,sportingProvisional:false,details:{regularite:40,proprete:50,vitesse:80,resultats:90},joker:{label:'Course <A>'},jokers:[{label:'Course <A>'},{label:'Course <B>'},{label:'Course <C>'}],window:[{label:'Course <A>',date:'2026-01-01',joker:true,axes:{proprete:null},conduct:{pending:true}}]};
 const history=[{date:'2026-01-01',track:'spa',eventName:'Coupe <A>',eventSlug:'cup',position:2,grid:4,delta:2,collisions:1,best:90000,weekendBest:88000,weekendSession:'Q',consistency:1500}];
 test('global : cartes accessibles, recherche, statut provisoire et sécurité',()=>{
- const html=views.globalList({ratings:[rating]});assert.match(html,/\/assets\/lvl2-confirme\.webp\?v=28/);assert.match(html,/alt="Niveau 2 · Confirmé"/);assert.match(html,/&lt;Alice&gt;/);assert.doesNotMatch(html,/<Alice>/);assert.match(html,/#global-driver=ID%261/);assert.match(html,/Provisoire \/ partiel/);assert.match(html,/data-driver-search/);assert.match(html,/5 courses/);assert.match(html,/<details class="global-info">/);assert.match(html,/40 dernières courses/);assert.doesNotMatch(html,/<iframe/);
+ const html=views.globalList({ratings:[rating]});assert.match(html,/<span class="lvl-shield lvl-2" aria-hidden="true">N2<\/span>/);assert.match(html,/Confirmé · 10 courses/);assert.match(html,/&lt;Alice&gt;/);assert.doesNotMatch(html,/<Alice>/);assert.match(html,/#global-driver=ID%261/);assert.match(html,/· provisoire/);assert.match(html,/Scores provisoires/);assert.match(html,/data-driver-search/);assert.match(html,/5 courses/);assert.match(html,/<details class="global-info">/);assert.match(html,/40 dernières courses/);assert.doesNotMatch(html,/<iframe/);
 });
 test('fiche globale : audit, joker, propreté non qualifiée et historique',()=>{
  const html=views.profile(rating,rating,history,{global:true});assert.match(html,/\/assets\/lvl2-confirme\.jpg\?v=28/);assert.match(html,/Course &lt;A&gt;/);assert.match(html,/Course &lt;B&gt;/);assert.match(html,/Course &lt;C&gt;/);assert.match(html,/Jokers sportifs/);assert.match(html,/Décision à qualifier/);assert.match(html,/indisponible/);assert.match(html,/1:28.000/);assert.match(html,/\+1.50 s/);assert.match(html,/href="#event=cup"/);assert.doesNotMatch(html,/<iframe/);
@@ -57,7 +57,7 @@ test('nationalité pilote (mobile) : l’annuaire global prime sur l’événeme
   assert.doesNotMatch(global,/driver-flag/,'sans entrée dans l’annuaire : rien');
   views.setGlobalDrivers({[rating.id]:{nationality:'it'}});
   assert.match(views.profile(rating,rating,history,{global:true}),/<h1 class="page-title"><img class="driver-flag large" src="\/assets\/flags\/it\.svg"[^>]*>/);
-  assert.match(views.globalList({ratings:[rating]}),/<div class="global-driver-name"><img class="driver-flag" src="\/assets\/flags\/it\.svg"[^>]*><strong>/);
+  assert.match(views.globalList({ratings:[rating]}),/<span class="global-driver-name"><img class="driver-flag" src="\/assets\/flags\/it\.svg"[^>]*><strong>/);
   // Annuaire vidé : retombée sur la saisie antérieure de l'événement, rien sur le profil global.
   views.setGlobalDrivers({});
   assert.match(views.eventList(ev,{drivers:[d]}),/\/assets\/flags\/fr\.svg" alt="Drapeau : France" title="France" loading="lazy"><strong>Alice/);
@@ -67,10 +67,10 @@ test('nationalité pilote (mobile) : l’annuaire global prime sur l’événeme
 test('fiche globale mobile : médianes visibles, indisponibilité et aucune médiane sur événement',()=>{
  const medians={regularite:{value:50,count:4},proprete:{value:75.5,count:4},vitesse:{value:0,count:2},resultats:{value:null,count:1}};
  const html=views.profile(rating,rating,history,{global:true,medians});
- assert.match(html,/Médiane du peloton : 50 \/ 100 · 4 pilotes/);
- assert.match(html,/Médiane du peloton : 76 \/ 100 · 4 pilotes/);
- assert.match(html,/Médiane du peloton : 0 \/ 100 · 2 pilotes/);
- assert.match(html,/Médiane indisponible · moins de 2 pilotes/);
+ assert.match(html,/médiane 50 · 4 pilotes/);
+ assert.match(html,/médiane 76 · 4 pilotes/);
+ assert.match(html,/médiane 0 · 2 pilotes/);
+ assert.match(html,/médiane indisponible/);
  assert.equal((html.match(/class="global-median-marker"/g)||[]).length,3);
  assert.match(html,/profils provisoires inclus/);
  const event=views.profile(rating,rating,history,{global:false,slug:'cup',eventName:'Cup',medians});
@@ -121,7 +121,7 @@ test('fiche mobile lisible : accès rapides, repères Global, rythme défilant e
  assert.match(html,/Cup &lt;A&gt;/);assert.doesNotMatch(html,/Cup <A>/);
  assert.match(html,/Moy\. 1:32\.000/);assert.match(html,/Δ rythme \+1\.50 s/);
  assert.match(html,/<section class="panel race-card profile-race-card"><details><summary>/);
- assert.match(html,/Comprendre la propreté/);
+ assert.match(html,/Comment lire ce profil/);
  const fewer=views.profile(rating,rating,history,{global:true,rhythm:rhythm.slice(0,8)});
  assert.doesNotMatch(fewer,/profile-rhythm-scroll is-scrollable|fais défiler pour voir la suite/);
  assert.doesNotMatch(fewer,/Repères en course/,'aucune statistique inventée sans données');

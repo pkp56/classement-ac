@@ -72,6 +72,39 @@ test('accueil : bandeau du direct seulement quand une session tourne',()=>{
 test('classement pilotes : mon pilote mis en avant',()=>{
   const r={id:'S:1',name:'Alice',team:'',level:2,count:6,provisional:false,conductReviewed:0,windowCount:6,score:70};
   const html=views.globalList({ratings:[r,{...r,id:'S:2',name:'Bob'}]},{myId:'S:1'});
-  assert.equal((html.match(/event-card is-mine/g)||[]).length,1);assert.equal((html.match(/MOI/g)||[]).length,1);
+  assert.equal((html.match(/global-row is-mine/g)||[]).length,1);assert.equal((html.match(/MOI/g)||[]).length,1);
   assert.doesNotMatch(views.globalList({ratings:[r]}),/is-mine/);
+});
+
+test('onglet Pilotes : podium, filtres de niveau, ma position, sans équipe, tous les pilotes',()=>{
+  const mk=(i,level)=>({id:'S:'+i,name:'Pilote '+i,team:'Écurie secrète '+i,level,count:6,provisional:true,conductReviewed:0,windowCount:6,score:90-i});
+  const ratings=Array.from({length:14},(_,i)=>mk(i+1,i<3?1:2));
+  const everyone=()=>[...ratings.map(r=>({id:r.id,name:r.name,count:r.count})),{id:'S:99',name:'Zoé',count:2}];
+  const html=views.globalList({ratings,everyone},{myId:'S:5'});
+  assert.doesNotMatch(html,/Écurie secrète/,'aucune équipe dans le Global');
+  assert.match(html,/class="panel podium"/);assert.match(html,/podium-step podium-1/);
+  assert.match(html,/data-level-filter="1" aria-pressed="false">N1 Élite · 3/);assert.match(html,/data-level-filter="2" aria-pressed="false">N2 Confirmé · 11/);
+  assert.match(html,/class="my-position"[^>]*><span class="my-position-rank"><b>5ᵉ<\/b><small>sur 14<\/small>/);
+  assert.equal((html.match(/on-podium/g)||[]).length,3);assert.equal((html.match(/row-extra/g)||[]).length,2);assert.match(html,/Afficher les 2 suivants/);
+  assert.match(html,/data-global-panel="all" hidden/);assert.match(html,/Zoé<\/strong><\/span><small>Pas encore classé · 2 courses sur 5/);
+  assert.match(html,/placeholder="Rechercher un pilote"/);
+});
+
+test('fiche Global : en-tête sans équipe, rang, palmarès et équipe par course dans l’historique',()=>{
+  const r={id:'S:1',name:'Alice',team:'Équipe Global',level:2,count:7,provisional:true,conductReviewed:0,conductPending:0,windowCount:7,retainedCount:7,score:76,details:{regularite:53,proprete:100,vitesse:83,resultats:70},window:[],jokers:[]};
+  const rows=[{date:'2026-10-21',track:'mid_ohio',eventName:'Lola',eventSlug:'lola',team:'Ecurie A',position:1,grid:1,delta:0,collisions:0,best:91000,fastest:true},{date:'2026-10-14',track:'sebring',eventName:'Lola',eventSlug:'lola',team:'Ecurie A',position:5,grid:22,delta:17,collisions:0,best:92000}];
+  const html=views.profile(r,r,rows,{global:true,rank:5,total:23,highlights:{rivals:[],bestPodium:1,bestTop:2}});
+  const hero=html.split('profile-jump')[0];
+  assert.doesNotMatch(hero,/Équipe Global|Ecurie A/);assert.match(hero,/Niveau 2 · Confirmé · 1 événement/);assert.match(hero,/<b>5ᵉ<\/b><small>sur 23/);assert.match(hero,/Provisoire · 7 \/ 40 courses/);assert.match(hero,/<!--profile-actions-->/);
+  assert.match(html,/<div class="palmares-tiles"><div><b>1<\/b><small>victoire<\/small><\/div><div><b>1<\/b><small>podium<\/small><\/div><div><b>1<\/b><small>pole<\/small><\/div><div><b>1<\/b><small>meilleur tour<\/small>/);
+  assert.match(html,/Δ \+17 · Ecurie A/);assert.match(html,/class="race-result"[^>]*><b>P5<\/b><small class="up">▲ \+17/);
+});
+
+test('profil Global : tous les pilotes et meilleurs tours sur les vraies données',()=>{
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/global-rating.js','assets/entrant-roles.js','assets/trueskill-rating.js','assets/trueskill-gdsp.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),mobile);
+  const computed=mobile.gdspMobileProfiles.global([{slug:'lola',name:'Lola',kind:'championship',points_config:{},data:{sessions:lolaSessions()}}],{});
+  const all=computed.everyone();assert.ok(all.length>=computed.ratings.length);assert.ok(all.every(x=>x.count>=1));
+  const ponge=computed.ratings.find(r=>r.name==='Thomas PONGE'),rows=computed.history(ponge.id);
+  assert.ok(rows.some(r=>r.fastest));assert.ok(rows.every(r=>typeof r.team==='string'));
 });

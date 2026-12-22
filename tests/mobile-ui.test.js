@@ -110,7 +110,7 @@ test('global mobile : chargement de tous les événements et refus d’un classe
     throw Error(url);
   });
   let input;b.sandbox.window.gdspMobileProfiles={global:(ev,hidden)=>{input={ev,hidden};return {ratings:[],history:()=>[]};}};
-  await tick();b.sandbox.location.hash='#global';await b.listeners.hashchange();assert.match(b.content.innerHTML,/Classement pilotes/);assert.equal(input.ev.length,2);assert.equal(input.hidden.hidden,true);
+  await tick();b.sandbox.location.hash='#global';await b.listeners.hashchange();assert.match(b.content.innerHTML,/Classement Global · tous événements/);assert.equal(input.ev.length,2);assert.equal(input.hidden.hidden,true);
   fail=true;b.sandbox.location.hash='#global-driver=un';await b.listeners.hashchange();assert.match(b.content.innerHTML,/tous les événements n’ont pas pu être chargés/);assert.doesNotMatch(b.content.innerHTML,/Pas encore assez de données/);
 });
 test('fiches pilotes : itinéraire événement et identifiant encodé',async()=>{
