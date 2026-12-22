@@ -108,3 +108,26 @@ test('profil Global : tous les pilotes et meilleurs tours sur les vraies donnée
   const ponge=computed.ratings.find(r=>r.name==='Thomas PONGE'),rows=computed.history(ponge.id);
   assert.ok(rows.some(r=>r.fastest));assert.ok(rows.every(r=>typeof r.team==='string'));
 });
+
+test('tendances depuis la dernière manche : flèches dans la liste, ma position et la fiche ; bandes GDSP',()=>{
+  const mk=(i)=>({id:'S:'+i,name:'P'+i,level:2,count:6,provisional:false,conductReviewed:6,windowCount:6,score:90-i});
+  const ratings=[1,2,3,4,5].map(mk),byId={'S:1':0,'S:2':2,'S:3':-1,'S:4':null,'S:5':4};
+  const html=views.globalList({ratings,rankTrend:()=>({since:'2026-09-21',byId})},{myId:'S:5'});
+  assert.match(html,/<span class="trend up"><span aria-hidden="true">▲ 2<\/span><span class="sr-only">en hausse de 2 places depuis la dernière manche/);
+  assert.match(html,/<span class="trend down"><span aria-hidden="true">▼ 1<\/span>/);assert.match(html,/<span class="trend new">nouveau<\/span>/);assert.match(html,/<span class="trend flat">/);
+  assert.match(html,/5 \/ 100|· <span class="trend up"><span aria-hidden="true">▲ 4 places<\/span>/);
+  assert.doesNotMatch(views.globalList({ratings}),/class="trend/,'sans données, pas de flèche');
+  const r={...mk(1),details:{regularite:50,proprete:50,vitesse:50,resultats:50},window:[],jokers:[],retainedCount:6};
+  assert.match(views.profile(r,r,[],{global:true,rank:5,total:23,trend:3}),/sur 23 <span class="trend up"><span aria-hidden="true">▲ 3<\/span>/);
+  const src=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
+  assert.match(src,/<section class="hero">\$\{GDSP_STRIPES\}/);assert.match(src,/class="event-card gdsp-band"/);
+});
+
+test('tendances calculées sur les vraies données (classement d’avant la dernière manche)',()=>{
+  const mobile={console,Map,Set,Date,Math,Promise};mobile.window=mobile;vm.createContext(mobile);
+  for(const file of ['assets/global-rating.js','assets/entrant-roles.js','assets/trueskill-rating.js','assets/trueskill-gdsp.js','mobile/profile-engine.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),mobile);
+  const computed=mobile.gdspMobileProfiles.global([{slug:'lola',name:'Lola',kind:'championship',points_config:{},data:{sessions:lolaSessions()}}],{});
+  const t=computed.rankTrend();assert.match(t.since,/^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(Object.keys(t.byId).sort().join(),computed.ratings.map(r=>r.id).sort().join());assert.ok(Object.values(t.byId).some(v=>Number.isInteger(v)),'au moins une tendance chiffrée');
+  assert.ok(Object.values(t.byId).every(v=>v===null||Number.isInteger(v)));
+});

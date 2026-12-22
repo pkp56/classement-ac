@@ -499,6 +499,16 @@ function globalEveryone(ratings){
  }
  return [...seen.values()].map(x=>({id:x.id,name:ranked.get(x.id)?.name||x.name,count:ranked.get(x.id)?.count??x.keys.size})).sort((a,b)=>a.name.localeCompare(b.name,'fr',{sensitivity:'base'})||String(a.id).localeCompare(String(b.id)));
 }
+// Tendance : places gagnées ou perdues depuis la dernière manche, c'est-à-dire par rapport au
+// classement Global calculé sans le dernier jour de course. null = pas encore classé avant.
+function globalRankTrend(ratings){
+ const latest=Math.max(-Infinity,...globalPerformanceRecords().map(r=>r.ts).filter(Number.isFinite));
+ if(!Number.isFinite(latest))return {since:null,byId:{}};
+ const day=new Date(latest);day.setUTCHours(0,0,0,0);const since=day.getTime()-1,before=GDSPGlobalRating.aggregate(globalPerformanceRecords(since),{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});
+ const prev=new Map(before.map((r,i)=>[r.id,i+1])),byId={};
+ (ratings||[]).forEach((r,i)=>{byId[r.id]=prev.has(r.id)?prev.get(r.id)-(i+1):null;});
+ return {since:new Date(since).toISOString().slice(0,10),byId};
+}
 function historyFromGroups(groups,id,sortedSessions){
  const history=[];
  groups.forEach(rd=>{
@@ -537,7 +547,7 @@ root.gdspMobileProfiles={
   const ratings=globalPerformanceRatings();const groups=[];
   for(const ev of events){if(!(eventGlobalWeight(ev)>0))continue;groupSessionsByDate(ev.data.sessions).forEach((rd,i)=>groups.push({...rd,roundIndex:i,penMap:ev.data.penMap||{},eventName:ev.name,eventSlug:ev.slug}));}
   groups.sort((a,b)=>a.date.localeCompare(b.date));
-  return {ratings,history:id=>historyFromGroups(groups,id,false),rhythm:id=>rhythmFromGroups(groups,id),reperes:id=>{const rating=ratings.find(x=>x.id===id);return rating?summarizeGlobalProfileRaces(rating.window,globalProfileRaceFacts(id)):null;},highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trend:id=>GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}),trueskill:trueSkillExperiment(),everyone:()=>globalEveryone(ratings)};
+  return {ratings,history:id=>historyFromGroups(groups,id,false),rhythm:id=>rhythmFromGroups(groups,id),reperes:id=>{const rating=ratings.find(x=>x.id===id);return rating?summarizeGlobalProfileRaces(rating.window,globalProfileRaceFacts(id)):null;},highlights:id=>GDSPGlobalRating.profileHighlights(events,id,{groupSessionsByDate,sortSessionForPerf,eventGlobalWeight,hidden:globalHidden}),trend:id=>GDSPGlobalRating.profileTrend(id,globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden}),trueskill:trueSkillExperiment(),everyone:()=>globalEveryone(ratings),rankTrend:()=>globalRankTrend(ratings)};
  }
 };
 })(typeof window!=='undefined'?window:globalThis);
