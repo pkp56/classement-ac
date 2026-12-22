@@ -235,3 +235,8 @@ GDSP-Backups/
 *.tmp
 *.orig
 data/race-control-engine/
+
+# Appli Windows GDSP Race Control (Electron)
+tools/race-control-app/node_modules/
+tools/race-control-app/dist/
+!tools/race-control-app/build/

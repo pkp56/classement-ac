@@ -4,7 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GDSP Race Control</title>
-  <link rel="stylesheet" href="/race-control/app.css?v=7" />
+  <meta name="theme-color" content="#102a32" />
+  <link rel="manifest" href="/race-control/rc.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
+  <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
+  <link rel="stylesheet" href="/race-control/app.css?v=8" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -21,6 +25,7 @@
       <button type="button" data-tab="editor">Éditeur</button>
       <button type="button" data-tab="servers">Serveurs</button>
       <button type="button" data-tab="journal">Journal</button>
+      <button type="button" id="installBtn" class="install" hidden>Installer l’appli</button>
     </nav>
   </header>
 
@@ -46,6 +51,11 @@
         </div>
         <p class="hint">Un événement réunit circuit, voitures, séances, météo, règles et script Race Control. Lance-le sur CM1 ou CM2.</p>
         <div id="eventList" class="list"></div>
+      </div>
+      <div class="card" id="installHint" hidden>
+        <h2>Appli Windows</h2>
+        <p class="hint">Sur un autre PC (celui du réseau local compris) : télécharge <b>GDSP Race Control.exe</b> sur la <a href="https://github.com/pkp56/classement-ac/releases" target="_blank" rel="noopener">page des versions du dépôt</a> (version « GDSP Race Control pour Windows »), lance-le, garde l’adresse <b id="installUrl"></b> et connecte-toi avec ton identifiant admin. Il s’ouvre dans sa propre fenêtre, avec son icône dans la barre des tâches.</p>
+        <p class="hint">Utilise l’adresse https du site, pas l’adresse IP du PC serveur : la connexion admin n’est acceptée qu’en https.</p>
       </div>
     </section>
 
@@ -263,6 +273,6 @@
   <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=1"></script>
-  <script src="/race-control/rc-console.js?v=7"></script>
+  <script src="/race-control/rc-console.js?v=8"></script>
 </body>
 </html>

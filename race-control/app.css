@@ -85,3 +85,4 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 .ah-table th { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; white-space: nowrap; }
 .ah-table td { padding: 4px 0; }
 @media (max-width: 640px) { .ah-table th { white-space: normal; } }
+.tabs button.install { background: transparent; border-style: dashed; color: var(--gold); border-color: var(--gold); }

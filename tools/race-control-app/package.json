@@ -1,0 +1,26 @@
+{
+  "name": "gdsp-race-control",
+  "productName": "GDSP Race Control",
+  "version": "1.0.0",
+  "description": "GDSP Race Control : événements serveur, CM1/CM2, Race Control et export AssettoHosting, dans sa propre fenêtre.",
+  "main": "main.js",
+  "private": true,
+  "author": "GDSP",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "org.gdsp.racecontrol",
+    "productName": "GDSP Race Control",
+    "files": ["main.js", "settings.html", "settings-preload.js", "build/tray.png", "package.json"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": ["portable"], "icon": "build/icon.png" },
+    "portable": { "artifactName": "GDSP-Race-Control-${version}.exe" }
+  }
+}
