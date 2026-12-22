@@ -2050,6 +2050,55 @@ function removeEventSportingRule(index){
   if(box)box.innerHTML=renderEventSportingRuleRows(rows);
 }
 function eventLayoutFormIds(){return layoutFormIds('evlay-');}
+// ---------- Classement par rang : réglage par événement ----------
+let rankAdminLevelsLoading=false;
+function renderRankRankingEditor(){
+  const raw=eventContext&&eventContext.data&&eventContext.data.rankRanking;
+  const cfg=raw&&typeof raw==='object'?raw:{};
+  const levels=rankLiveLevels();
+  if(!levels&&!rankAdminLevelsLoading){
+    rankAdminLevelsLoading=true;
+    loadAllEventsData().catch(()=>false).finally(()=>{rankAdminLevelsLoading=false;if(page==='admin'&&rankLiveLevels())render();});
+  }
+  const drivers=(typeof eventDrivers==='function'?eventDrivers():[]).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const rows=drivers.map(d=>{
+    const e=rankEntryFor(cfg,levels,d.id,d.name),key=rankNameKey(d.name),manual=cfg.overrides&&cfg.overrides[key]||'';
+    const auto=levels?(e.level&&e.level<=2?'1-2':'3-4'):'…';
+    const levelCell=!levels?'<span class="muted">Calcul…</span>':e.level?levelBadge(e.level,20)+' Niveau '+e.level:'<span class="muted">Sans niveau</span>';
+    return `<tr><td>${esc(d.name)}</td><td>${levelCell}</td><td><select data-rank-override="${esc(key)}" aria-label="Catégorie de ${esc(d.name)}"><option value=""${manual?'':' selected'}>Automatique (${auto})</option><option value="haut"${manual==='haut'?' selected':''}>Rangs 1-2</option><option value="bas"${manual==='bas'?' selected':''}>Rangs 3-4</option></select></td></tr>`;
+  }).join('');
+  return `<div id="rank-ranking-section" style="margin-top:18px;padding-top:14px;border-top:1px dashed #d8ccb4">
+    <div class="adm-subhead"><div><div class="eyebrow">Classements · cet événement</div><h3>Classement par rang (niveau Global)</h3></div><span class="tag ${cfg.enabled?'live':''}">${cfg.enabled?'Affiché':'Désactivé'}</span></div>
+    <p class="note">Ajoute l’onglet « Par rang » aux Classements : rangs 1-2 (Élite &amp; Confirmé) ensemble, rangs 3-4 (Intermédiaire &amp; Débutant) ensemble. La catégorie suit le <b>niveau Global actuel</b> de chaque pilote. Un pilote sans niveau Global court en rangs 3-4. Tu peux forcer la catégorie d’un pilote ci-dessous.</p>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer"><input id="rank-enabled" type="checkbox" ${cfg.enabled?'checked':''} style="width:auto;margin:0"> Afficher le classement par rang</label>
+      <label style="display:flex;align-items:center;gap:8px;flex-direction:row">Joker de ce classement : meilleures manches retenues <input id="rank-joker" type="number" min="0" max="30" step="1" value="${esc(String(Number(cfg.jokerCount)||0))}" style="width:70px"> <small class="muted">(0 = toutes)</small></label>
+    </div>
+    ${rows?`<details style="margin-top:8px"${Object.keys(cfg.overrides||{}).length?' open':''}><summary>Catégorie des pilotes de l’événement (${drivers.length})</summary><div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Niveau Global actuel</th><th>Catégorie</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:'<p class="note">Les pilotes apparaîtront ici après la première importation ou l’inscription.</p>'}
+    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn small" onclick="saveRankRanking()">💾 Enregistrer le classement par rang</button>
+      <span id="rank-status" class="muted" role="status"></span>
+    </div>
+  </div>`;
+}
+async function saveRankRanking(){
+  if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
+  const setStatus=(text,error)=>{const el=document.getElementById('rank-status');if(el){el.textContent=text;el.style.color=error?'var(--red)':'';}};
+  const enabled=!!document.getElementById('rank-enabled')?.checked;
+  const jokerCount=Math.max(0,Math.min(30,Math.round(Number(document.getElementById('rank-joker')?.value)||0)));
+  // Seuls les pilotes affichés sont modifiés ; les autres choix enregistrés restent.
+  const edits=[...document.querySelectorAll('[data-rank-override]')].map(el=>[el.dataset.rankOverride,el.value]);
+  setStatus('Enregistrement…');
+  try{
+    await saveEventHomePatch(currentSlug,data=>{
+      const prev=data.rankRanking&&typeof data.rankRanking==='object'?data.rankRanking:{};
+      const overrides={...(prev.overrides&&typeof prev.overrides==='object'?prev.overrides:{})};
+      for(const [key,value] of edits){if(value==='haut'||value==='bas')overrides[key]=value;else delete overrides[key];}
+      data.rankRanking={...prev,enabled,jokerCount,overrides};
+    },enabled?'✓ Classement par rang enregistré.':'✓ Classement par rang désactivé.');
+    setStatus('✓ Enregistré.');
+  }catch(e){setStatus('✗ Non enregistré : '+(e&&e.message?e.message:e),true);}
+}
 function renderEventLayoutEditor(){
   const own=eventContext&&eventContext.data&&eventContext.data.layout&&typeof eventContext.data.layout==='object'?eventContext.data.layout:null;
   const cur=effectiveLayout(),g=cur.pilots;
@@ -2771,6 +2820,7 @@ function renderEventsAdmin(){
       <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
       <label style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
+      <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderRankRankingEditor()}</div>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>

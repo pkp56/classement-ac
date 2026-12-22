@@ -1591,14 +1591,85 @@ function pointsAdjCell(val){
 // ---------- Classements ----------
 // calculate() est défini par patches-v71.js (moteur de résultats partagé).
 function meritRows(){let rs=rounds(),ds=calculate();ds.sort((a,b)=>b.meritTotal-a.meritTotal||a.name.localeCompare(b.name));const isL=!eventContext||eventContext.slug===LEGACY_DEFAULT_SLUG||eventContext.slug===ACTIVE_LOLA_SLUG;const carCol=isL?'Voiture':'Modèle';return table(['Pos.','N°','Pilote',carCol,...rs.map(x=>'M'+x.number),'Total mérite'],ds.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td>${driverFlag(d.id)}<b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.merit.map(p=>`<td>${p}</td>`).join('')}<td><b>${d.meritTotal}</b></td></tr>`))}
+// ---------- Classement par rang (catégories issues du niveau Global) ----------
+// Deux catégories : rangs 1-2 (Élite & Confirmé) et rangs 3-4 (Intermédiaire &
+// Débutant), d'après le niveau Global du moment (recalculé en continu).
+// L'organisation peut forcer la catégorie d'un pilote (data.rankRanking.overrides).
+// Ce classement a son propre Joker ; le classement général compte tout.
+const RANK_GROUPS=[
+  {id:'haut',label:'Rangs 1-2 · Élite & Confirmé',levels:[1,2]},
+  {id:'bas',label:'Rangs 3-4 · Intermédiaire & Débutant',levels:[3,4]}
+];
+function rankNameKey(name){return String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('fr');}
+function rankRankingConfig(ev){
+  const ctx=ev||eventContext;
+  const c=ctx&&ctx.data&&ctx.data.rankRanking;
+  return c&&typeof c==='object'&&c.enabled?c:null;
+}
+// Niveaux Global actuels, indexés par identifiant et par nom. null tant que
+// tous les événements ne sont pas chargés (le Global en a besoin).
+let rankLevelsMemo={key:'',value:null};
+function rankLiveLevels(){
+  if(!backendMulti)return {byId:{},byName:{}};
+  if(events.some(ev=>!ev.__loaded))return null;
+  const key=events.map(ev=>ev.slug+'@'+(ev.updated_at||'')).join('|')+'#'+Object.keys(globalHidden||{}).length;
+  if(rankLevelsMemo.key===key&&rankLevelsMemo.value)return rankLevelsMemo.value;
+  const value={byId:{},byName:{}};
+  for(const r of globalPerformanceRatings()){value.byId[r.id]=r.level;value.byName[rankNameKey(r.name)]=r.level;}
+  rankLevelsMemo={key,value};
+  return value;
+}
+// Catégorie d'un pilote : choix de l'organisation (par nom), sinon niveau Global
+// actuel (identifiant puis nom), sinon rangs 3-4 (pas encore de niveau Global).
+function rankEntryFor(cfg,levels,id,name){
+  const key=rankNameKey(name),manual=cfg.overrides&&cfg.overrides[key];
+  const found=levels?(levels.byId[id]??levels.byName[key]):undefined;
+  const level=Number.isInteger(found)?found:null;
+  if(manual==='haut'||manual==='bas')return {group:manual,level,manual:true};
+  return {group:level&&level<=2?'haut':'bas',level,manual:false};
+}
+function rankJokerTotal(roundScores,count){
+  const scores=(Array.isArray(roundScores)?roundScores:[]).filter(Number.isFinite);
+  const keep=Number(count)>0?Math.min(Number(count),scores.length):scores.length;
+  return [...scores].sort((a,b)=>b-a).slice(0,keep).reduce((sum,n)=>sum+n,0);
+}
+function rankRankingGroups(ds,cfg,levels){
+  const count=Number(cfg.jokerCount)||0;
+  return RANK_GROUPS.map(g=>({...g,drivers:ds.map(d=>({...d,rank:rankEntryFor(cfg,levels,d.id,d.name),rankTotal:rankJokerTotal(d.rounds,count)+(d.pointsAdj||0)}))
+    .filter(d=>d.rank.group===g.id)
+    .sort((a,b)=>b.rankTotal-a.rankTotal||b.total-a.total||a.name.localeCompare(b.name))}));
+}
+let rankLevelsLoading=false,rankLevelsFailed=false;
+function retryRankLevels(){rankLevelsFailed=false;render();}
+function rankRankingHtml(ds,r,cfg){
+  const levels=rankLiveLevels();
+  if(!levels){
+    if(rankLevelsFailed)return '<p class="note" role="alert">Niveaux Global indisponibles : tous les événements n’ont pas pu être chargés. <button class="btn secondary small" onclick="retryRankLevels()">Réessayer</button></p>';
+    if(!rankLevelsLoading){
+      rankLevelsLoading=true;
+      loadAllEventsData().catch(()=>false).finally(()=>{rankLevelsLoading=false;rankLevelsFailed=events.some(ev=>!ev.__loaded);if(ranktab==='rang')render();});
+    }
+    return '<p class="note">Calcul des niveaux Global…</p>';
+  }
+  const count=Number(cfg.jokerCount)||0;
+  const hasAdj=ds.some(d=>d.pointsAdj);
+  const sections=rankRankingGroups(ds,cfg,levels).map(g=>`<h3 style="margin-top:18px">${esc(g.label)} <span class="muted" style="font-size:13px;font-weight:400">· ${g.drivers.length} pilote${g.drivers.length>1?'s':''}</span></h3>`
+    +(g.drivers.length?table(['Pos.','N°','Pilote','Voiture',...r.map(x=>'M'+x.number),...(hasAdj?['Ajust.']:[]),count?`Total (${count} meill.)`:'Total'],
+      g.drivers.map((d,i)=>`<tr><td class="pos">${i+1}</td><td>${number(d.name)}</td><td>${driverFlag(d.id)}${d.rank.level?levelBadge(d.rank.level,22)+' ':''}<b>${esc(d.name)}</b><br><span class="muted">${esc(d.team)}</span></td><td>${car(d.name,d.id)}</td>${d.rounds.map(p=>`<td>${p}</td>`).join('')}${hasAdj?pointsAdjCell(d.pointsAdj):''}<td><b>${d.rankTotal}</b></td></tr>`))
+      :'<p class="note">Aucun pilote dans cette catégorie pour le moment.</p>')).join('');
+  return `<p class="note">Catégories d'après le niveau Global actuel : rangs 1-2 ensemble, rangs 3-4 ensemble. Un pilote peut changer de catégorie si son niveau évolue ; un pilote sans niveau Global court en rangs 3-4, sauf choix de l'organisation. ${count?`Les ${count} meilleures manches comptent pour ce classement ; le classement général garde toutes les manches.`:'Toutes les manches comptent.'}</p>${sections}`;
+}
 function ranking(){
   if(backendMulti&&!eventContext)return hub();
   const jokerOn=jokerEnabled();
   if(ranktab==='joker'&&!jokerOn)ranktab='pilotes';
+  const rankCfg=rankRankingConfig();
+  if(ranktab==='rang'&&!rankCfg)ranktab='pilotes';
   let ds=calculate(),r=rounds(),value=ranktab==='joker'?'joker':'total';
-  let tabshtml=tabs([['pilotes','Pilotes'],...(jokerOn?[['joker',jokerTabLabel()]]:[]),['equipes','Équipes'],['merite','Trophée du mérite']],ranktab,'showrank');
+  let tabshtml=tabs([['pilotes','Pilotes'],...(jokerOn?[['joker',jokerTabLabel()]]:[]),['equipes','Équipes'],...(rankCfg?[['rang','Par rang']]:[]),['merite','Trophée du mérite']],ranktab,'showrank');
   const shareRankBtn=`<button type="button" class="btn secondary small" onclick="downloadRankingDiscordCard()">📸 Fiche Classement (Discord PNG)</button>`;
   if(ranktab==='merite')return `${head('classements','La course aux points','Pilotes, équipes et Trophée du mérite.')}${tabshtml}<div class="panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>Trophée du mérite</h2>${shareRankBtn}</div><p class="note">Course terminée, meilleur tour en course, meilleur temps en course qu'en qualification, progression depuis la grille, résultat meilleur que son classement général à partir de la manche 2, et absence de pénalité post-course. Les manches d'une heure rapportent le double.</p>${meritRows()}</div>`;
+  if(ranktab==='rang')return `${head('classements','La course aux points','Pilotes, équipes et classement par rang.')}${tabshtml}<div class="panel"><h2>Classement par rang</h2>${rankRankingHtml(ds,r,rankCfg)}</div>`;
   let rows;
   if(ranktab==='equipes'){
     let teams=new Map;
@@ -4926,7 +4997,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=17'];
+const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=18'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
