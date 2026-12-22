@@ -447,19 +447,57 @@ function submitChampPointsAdj(sign){
   addChampionshipPoints(drvId,delta,note);
 }
 function removeAdjustment(key){delete penMap[key];saveState();render()}
+// Circuits proposés dans les menus du calendrier : catalogue des mods du PC serveur.
+async function calendarTrackCatalog(){
+  if(!localModsCatalog&&adminAuth){
+    try{const r=await apiGet('/api/admin/local-mods');const d=await r.json().catch(()=>null);if(r.ok&&d)localModsCatalog=d;}catch(_){}
+  }
+  const list=Array.isArray(localModsCatalog?.tracks)?localModsCatalog.tracks.filter(t=>t&&t.id):[];
+  return list.slice().sort((x,y)=>String(x.name||x.id).localeCompare(String(y.name||y.id),'fr'));
+}
+function calendarTrackFields(catalog,label){
+  const options=[...catalog.map(t=>({value:t.id,label:(t.name||t.id)+(t.name&&t.name!==t.id?' · '+t.id:'')})),{value:'__other',label:'Autre circuit (nom du dossier)…'}];
+  return [
+    {key:'track',label,type:'select',value:catalog.length?catalog[0].id:'__other',options},
+    {key:'other',label:'Nom du dossier du circuit (plusieurs : séparés par des virgules)',placeholder:'ex. spa_1970 ou ks_monza66/junior',when:v=>v.track==='__other'}
+  ];
+}
+function calendarTrackEntries(form,catalog){
+  const pick=String(form.track||'').trim(),found=catalog.find(t=>t.id===pick);
+  if(found)return [{id:found.id,trackId:found.trackId,layoutId:found.layoutId||'',trackName:found.name||'',country:found.country||'',length:found.length||''}];
+  const raw=pick==='__other'?String(form.other||''):pick;
+  return raw.split(',').map(x=>x.trim()).filter(Boolean).map(t=>({track:t}));
+}
 async function addRound(){
-  const form=await adminForm({title:'Ajouter une manche',submit:'Ajouter',fields:[
-    {key:'d',label:'Date (AAAA-MM-JJ) ?',value:'2026-11-18',required:true,placeholder:'2027-01-20'},
-    {key:'raw',label:'Circuit(s) séparés par des virgules (ex: spa_1970 ou spa_1970, monza) ?',value:'spa_1970',required:true},
+  const catalog=await calendarTrackCatalog();
+  const today=new Date().toISOString().slice(0,10);
+  const form=await adminForm({title:'Ajouter une manche',submit:'Ajouter',intro:catalog.length?'':'Catalogue des circuits indisponible : saisis le nom du dossier du circuit.',fields:[
+    {key:'d',label:'Date de la manche',type:'date',value:today,required:true},
+    ...calendarTrackFields(catalog,'Circuit'),
     {key:'fmt',label:'Format de la manche',type:'select',value:'',options:[{value:'',label:'Non précisé (modifiable ensuite)'},...eventRoundFormatChoices().map(v=>({value:v,label:v}))]}]});
   if(!form)return;
-  const d=String(form.d).trim(),raw=String(form.raw);if(!d||!raw)return;
-  const entries=raw.split(',').map(s=>s.trim()).filter(Boolean).map(t=>({track:t}));
-  if(!entries.length)return;
+  const d=String(form.d||'').trim().slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){adminNotice('Choisis une date valide.');return;}
+  const entries=calendarTrackEntries(form,catalog);
+  if(!entries.length){adminNotice('Choisis un circuit.');return;}
   customCalendar=customCalendar||{};
   customCalendar[d]=mergeCalendarRoundTracks(customCalendar[d],entries);
-  const fmt=String(form.fmt||'').trim().slice(0,100),key=d.slice(0,10);
-  if(fmt&&eventContext){eventContext.data=eventContext.data||{};eventContext.data.roundFormats={...(eventContext.data.roundFormats||{}),[key]:fmt};}
+  const fmt=String(form.fmt||'').trim().slice(0,100);
+  if(fmt&&eventContext){eventContext.data=eventContext.data||{};eventContext.data.roundFormats={...(eventContext.data.roundFormats||{}),[d]:fmt};}
+  saveState();render();
+}
+// Change la date d'une manche programmée (son format suit).
+async function movePlannedRound(dateKey){
+  if(!customCalendar||!customCalendar[dateKey])return;
+  const form=await adminForm({title:'Date de la manche',submit:'Enregistrer',fields:[{key:'d',label:'Nouvelle date',type:'date',value:String(dateKey).slice(0,10),required:true}]});
+  if(!form)return;
+  const d=String(form.d||'').trim().slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){adminNotice('Choisis une date valide.');return;}
+  if(d===dateKey)return;
+  const entry=customCalendar[dateKey];delete customCalendar[dateKey];
+  customCalendar[d]=mergeCalendarRoundTracks(customCalendar[d],calendarRoundTracks(entry));
+  const formats=eventContext?.data?.roundFormats;
+  if(formats&&typeof formats==='object'&&formats[String(dateKey).slice(0,10)]){const next={...formats};if(!next[d])next[d]=next[String(dateKey).slice(0,10)];delete next[String(dateKey).slice(0,10)];eventContext.data.roundFormats=next;}
   saveState();render();
 }
 // Formats proposés pour une manche : ceux du règlement, sinon les formats courants.
@@ -484,9 +522,10 @@ async function setRoundFormat(dateKey){
 }
 async function addCircuitToPlannedRound(dateKey){
   if(!dateKey)return;
-  const raw=await adminAsk('Ajouter un ou plusieurs circuits à cette manche (séparés par des virgules) :','');
-  if(!raw)return;
-  const entries=raw.split(',').map(s=>s.trim()).filter(Boolean).map(t=>({track:t}));
+  const catalog=await calendarTrackCatalog();
+  const form=await adminForm({title:'Ajouter un circuit à cette manche',submit:'Ajouter',fields:calendarTrackFields(catalog,'Circuit')});
+  if(!form)return;
+  const entries=calendarTrackEntries(form,catalog);
   if(!entries.length)return;
   customCalendar=customCalendar||{};
   customCalendar[dateKey]=mergeCalendarRoundTracks(customCalendar[dateKey],entries);
@@ -3426,7 +3465,7 @@ function admin(){
         const chips=tracksList.length>1
           ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
           :'';
-        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(calendarRoundLabel(val))} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div></div>`;
+        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(calendarRoundLabel(val))} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div></div>`;
       }).join('')
     :'';
   const roundCards=rs.map((r,i)=>{
@@ -4417,7 +4456,7 @@ function adminForm({title='',intro='',fields=[],submit='Valider',cancel='Annuler
         for(const o of f.options||[]){const b=document.createElement('button');b.type='button';b.className='btn secondary small';b.textContent=o.label;b.dataset.choice=o.value;
           b.addEventListener('click',()=>{el.dataset.value=o.value;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));sync();});el.appendChild(b);}
       }
-      else{el=document.createElement('input');el.type=f.type==='number'?'number':(f.type==='checkbox'?'checkbox':'text');if(f.step)el.step=f.step;}
+      else{el=document.createElement('input');el.type=['number','checkbox','date'].includes(f.type)?f.type:'text';if(f.step)el.step=f.step;}
       if(f.placeholder&&'placeholder' in el)el.placeholder=f.placeholder;
       const v=initial(f);
       if(f.type==='checkbox')el.checked=!!v;
