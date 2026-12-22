@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=253/);
+  assert.match(indexSource, /site\.js\?v=254/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=253/);
+  assert.match(indexSource, /site\.js\?v=254/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4905,4 +4905,17 @@ test('Calendrier : chaque circuit ajouté à une manche reçoit sa fiche Circuit
   assert.deepEqual(imported,['thruxton']);
   const rows=JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>[r.trackId,r.round]))',sandbox));
   assert.deepEqual(rows,[['rj_goodwood_circuit',3],['thruxton',3]],'la 2e fiche rejoint la même manche');
+});
+
+test('Calendrier : le bouton ↻ relit une fiche Circuit et dit pourquoi elle reste partielle',async()=>{
+  const notices=[];
+  const {sandbox}=makeBrowser(undefined,(url,opts)=>{
+    if(url==='/api/admin/circuits/import-local'&&opts.method==='POST')return response({error:'Circuit absent du PC serveur : laguna60s'},404);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=false;backendMulti=true;currentSlug=currentSlug||'x';customCalendar={'2027-04-07':[{track:'a'},{track:'laguna60s'}]}",sandbox);
+  sandbox.adminNotice=m=>notices.push(m);
+  vm.runInContext('adminNotice=globalThis.adminNotice',sandbox);
+  await vm.runInContext("reimportCalendarFiche('2027-04-07',1)",sandbox);
+  assert.match(notices.join('\n'),/laguna60s : Circuit absent du PC serveur/);
 });
