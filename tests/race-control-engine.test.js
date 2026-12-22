@@ -246,3 +246,61 @@ test('Éditeur complet : grille, séances, météo, piste, mot de passe d’év�
   assert.equal((await store.getWithSecrets(copy.id)).rules.password, 'pilotes');
   assert.equal((await store.get(copy.id)).rules.password, '');
 });
+
+test('Race Control intégré : réglages dans l’événement, script /csp/rc/<id>.lua', async () => {
+  // Anciens événements (étapes 1-2) : l'adresse saisie est gardée.
+  assert.equal(normalizeEvent(EVENT).event.raceControl.mode, 'url');
+  assert.equal(normalizeEvent({ ...EVENT, raceControl: {} }).event.raceControl.mode, 'none');
+  assert.match(normalizeEvent({ ...EVENT, raceControl: { mode: 'url', scriptUrl: '' } }).error, /adresse du script/);
+  assert.match(normalizeEvent({ ...EVENT, raceControl: { mode: 'event', settings: { greenTrigger: 'bidon' } } }).error, /Réglages Race Control/);
+  const { event } = normalizeEvent({ ...EVENT, id: 'lola-spa', raceControl: { mode: 'event', scriptUrl: 'https://x.example/a.lua', settings: { paceKmh: 110, greenTrigger: 'auto', safetyCarKey: 'SC' } } });
+  assert.deepEqual(event.raceControl.settings, { paceKmh: 110, greenTrigger: 'auto', safetyCarKey: 'SC' });
+  assert.equal(event.raceControl.scriptUrl, '');
+  assert.equal(build.scriptUrlFor(event, { origin: 'https://gdsp.duckdns.org' }), 'https://gdsp.duckdns.org/csp/rc/lola-spa.lua');
+  assert.equal(build.scriptUrlFor(event, {}), '');
+  assert.equal(build.buildCspConfig(event, { origin: 'https://gdsp.duckdns.org' }), '[SCRIPT_1]\nSCRIPT=https://gdsp.duckdns.org/csp/rc/lola-spa.lua\n');
+  const csp = decodeWelcome(build.buildWelcome(event, { origin: 'https://gdsp.duckdns.org' }));
+  assert.match(JSON.stringify(csp), /csp\/rc\/lola-spa\.lua/);
+
+  // Route publique du script + adresse dans l'aperçu ; l'état donne l'empreinte attendue.
+  const dataDir = tmp();
+  const served = [];
+  const app = express(); app.use(express.json());
+  mountRaceControlEngine(app, {
+    verifyAdmin: async () => true, dataDir, platform: 'linux', publicOrigin: () => 'https://gdsp.example',
+    serveScript: (req, res, opts) => { served.push(opts); res.type('text/plain').send('-- script ' + opts.label); }
+  });
+  const srv = app.listen(0); const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    const save = await fetch(base + '/api/rc/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...EVENT, name: 'Lola RC', raceControl: { mode: 'event', settings: { paceKmh: 110 } } }) }).then(r => r.json());
+    assert.equal(save.event.id, 'lola-rc');
+    assert.equal(await fetch(base + '/csp/rc/lola-rc.lua').then(r => r.text()), '-- script Lola RC');
+    assert.deepEqual(served[0], { label: 'Lola RC', config: { paceKmh: 110 }, eventId: 'lola-rc' });
+    assert.equal((await fetch(base + '/csp/rc/inconnu.lua')).status, 404);
+    assert.equal((await fetch(base + '/csp/rc/..%2Fx.lua')).status, 404);
+    const state = await fetch(base + '/api/rc/state').then(r => r.json());
+    assert.equal(state.scriptOrigin, 'https://gdsp.example');
+    assert.equal(state.events[0].raceControl.configHash, require('../tools/race-control/presets').configHash({ paceKmh: 110 }));
+    const pv = await fetch(base + '/api/rc/servers/local2/preview?event=lola-rc').then(r => r.json());
+    assert.equal(pv.scriptUrl, 'https://gdsp.example/csp/rc/lola-rc.lua');
+  } finally { srv.close(); }
+});
+
+test('Réglages du script : la page couvre toutes les clés validées par le serveur', () => {
+  const vm = require('node:vm');
+  const presets = require('../tools/race-control/presets');
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'rc-settings.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'encoder.js'), 'utf8'), ctx);
+  const { KEY, ADVANCED } = ctx.window.GDSPRcSettings;
+  const fields = KEY.concat(...ADVANCED.map(g => g[1]));
+  const keys = fields.map(f => f[0]);
+  assert.equal(new Set(keys).size, keys.length, 'pas de doublon');
+  const known = new Set([...presets.INT01, ...Object.keys(presets.ENUMS), ...Object.keys(presets.RANGES), ...Object.keys(presets.STRING_MAX)]);
+  for (const k of known) assert.ok(keys.includes(k), k + ' absent de la page');
+  for (const [k, , type, opt] of fields) {
+    assert.ok(k in ctx.window.GDSPRaceEncoder.CFG_DEFAULTS, k + ' sans défaut');
+    if (type === 'enum' && presets.ENUMS[k]) for (const [v] of opt) assert.ok(presets.ENUMS[k].includes(v), k + '=' + v + ' refusé par le serveur');
+    if (type === 'num') assert.deepEqual([opt.min, opt.max], presets.RANGES[k], k + ' bornes');
+  }
+});

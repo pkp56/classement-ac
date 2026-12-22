@@ -44,3 +44,12 @@ Lancer et arrêter demandent Windows, `GDSP_AC_SERVER_ROOT` et
 - Piste : préréglages de gomme de Content Manager (`GRIP_PRESETS`) ou valeurs personnalisées (`DYNAMIC_TRACK`).
 - Mot de passe pour rejoindre : celui du serveur, aucun, ou propre à l'événement. Le mot de passe propre n'est jamais renvoyé à la page (`hasPassword`) ; laissé vide à la modification, il est gardé ; « Dupliquer » le recopie (`copyOf`). `getWithSecrets` sert seulement à l'aperçu masqué et au lancement.
 - Onglet Serveurs : « Réglages » modifie nom, ports, plugin live timing, mots de passe du serveur (vide = inchangé).
+
+## Étape 3 : Race Control intégré
+
+- `raceControl.mode` : `event` (script servi par le site avec les réglages de l'événement), `url` (adresse saisie, ex. ancien emplacement 1 à 4) ou `none`. Les événements sans mode gardent leur adresse (`url`) ou n'ont pas de script.
+- `raceControl.settings` : réglages du script qui diffèrent des valeurs d'origine (`race-control/encoder.js`), validés par `tools/race-control/presets.js` `normalizeConfig`.
+- Script public : `GET /csp/rc/<id>.lua` → même copie que les emplacements (`sendRaceScript` dans `app.js` : réglages injectés + `__GDSP_RS_SERVED__` avec `slot: 0` et le nom de l'événement).
+- Au lancement, l'adresse `PUBLIC_SITE_URL/csp/rc/<id>.lua` est écrite dans les options CSP du message d'accueil (refus si l'adresse publique est inconnue).
+- Page : réglages clés + « Avancé » (`race-control/rc-settings.js`), modèles (`GDSPRaceEncoder.PRESETS`), « Reprendre les réglages d'un emplacement ».
+- Onglet Serveurs : « Script en place » (état envoyé par le script, même nom de serveur ; réglages à jour si l'empreinte correspond à `configHash`) et dernières pénalités du serveur.

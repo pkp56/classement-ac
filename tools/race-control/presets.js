@@ -35,24 +35,25 @@ const MAX_KEYS = 120;
 const INT01 = new Set([
   'enabled', 'everySession', 'autoFormation', 'allowP1Green', 'hideHudWhenAppOpen',
   'showStartBanner', 'showCutCounter', 'debug', 'jumpEnabled', 'jumpRollingCatch',
-  'cutEnabled', 'cutEverySession', 'cutUseKunosInvalid', 'cutRepeatEvery',
-  'aiPaceFollow', 'aiPaceInLap', 'aiPaceDryRun', 'aiPaceCode', 'aiPaceLeadM',
-  'aiPaceKmh', 'safetyCarKey'
+  'cutEnabled', 'cutEverySession', 'cutUseKunosInvalid',
+  'aiPaceFollow', 'aiPaceInLap', 'aiPaceDryRun'
 ]);
 
+// Mêmes listes que les normChoice() de csp/rolling_start.lua (vérifié par les tests).
 const ENUMS = {
   formationMode: ['1x1', '2x2'],
   poleSide: ['left', 'right'],
   startLength: ['full', 'short'],
   shortMode: ['distance', 'spline', 'timer'],
-  greenTrigger: ['leader', 'both', 'light', 'any'],
-  autoGreenAt: ['line', 'any', 'accel'],
-  limiterMode: ['limiter', 'manual', 'off', 'none'],
-  penaltyMode: ['warn', 'slow', 'drive_through', 'stop_and_go', 'off'],
-  jumpPenaltyType: ['warn', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
+  greenTrigger: ['both', 'auto', 'manual'],
+  autoGreenAt: ['line', 'zone'],
+  limiterMode: ['limiter', 'hard', 'off'],
+  penaltyMode: ['off', 'warn', 'slow', 'drive'],
+  jumpPenaltyType: ['off', 'warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
   jumpEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
   cutPenaltyType: ['warn', 'slow_cut', 'drive_through', 'stop_and_go', 'teleport_pits', 'time_penalty'],
   cutEscPenalty: ['none', 'drive_through', 'stop_and_go', 'teleport_pits', 'black_flag', 'time_penalty'],
+  scFallback: ['admin', 'p1', 'off'],
   aiPaceMode: ['off', 'grid', 'any', 'ghost'],
   aiPaceDriver: ['local', 'remote']
 };
@@ -303,12 +304,13 @@ function injectOverrides(source, config, meta = {}) {
   if (!source.includes(marker)) throw new Error('Marqueur QUERY_OVERRIDES absent du script Lua.');
   const label = String(meta.label || '').replace(/[\r\n]+/g, ' ').slice(0, 90);
   const slot = Number.isInteger(Number(meta.slot)) ? Number(meta.slot) : 1;
+  const what = slot === 0 ? 'événement' : `préréglage ${slot}`;
   // La signature du script reste la toute première ligne : les outils qui
   // vérifient « c'est bien rolling_start.lua » (curl | head -1) continuent de
   // fonctionner. La mention du préréglage vient juste après.
   const [first, ...rest] = source.split('\n');
   const head = first + '\n'
-    + `-- GDSP Race Control — préréglage ${slot}${label ? ' « ' + label + ' »' : ''}`
+    + `-- GDSP Race Control — ${what}${label ? ' « ' + label + ' »' : ''}`
     + ` servi par le site le ${new Date().toISOString().slice(0, 10)}\n`;
   // La table est déclarée sur le marqueur : le Lua la lit telle quelle, sans
   // dépendance à un ordre d'exécution.

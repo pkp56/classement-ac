@@ -1303,6 +1303,8 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
   serverRoot:()=>String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),
   sourceRoots:()=>require('./tools/lib/content-roots').allContentRoots(),
   controlEnabled:()=>process.env.GDSP_CM_CONTROL_ENABLED==='1',
+  publicOrigin:req=>resolvePublicScriptOrigin(req),
+  serveScript:(req,res,opts)=>sendRaceScript(req,res,opts),
   presetConfig:async id=>{
     const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
     if(!root||!path.isAbsolute(root))return null;
@@ -1854,6 +1856,10 @@ const raceStatusStore=require('./tools/race-control/status').createStatusStore({
 });
 function sendRacePreset(req,res,slot){
   const preset=racePresetStore.get(slot)||{slot,name:'',label:'',config:{}};
+  sendRaceScript(req,res,{slot,label:preset.label||preset.name,config:preset.config||{}});
+}
+// Copie servie du script : emplacement 1-4 (slot) ou événement GDSP Race Control (slot 0).
+function sendRaceScript(req,res,{slot=0,label='',config={}}){
   res.set('Cache-Control','no-cache');
   res.type('text/plain; charset=utf-8');
   try{
@@ -1861,11 +1867,10 @@ function sendRacePreset(req,res,slot){
     // Fin du script servi : emplacement, empreinte des réglages et adresse où le
     // script renvoie ce qu'il applique (page « En place »).
     // Pace car fantôme : le site indique le fichier 3D du modèle choisi s'il l'a.
-    const cfgP=preset.config||{};
-    const pace=cfgP.aiPaceMode==='ghost'?require('./tools/race-control/pace-kn5').findPaceKn5(require('./tools/lib/content-roots').allContentRoots(),cfgP.aiPaceModel):null;
-    const trailer=racePresets.servedTrailer({slot,label:preset.label||preset.name,config:preset.config,
+    const pace=config.aiPaceMode==='ghost'?require('./tools/race-control/pace-kn5').findPaceKn5(require('./tools/lib/content-roots').allContentRoots(),config.aiPaceModel):null;
+    const trailer=racePresets.servedTrailer({slot,label,config,
       statusUrl:origin?origin+'/api/race-control/status':'',penaltyUrl:origin?origin+'/api/race-control/penalty':'',pace});
-    res.send(racePresets.injectOverrides(racePresetLua(),preset.config,{slot,label:preset.label||preset.name})+trailer);
+    res.send(racePresets.injectOverrides(racePresetLua(),config,{slot,label})+trailer);
   }catch(e){
     console.error('race-control preset: injection impossible —',e.message);
     // Repli utile : le script brut garde ses valeurs par défaut plutôt qu'un 500

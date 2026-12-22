@@ -6,6 +6,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const racePresets = require('../race-control/presets');
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const CONTENT_ID = /^[A-Za-z0-9_. -]{1,120}$/;
@@ -157,6 +158,13 @@ function normalizeEvent(raw = {}) {
   const rc = raw.raceControl || {};
   const url = scriptUrl(rc.scriptUrl);
   if (url === null) return { error: 'Adresse du script Race Control invalide.' };
+  // Script : « event » = script servi par le site avec les réglages de l'événement
+  // (/csp/rc/<id>.lua) ; « url » = adresse saisie (ancien emplacement 1 à 4…) ; « none ».
+  // Événements de l'étape 1-2 sans mode : adresse saisie s'il y en a une.
+  const mode = ['event', 'url', 'none'].includes(rc.mode) ? rc.mode : (url ? 'url' : 'none');
+  if (mode === 'url' && !url) return { error: 'Saisis l’adresse du script Race Control.' };
+  const settingsIn = racePresets.normalizeConfig(rc.settings || {});
+  if (!settingsIn.ok) return { error: 'Réglages Race Control : ' + settingsIn.error };
   const event = {
     id: ID_RE.test(String(raw.id || '')) ? String(raw.id) : '',
     name,
@@ -169,7 +177,7 @@ function normalizeEvent(raw = {}) {
     weather,
     grip,
     rules,
-    raceControl: { scriptUrl: url, cspMinBuild: int(rc.cspMinBuild, 0, 99999, 0) },
+    raceControl: { mode, scriptUrl: mode === 'url' ? url : '', cspMinBuild: int(rc.cspMinBuild, 0, 99999, 0), settings: settingsIn.config },
     welcome: text(raw.welcome, 400)
   };
   return { event };
@@ -186,7 +194,11 @@ function createEventStore({ dir }) {
     if (!ID_RE.test(id)) throw new Error('Identifiant d’événement invalide.');
     return path.join(dir, id + '.json');
   };
-  const pub = ev => ev && { ...ev, rules: { ...ev.rules, password: '', hasPassword: !!ev.rules.password } };
+  const pub = ev => ev && {
+    ...ev,
+    rules: { ...ev.rules, password: '', hasPassword: !!ev.rules.password },
+    raceControl: { ...ev.raceControl, configHash: racePresets.configHash(ev.raceControl.settings) }
+  };
   async function readRaw(id) {
     try {
       const ev = JSON.parse(await fs.readFile(file(id), 'utf8'));
