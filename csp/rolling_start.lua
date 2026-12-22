@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.5.1'
+local VERSION = 'GDSP-RS 1.5.2'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1872,6 +1872,16 @@ function G_AI.ghostLoad(model)
   safeLog('pace car fantome : modele introuvable (' .. model .. '), fleche seule')
 end
 
+-- Point de la piste sous p et sa normale. La hauteur donnee par
+-- trackCoordinateToWorld passe au-dessus du bitume : la voiture flottait.
+-- raycastTrack est permis aux scripts en ligne ; sans impact, p est garde.
+function G_AI.ground(p)
+  local hit, up = vec3(0, 0, 0), vec3(0, 1, 0)
+  local ok, d = pcall(physics.raycastTrack, p + vec3(0, 2, 0), vec3(0, -1, 0), 12, hit, up)
+  if ok and type(d) == 'number' and d >= 0 then return hit, up end
+  return p, vec3(0, 1, 0)
+end
+
 -- Appele a chaque image (draw3D). Retourne true si le fantome est affiche.
 function G_AI.ghostDraw(show, s)
   local g = G_AI.ghost
@@ -1884,12 +1894,11 @@ function G_AI.ghostDraw(show, s)
   if g.failed or not g.node then return false end
   local ok = pcall(function()
     local len = trackLen()
-    local p = ac.trackCoordinateToWorld(vec3(0, 0, s))
-    local pAhead = ac.trackCoordinateToWorld(vec3(0, 0, frac(s + 4 / len)))
+    local p, up = G_AI.ground(ac.trackCoordinateToWorld(vec3(0, 0, s)))
+    local pAhead = G_AI.ground(ac.trackCoordinateToWorld(vec3(0, 0, frac(s + 4 / len))))
     local dir = (pAhead - p):normalize()
-    -- La ligne IA du circuit suit le revetement : la voiture y est posee.
     g.node:setPosition(p)
-    g.node:setOrientation(dir, vec3(0, 1, 0))
+    g.node:setOrientation(dir, up)
     if not g.visible then g.node:setVisible(true) g.visible = true end
   end)
   return ok
@@ -2757,7 +2766,9 @@ local function updateLocalFormation(cars, dt)
 
   local elapsedSec = math.max(0, (clock() - S.tStart) / 1000)
   local allowed = cfg.paceKmh
-  if cfg.startLength == 'full' and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY) then
+  -- Avec le fantome, tout le tour se roule derriere lui (paceKmh + rattrapage) :
+  -- les paliers fastKmh/slowKmh le feraient doubler puis lacher par le peloton.
+  if cfg.startLength == 'full' and cfg.aiPaceMode ~= 'ghost' and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY) then
     allowed = (RS.stage.stage == 'fast') and cfg.fastKmh or cfg.slowKmh
   elseif cfg.limiterMode ~= 'hard' then
     if localState.slotDeltaM > 3 then
@@ -3802,8 +3813,10 @@ function script.drawUI()
           and (localState.inAccelZone and 'ACCELERATION ZONE — PREPARE' or 'ONE TO GO — FORM UP')
           or ('ROLLING START ' .. cfg.formationMode:upper())
         if cfg.startLength == 'full' then
-          title = ({ fast = 'DEPART LANCE — 3/4 TOUR A 160 km/h',
-                     slow = 'REGROUPEMENT — 80 km/h',
+          local ghost = cfg.aiPaceMode == 'ghost'
+          title = ({ fast = ghost and string.format('DEPART LANCE — SUIVEZ LE PACE CAR A %d km/h', cfg.paceKmh)
+                       or string.format('DEPART LANCE — %d%% DU TOUR A %d km/h', cfg.fastPct, cfg.fastKmh),
+                     slow = string.format('REGROUPEMENT — %d km/h', ghost and cfg.paceKmh or cfg.slowKmh),
                      wait = 'VERT AU PASSAGE DE LA LIGNE DU LEADER' })[RS.stage.stage] or title
         end
         local bgHeader = localState.inAccelZone and G_HUD.COL_GREEN or G_HUD.COL_GOLD
@@ -3816,11 +3829,14 @@ function script.drawUI()
         local followTxt = localState.targetName and ('SUIVRE: ' .. localState.targetName) or 'VOUS MENEZ'
         G_HUD.drawCentered(string.format('P%d  |  %s  |  %s', localState.mySlot, laneLabel, followTxt), 11 * kb, cx, cy + 30 * kb, G_HUD.COL_WHITE)
 
-        local speedTxt = string.format('%d / %d km/h%s  |  Green: %d m',
+        -- Tour complet : pas de distance calculee, le vert tombe au passage de la ligne.
+        local greenTxt = cfg.startLength ~= 'full' and string.format('Vert dans %d m', math.floor(localState.distRemainingM + 0.5))
+          or (cfg.greenTrigger == 'manual' and 'Vert donné par la direction' or 'Vert à la ligne')
+        local speedTxt = string.format('%d / %d km/h%s  |  %s',
           math.floor((me and me.speedKmh or 0) + 0.5),
           math.floor(localState.allowedKmh + 0.5),
           localState.limiterActive and ' [LIM]' or '',
-          math.floor(localState.distRemainingM + 0.5))
+          greenTxt)
         G_HUD.drawCentered(speedTxt, 12 * kb, cx, cy + 46 * kb, (localState.speedWarn or localState.passWarn) and G_HUD.COL_RED or G_HUD.COL_AMBER)
 
         if warn then
