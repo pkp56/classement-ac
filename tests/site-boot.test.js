@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=252/);
+  assert.match(indexSource, /site\.js\?v=253/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=252/);
+  assert.match(indexSource, /site\.js\?v=253/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4891,4 +4891,18 @@ test('Calendrier : fiche Circuit sans manche listée et supprimable, retirée av
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>r.name))',sandbox)),['Spa 1970']);
   vm.runInContext("removePlannedRound('2027-03-03')",sandbox);
   assert.equal(vm.runInContext('(eventContext.data.circuitRounds||[]).length',sandbox),0,'la fiche part avec sa manche');
+});
+
+test('Calendrier : chaque circuit ajouté à une manche reçoit sa fiche Circuit',async()=>{
+  const imported=[];
+  const {sandbox}=makeBrowser(undefined,(url,opts)=>{
+    if(url==='/api/admin/circuits/import-local'&&opts.method==='POST'){const b=JSON.parse(opts.body);imported.push(b.trackId);return response({round:{id:'local:'+b.date+':'+b.trackId,name:b.trackId.toUpperCase(),trackId:b.trackId,date:b.date}});}
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("adminAuth=true;adminToken=false;backendMulti=true;currentSlug=currentSlug||'x';sessions.length=0;customCalendar={'2027-03-10':[{track:'rj_goodwood_circuit'}]};eventContext.data.circuitRounds=[{id:'local:2027-03-10:rj_goodwood_circuit',name:'Goodwood',trackId:'rj_goodwood_circuit',round:3,label:'M3',date:'2027-03-10'}];localModsCatalog={scannedAt:'2026-12-22',tracks:[{id:'thruxton',trackId:'thruxton',layoutId:'',name:'Thruxton'}]}",sandbox);
+  sandbox.prompt=()=> 'thruxton';
+  await vm.runInContext("addCircuitToPlannedRound('2027-03-10')",sandbox);
+  assert.deepEqual(imported,['thruxton']);
+  const rows=JSON.parse(vm.runInContext('JSON.stringify(eventContext.data.circuitRounds.map(r=>[r.trackId,r.round]))',sandbox));
+  assert.deepEqual(rows,[['rj_goodwood_circuit',3],['thruxton',3]],'la 2e fiche rejoint la même manche');
 });
