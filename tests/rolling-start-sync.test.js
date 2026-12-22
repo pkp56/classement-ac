@@ -181,6 +181,13 @@ test('Rolling start : la formation automatique ne part pas en qualif, même avec
     end
     if not started then FAIL('formation automatique absente en course') end
   `);
+  // Feux d'AC encore allumés : pas de formation (ni de pace car) avant l'extinction.
+  runLua("SIM.timeToSessionStart = 30000; CFG_OVERRIDES = { autoFormation = 1 }", `
+    TICK(8.0)
+    for _, p in ipairs(SENT('gdspRsS2')) do
+      if p.seq > 0 then FAIL('formation lancée avant l’extinction des feux') end
+    end
+  `);
 });
 
 test('Rolling start : shortSec et bunchM tiennent sur le réseau jusqu’à leur maximum', () => {
@@ -231,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.5.0');
+  assert.equal(body.v, 'GDSP-RS 1.5.1');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -378,6 +385,31 @@ test('Pace car fantôme : le modèle choisi roule au pace car pendant la formati
     script.draw3D()
     if GHOST.visible then FAIL('fantôme encore visible après le vert') end
     if #LOADED ~= 1 then FAIL('modèle rechargé') end
+  `);
+});
+
+test('Pace car fantôme : part devant la pole et accélère après les feux', () => {
+  runLua(GHOST_SETUP + `
+    WANT_KN5 = 'C:/AC/content/cars/ks_porsche_911_gt3_r_2016/porsche_911_gt3_r_2016.kn5'
+  `, `
+    local function dist(phase, reason, sec)
+      local p = STATE_PACKET(SEQ, phase)
+      SEQ = SEQ + 1
+      p.reason, p.tStart = reason, SIM.currentSessionTime - sec * 1000
+      HANDLERS.gdspRsS2({ sessionID = 2 }, p)
+      script.draw3D()
+      return GHOST.pos.x
+    end
+    SEQ = 3
+    local x0, x2, x20 = dist(1, 1, 0), dist(1, 1, 2), dist(1, 1, 20)
+    local c0, c2 = dist(4, 3, 0), dist(4, 3, 2)
+    POS = { x0, x2, x20, c0, c2 }
+    for i, v in ipairs(POS) do POS[i] = tostring(v) end
+    local unit = (c2 - c0) / (80 / 3.6 * 2) -- unités de la maquette par mètre
+    local function near(a, b) return math.abs(a - b) < 0.5 end
+    if not near(x0, 0.5 * 4000 + 30) then FAIL('fantôme pas 30 m devant la pole : ' .. x0) end
+    if not near((x2 - x0) / unit, 5) then FAIL('pas d’accélération progressive : ' .. table.concat(POS, ' ')) end
+    if not near((x20 - x0) / unit, 80 / 3.6 * (20 - 80 / 3.6 / 2.5 / 2)) then FAIL('distance à 20 s fausse : ' .. table.concat(POS, ' ')) end
   `);
 });
 
