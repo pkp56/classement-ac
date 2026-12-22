@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=254/);
+  assert.match(indexSource, /site\.js\?v=255/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=254/);
+  assert.match(indexSource, /site\.js\?v=255/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4918,4 +4918,15 @@ test('Calendrier : le bouton ↻ relit une fiche Circuit et dit pourquoi elle re
   vm.runInContext('adminNotice=globalThis.adminNotice',sandbox);
   await vm.runInContext("reimportCalendarFiche('2027-04-07',1)",sandbox);
   assert.match(notices.join('\n'),/laguna60s : Circuit absent du PC serveur/);
+});
+
+test('Calendrier : un format par circuit dans une manche à plusieurs circuits',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInContext("eventContext={slug:'x',name:'X',kind:'open',pointsConfig:{},data:{customCalendar:{'2027-03-10':[{trackId:'rj_goodwood',trackName:'Goodwood'},{trackId:'thruxton',trackName:'Thruxton'}]},roundFormats:{'2027-03-10':'Sprint'},trackFormats:{'2027-03-10|thruxton/':'Endurance'}}}",sandbox);
+  assert.equal(vm.runInContext("trackFormatFor('2027-03-10','thruxton','')",sandbox),'Endurance');
+  assert.equal(vm.runInContext("trackFormatFor('2027-03-10','rj_goodwood','')",sandbox),'Sprint');
+  assert.equal(vm.runInContext("roundFormatSummary('2027-03-10')",sandbox),'Goodwood : Sprint · Thruxton : Endurance');
+  vm.runInContext("eventContext.data.trackFormats={}",sandbox);
+  assert.equal(vm.runInContext("roundFormatSummary('2027-03-10')",sandbox),'Sprint');
 });
