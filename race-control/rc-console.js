@@ -158,9 +158,10 @@
     const sel = $('eventForm').elements.layout;
     const t = (S.inventory && S.inventory.tracks || []).find(x => x.id === trackId);
     const layouts = t ? t.layouts : [];
-    sel.replaceChildren(el('option', { value: '' }, '— aucune —'), ...layouts.map(l => el('option', { value: l }, l)));
+    // Circuit à variantes : AC exige une variante, pas de choix « aucune ».
+    sel.replaceChildren(...(layouts.length ? [] : [el('option', { value: '' }, '— aucune —')]), ...layouts.map(l => el('option', { value: l }, l)));
     if (selected && !layouts.includes(selected)) sel.append(el('option', { value: selected }, selected));
-    sel.value = selected || '';
+    sel.value = selected || (layouts[0] || '');
   }
   function carRow(car) {
     const cars = S.inventory && S.inventory.cars || [];

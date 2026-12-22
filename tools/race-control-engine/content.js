@@ -52,7 +52,16 @@ async function prepareServerContent({ sourceRoots, serverRoot, event }) {
       if ((await fs.stat(f)).isFile()) await copyFile(f, path.join(destData, name), report);
     }
   } else if (!(await realDir(destData))) {
-    report.missing.push('circuit ' + event.track + (event.layout ? ' (' + event.layout + ')' : ''));
+    // Circuit à plusieurs variantes sans variante choisie : le dire plutôt que « introuvable ».
+    const trackDir = event.layout ? null : await findDir(roots, 'tracks', event.track);
+    const layouts = [];
+    if (trackDir) {
+      for (const d of await fs.readdir(trackDir, { withFileTypes: true })) {
+        if (d.isDirectory() && await realDir(path.join(trackDir, d.name, 'data'))) layouts.push(d.name);
+      }
+    }
+    if (layouts.length) report.missing.push('circuit ' + event.track + ' sans variante : choisis-en une dans l’éditeur (' + layouts.slice(0, 6).join(', ') + ')');
+    else report.missing.push('circuit ' + event.track + (event.layout ? ' (' + event.layout + ')' : '') + (trackDir ? ' : dossier data introuvable' : ''));
   }
 
   // Voitures : data.acd (ou rien si la voiture a un dossier data/ non packé).

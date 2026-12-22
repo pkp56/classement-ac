@@ -54,10 +54,23 @@ function createRunner({ serverRoot, adapter, platform = process.platform, now = 
     } catch (e) { if (e.code === 'ENOENT') return ''; throw e; }
     finally { if (handle) await handle.close(); }
   }
-  function phaseOf(found, state, tail) {
+  // Début du journal : la ligne « serveur prêt » d'acServer y reste même quand
+  // la fin du journal ne contient plus que les requêtes JSON des pilotes.
+  async function readLogHead(id, state, maxBytes = 64 * 1024) {
+    if (!state || !state.log || !/^[0-9TZ_-]+\.log$/.test(state.log)) return '';
+    let handle;
+    try {
+      handle = await fs.open(path.join(dirFor(id), 'logs', state.log), 'r');
+      const buf = Buffer.alloc(maxBytes);
+      const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
+      return buf.subarray(0, bytesRead).toString('utf8');
+    } catch (e) { if (e.code === 'ENOENT') return ''; throw e; }
+    finally { if (handle) await handle.close(); }
+  }
+  function phaseOf(found, state, tail, head = '') {
     if (found) {
       if (found.origin === 'cm') return 'running-cm';
-      return READY.test(tail) ? 'running' : 'starting';
+      return READY.test(tail) || READY.test(head) ? 'running' : 'starting';
     }
     if (state && state.startedAt && !state.stopRequested) return 'crashed';
     return 'stopped';
@@ -68,11 +81,12 @@ function createRunner({ serverRoot, adapter, platform = process.platform, now = 
     for (const id of Object.keys(SERVERS)) {
       const state = await readState(id);
       const tail = await readLogTail(id, state, 16 * 1024);
+      const head = READY.test(tail) ? '' : await readLogHead(id, state);
       const found = proc.available && proc.result.servers[id].length === 1 ? proc.result.servers[id][0] : null;
       out[id] = {
         id, label: SERVERS[id].label,
         available: proc.available, reason: proc.available ? '' : proc.reason,
-        phase: proc.available ? phaseOf(found, state, tail) : 'unknown',
+        phase: proc.available ? phaseOf(found, state, tail, head) : 'unknown',
         eventId: state && state.eventId || '', eventName: state && state.eventName || '',
         startedAt: state && state.startedAt || null,
         lastLines: tail.split(/\r?\n/).filter(Boolean).slice(-8)
