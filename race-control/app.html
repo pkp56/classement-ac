@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GDSP Race Control</title>
-  <link rel="stylesheet" href="/race-control/app.css?v=4" />
+  <link rel="stylesheet" href="/race-control/app.css?v=5" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -59,13 +59,29 @@
             <label>Variante <select name="layout"><option value="">— aucune —</option></select></label>
           </div>
           <p class="hint" id="inventoryHint"></p>
+          <h3>État de la piste</h3>
+          <div class="grid">
+            <label>Gomme au départ <select name="gripPreset">
+              <option value="green">Verte (comme CM)</option><option value="fast">Rapide</option><option value="optimum">Optimale</option>
+              <option value="slow">Lente</option><option value="dusty">Poussiéreuse</option><option value="old">Vieille</option><option value="custom">Personnalisée</option>
+            </select></label>
+            <label>Adhérence au départ (%) <input name="gripStart" type="number" min="0" max="100" /></label>
+            <label>Variation aléatoire (%) <input name="gripRandomness" type="number" min="0" max="10" /></label>
+            <label>Gomme gardée entre séances (%) <input name="gripTransfer" type="number" min="0" max="100" /></label>
+            <label>Tours pour gagner 1 % <input name="gripLapGain" type="number" min="1" max="1000" /></label>
+          </div>
         </div>
 
         <div class="card">
           <h2>2. Voitures et places</h2>
           <div id="carRows"></div>
           <button class="btn btn-sm" type="button" id="addCarBtn">+ Ajouter une voiture</button>
-          <p class="hint">Total : <b id="slotTotal">0</b> places. Les pilotes choisissent leur place à l’arrivée.</p>
+          <p class="hint">Total : <b id="slotTotal">0</b> places.</p>
+          <h3>Grille : pilotes inscrits</h3>
+          <p class="hint">Facultatif. Un pilote inscrit a sa place réservée (repéré par son GUID Steam, 17 chiffres). Les autres places restent libres : on les prend en arrivant.</p>
+          <div id="driverRows"></div>
+          <button class="btn btn-sm" type="button" id="addDriverBtn">+ Inscrire un pilote</button>
+          <label class="check"><input type="checkbox" name="lockedEntryList" /> Grille fermée : seuls les pilotes inscrits peuvent rejoindre</label>
         </div>
 
         <div class="card">
@@ -73,14 +89,26 @@
           <div class="grid">
             <label class="check"><input type="checkbox" name="practiceOn" checked /> Essais</label>
             <label>Durée des essais (min) <input name="practiceMin" type="number" min="1" max="600" value="20" /></label>
+            <label class="check"><input type="checkbox" name="practiceOpen" checked /> On peut rejoindre pendant les essais</label>
+          </div>
+          <div class="grid">
             <label class="check"><input type="checkbox" name="qualifyOn" checked /> Qualification</label>
             <label>Durée de la qualif (min) <input name="qualifyMin" type="number" min="1" max="600" value="10" /></label>
+            <label class="check"><input type="checkbox" name="qualifyOpen" checked /> On peut rejoindre pendant la qualif</label>
+            <label>Tour lancé à finir : temps max (% de la séance) <input name="qualifyMaxWait" type="number" min="100" max="300" value="120" /></label>
+          </div>
+          <div class="grid">
             <label class="check"><input type="checkbox" name="raceOn" checked /> Course</label>
             <label>Course en <select name="raceMode"><option value="laps">tours</option><option value="time">temps</option></select></label>
             <label>Nombre de tours <input name="raceLaps" type="number" min="1" max="200" value="10" /></label>
             <label>Durée de course (min) <input name="raceMin" type="number" min="1" max="600" value="20" /></label>
             <label class="check"><input type="checkbox" name="extraLap" /> Tour en plus après le temps</label>
             <label>Attente avant le départ (s) <input name="waitSec" type="number" min="0" max="600" value="60" /></label>
+            <label>Rejoindre la course <select name="raceOpen"><option value="0">impossible</option><option value="1">possible tout le temps</option><option value="2">jusqu’à 20 s avant le départ</option></select></label>
+            <label>Temps laissé aux autres après le vainqueur (s) <input name="overTime" type="number" min="0" max="600" value="180" /></label>
+            <label>Arrêt obligatoire : à partir du tour (0 = aucun) <input name="pitStart" type="number" min="0" max="200" value="0" /></label>
+            <label>… et avant le tour <input name="pitEnd" type="number" min="0" max="200" value="0" /></label>
+            <label>Faux départ <select name="startRule"><option value="0">voiture bloquée jusqu’au vert</option><option value="1">renvoyé au stand</option><option value="2">drive-through</option></select></label>
           </div>
         </div>
 
@@ -95,6 +123,13 @@
             <label>Température de l’air (°C) <input name="ambient" type="number" min="-10" max="45" value="22" /></label>
             <label>Piste plus chaude de (°C) <input name="roadDelta" type="number" min="0" max="36" value="8" /></label>
             <label>Heure de départ <input name="hour" type="number" min="8" max="18" value="14" /></label>
+            <label>Vitesse du temps (×, 0 = figé) <input name="timeMult" type="number" min="0" max="60" value="1" /></label>
+            <label>Variation de l’air (± °C) <input name="varAmbient" type="number" min="0" max="10" value="1" /></label>
+            <label>Variation de la piste (± °C) <input name="varRoad" type="number" min="0" max="10" value="1" /></label>
+            <label>Vent mini (km/h) <input name="windMin" type="number" min="0" max="40" value="0" /></label>
+            <label>Vent maxi (km/h) <input name="windMax" type="number" min="0" max="40" value="0" /></label>
+            <label>Direction du vent (°) <input name="windDir" type="number" min="0" max="359" value="0" /></label>
+            <label>Variation de direction (± °) <input name="windVar" type="number" min="0" max="180" value="0" /></label>
           </div>
         </div>
 
@@ -119,7 +154,11 @@
             <label>Consommation (%) <input name="fuelRate" type="number" min="0" max="500" value="100" /></label>
             <label>Usure des pneus (%) <input name="tyreWear" type="number" min="0" max="500" value="100" /></label>
             <label>Roues hors piste tolérées <input name="tyresOut" type="number" min="-1" max="4" value="2" /></label>
+            <label class="check"><input type="checkbox" name="forceMirror" /> Rétro virtuel imposé</label>
+            <label>Mot de passe pour rejoindre <select name="passwordMode"><option value="server">celui du serveur</option><option value="none">aucun</option><option value="custom">propre à l’événement</option></select></label>
+            <label id="eventPasswordLabel">Mot de passe de l’événement <input name="eventPassword" type="password" autocomplete="new-password" maxlength="64" /></label>
           </div>
+          <p class="hint">Le mot de passe admin reste celui du serveur (onglet Serveurs, « Réglages »).</p>
           <label>Message d’accueil <textarea name="welcome" maxlength="400" rows="2" placeholder="ex. Bienvenue sur GDSP. Mods : lien Discord"></textarea></label>
         </div>
 
@@ -133,6 +172,24 @@
 
     <section id="tab-servers" class="tab" hidden>
       <p class="hint" id="capsHint"></p>
+      <form id="profileForm" class="card" hidden>
+        <h2>Réglages de <span id="profileLabel"></span></h2>
+        <div class="grid">
+          <label>Nom dans la liste des serveurs <input name="name" maxlength="80" required /></label>
+          <label>Port UDP <input name="udpPort" type="number" min="1" max="65535" required /></label>
+          <label>Port TCP <input name="tcpPort" type="number" min="1" max="65535" required /></label>
+          <label>Port HTTP <input name="httpPort" type="number" min="1" max="65535" required /></label>
+          <label>Live timing : adresse du plugin UDP <input name="pluginAddress" placeholder="127.0.0.1:12000" /></label>
+          <label>Live timing : port local <input name="pluginLocalPort" type="number" min="0" max="65535" /></label>
+          <label>Mot de passe pour rejoindre <input name="password" type="password" autocomplete="new-password" placeholder="vide = inchangé" /></label>
+          <label>Mot de passe admin <input name="adminPassword" type="password" autocomplete="new-password" placeholder="vide = inchangé" /></label>
+          <label class="check"><input type="checkbox" name="registerToLobby" /> Visible dans la liste publique d’AC</label>
+        </div>
+        <div class="actions">
+          <button class="btn btn-gold" type="submit">Enregistrer</button>
+          <button class="btn" type="button" id="profileCancel">Annuler</button>
+        </div>
+      </form>
       <div id="serverCards" class="servers"></div>
       <div class="card">
         <div class="row-between">
@@ -162,6 +219,6 @@
   </dialog>
 
   <script src="/assets/admin-session.js"></script>
-  <script src="/race-control/rc-console.js?v=4"></script>
+  <script src="/race-control/rc-console.js?v=5"></script>
 </body>
 </html>

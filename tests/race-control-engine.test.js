@@ -196,3 +196,53 @@ test('la page GDSP Race Control ne référence aucun fichier bloqué par le site
     assert.ok(fs.existsSync(path.join(root, ref)), ref + ' absent');
   }
 });
+
+test('Éditeur complet : grille, séances, météo, piste, mot de passe d’événement', async () => {
+  const base = { ...EVENT, cars: [{ model: 'lola_t290', count: 3 }, { model: 'ks_porsche_911_gt3_r_2016', count: 1 }] };
+  // Pilotes inscrits : GUID contrôlé, voiture de l'événement, pas plus que de places.
+  assert.match(normalizeEvent({ ...base, drivers: [{ name: 'A', guid: '123' }] }).error, /GUID/);
+  assert.match(normalizeEvent({ ...base, drivers: [{ name: 'A', model: 'bmw_m3' }] }).error, /pas dans l’événement/);
+  assert.match(normalizeEvent({ ...base, drivers: [1, 2].map(i => ({ name: 'P' + i, model: 'ks_porsche_911_gt3_r_2016' })) }).error, /Plus de pilotes/);
+  assert.match(normalizeEvent({ ...base, rules: { lockedEntryList: 1 } }).error, /Grille fermée/);
+  assert.match(normalizeEvent({ ...base, sessions: { ...base.sessions, race: { ...base.sessions.race, pitWindowStart: 5, pitWindowEnd: 3 } } }).error, /Fenêtre/);
+
+  const { event } = normalizeEvent({
+    ...base,
+    drivers: [
+      { name: 'Lucien', guid: '76561198000000001', model: 'lola_t290', team: 'GDSP', ballast: 20 },
+      { name: 'Invité', guid: '', model: 'ks_porsche_911_gt3_r_2016', restrictor: 10 }
+    ],
+    sessions: { practice: { enabled: 1, minutes: 15, isOpen: 0 }, qualify: { enabled: 1, minutes: 10, maxWaitPerc: 150 }, race: { enabled: 1, mode: 'laps', laps: 12, isOpen: 0, overTimeSec: 90, pitWindowStart: 3, pitWindowEnd: 8 } },
+    weather: { graphics: '3_clear', ambient: 20, roadDelta: 6, hour: 15, windMin: 10, windMax: 5, windDir: 270, windVar: 15, timeMult: 4 },
+    grip: { preset: 'fast', start: 1 },
+    rules: { startRule: 2, forceMirror: 1, lockedEntryList: 1, passwordMode: 'custom', password: 'pilotes' }
+  });
+  assert.equal(event.weather.windMax, 10, 'vent maxi remonté au mini');
+  assert.deepEqual(event.grip, { preset: 'fast', start: 98, randomness: 2, transfer: 80, lapGain: 700 });
+  const cfg = build.buildServerCfg(event, PROFILE);
+  for (const line of ['PASSWORD=pilotes', 'ADMIN_PASSWORD=admin-secret', 'LOCKED_ENTRY_LIST=1', 'START_RULE=2', 'FORCE_VIRTUAL_MIRROR=1',
+    'RACE_OVER_TIME=90', 'RACE_PIT_WINDOW_START=3', 'RACE_PIT_WINDOW_END=8', 'QUALIFY_MAX_WAIT_PERC=150', 'TIME_OF_DAY_MULT=4',
+    'SESSION_START=98', 'LAP_GAIN=700', 'WIND_BASE_SPEED_MIN=10', 'WIND_BASE_DIRECTION=270', 'WIND_VARIATION_DIRECTION=15']) {
+    assert.ok(cfg.includes(line + '\r\n'), line);
+  }
+  assert.match(cfg, /\[PRACTICE\]\r\nNAME=Essais\r\nTIME=15\r\nIS_OPEN=0/);
+  assert.match(cfg, /\[RACE\][\s\S]*?IS_OPEN=0/);
+  assert.match(build.buildServerCfg({ ...event, rules: { ...event.rules, passwordMode: 'none' } }, PROFILE), /^PASSWORD=\r$/m);
+  assert.match(build.buildServerCfg({ ...event, rules: { ...event.rules, passwordMode: 'server' } }, PROFILE), /^PASSWORD=secret\r$/m);
+  const entry = build.buildEntryList(event);
+  assert.match(entry, /\[CAR_0\]\r\nMODEL=lola_t290\r\nSKIN=\r\nSPECTATOR_MODE=0\r\nDRIVERNAME=Lucien\r\nTEAM=GDSP\r\nGUID=76561198000000001\r\nBALLAST=20/);
+  assert.match(entry, /\[CAR_1\]\r\nMODEL=lola_t290\r\nSKIN=\r\nSPECTATOR_MODE=0\r\nDRIVERNAME=\r\n/);
+  assert.match(entry, /\[CAR_3\]\r\nMODEL=ks_porsche_911_gt3_r_2016[\s\S]*DRIVERNAME=Invité[\s\S]*RESTRICTOR=10/);
+
+  // Le mot de passe propre n'est jamais renvoyé ; vide à la modification = gardé ; copié par Dupliquer.
+  const store = createEventStore({ dir: tmp() });
+  assert.match((await store.save({ ...base, rules: { passwordMode: 'custom', password: '' } })).error, /Saisis le mot de passe/);
+  const saved = (await store.save({ ...base, rules: { passwordMode: 'custom', password: 'pilotes' } })).event;
+  assert.equal(saved.rules.password, ''); assert.equal(saved.rules.hasPassword, true);
+  assert.equal((await store.list())[0].rules.password, '');
+  await store.save({ ...saved, name: 'Renommé', rules: { ...saved.rules, password: '' } });
+  assert.equal((await store.getWithSecrets(saved.id)).rules.password, 'pilotes');
+  const copy = (await store.save({ ...saved, id: '', name: 'Copie', rules: { ...saved.rules, password: '' } }, { copyPasswordFrom: saved.id })).event;
+  assert.equal((await store.getWithSecrets(copy.id)).rules.password, 'pilotes');
+  assert.equal((await store.get(copy.id)).rules.password, '');
+});

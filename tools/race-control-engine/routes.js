@@ -55,7 +55,8 @@ function mountRaceControlEngine(app, deps) {
     });
   }));
   app.post('/api/rc/events', guard(async (req, res) => {
-    const out = await events.save({ ...(req.body || {}), id: req.body && req.body.id || '' });
+    const body = req.body || {};
+    const out = await events.save({ ...body, id: body.id || '' }, { copyPasswordFrom: String(body.copyOf || '') });
     if (out.error) return res.status(400).json({ error: out.error });
     res.json({ ok: true, event: out.event });
   }));
@@ -81,7 +82,7 @@ function mountRaceControlEngine(app, deps) {
   }));
   app.get('/api/rc/servers/:id/preview', guard(async (req, res) => {
     const id = serverId(req);
-    const ev = await events.get(String(req.query.event || ''));
+    const ev = await events.getWithSecrets(String(req.query.event || ''));
     if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
     const r = getRunner() || createRunner({ serverRoot: path.resolve(dataDir), adapter: {}, platform });
     res.json(r.preview(id, ev, await profiles.get(id)));
@@ -90,7 +91,7 @@ function mountRaceControlEngine(app, deps) {
     const id = serverId(req);
     if (!canControl()) return res.status(503).json({ error: 'Lancement désactivé : il faut le PC Windows des serveurs avec GDSP_CM_CONTROL_ENABLED=1.' });
     if (!req.body || req.body.confirmation !== id) return res.status(400).json({ error: 'Confirmation du serveur nécessaire.' });
-    const ev = await events.get(String(req.body.eventId || ''));
+    const ev = await events.getWithSecrets(String(req.body.eventId || ''));
     if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
     const profile = await profiles.get(id);
     const out = await exclusive(() => getRunner().start(id, ev, profile, { sourceRoots: sourceRoots() }));

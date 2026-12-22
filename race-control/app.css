@@ -18,6 +18,8 @@ header { background: var(--ink); color: var(--cream); border-bottom: 5px solid v
 h1, h2 { font-family: Impact, 'Arial Narrow Bold', 'Arial Narrow', sans-serif; font-weight: normal; text-transform: uppercase; letter-spacing: .6px; }
 h1 { margin: 0; font-size: clamp(1.4rem, 2.4vw, 1.9rem); color: var(--cream); }
 h2 { margin: 0 0 8px; font-size: 1.25rem; }
+h3 { margin: 14px 0 6px; font-size: .95rem; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.driver-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) 70px 70px auto; gap: 8px; margin-bottom: 8px; align-items: end; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tabs button { border: 1px solid #2c4d55; background: #163942; color: var(--cream); padding: 8px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
 .tabs button.active { background: var(--gold); color: var(--ink); border-color: var(--gold); }
@@ -65,4 +67,5 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 @media (max-width: 640px) {
   .car-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .car-row .car-model { grid-column: 1 / -1; }
+  .driver-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 }
