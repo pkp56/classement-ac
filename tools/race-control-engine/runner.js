@@ -80,27 +80,29 @@ function createRunner({ serverRoot, adapter, platform = process.platform, now = 
     }
     return out;
   }
-  function files(id, event, profile) {
+  function files(id, event, profile, opts = {}) {
     const dir = dirFor(id);
     const welcomePath = path.join(dir, 'welcome.txt');
     return {
       dir, welcomePath,
       cfg: build.buildServerCfg(event, profile, { welcomePath }),
       entry: build.buildEntryList(event),
-      welcome: build.buildWelcome(event)
+      welcome: build.buildWelcome(event, opts)
     };
   }
-  function preview(id, event, profile) {
-    const f = files(id, event, profile);
-    return { serverCfg: build.maskSecrets(f.cfg), entryList: f.entry, cspConfig: build.buildCspConfig(event) };
+  function preview(id, event, profile, opts = {}) {
+    const f = files(id, event, profile, opts);
+    return { serverCfg: build.maskSecrets(f.cfg), entryList: f.entry, cspConfig: build.buildCspConfig(event, opts), scriptUrl: build.scriptUrlFor(event, opts) };
   }
-  async function start(id, event, profile, { sourceRoots = [] } = {}) {
+  async function start(id, event, profile, { sourceRoots = [], origin = '' } = {}) {
     const proc = await processes();
     if (!proc.available) throw new Error(proc.reason);
     if (proc.result.servers[id].length) throw new Error(SERVERS[id].label + ' tourne déjà : arrête-le avant de lancer un autre événement.');
     const content = await prepareServerContent({ sourceRoots, serverRoot, event });
     if (content.missing.length) throw new Error('Contenu introuvable dans tes dossiers content : ' + content.missing.join(', ') + '.');
-    const f = files(id, event, profile);
+    const rc = event.raceControl || {};
+    if (rc.mode === 'event' && !build.scriptUrlFor(event, { origin })) throw new Error('Adresse publique du site inconnue : ajoute PUBLIC_SITE_URL dans la configuration du site.');
+    const f = files(id, event, profile, { origin });
     const logs = path.join(f.dir, 'logs');
     await fs.mkdir(logs, { recursive: true });
     const cfgFile = path.join(f.dir, 'server_cfg.ini'), entryFile = path.join(f.dir, 'entry_list.ini');

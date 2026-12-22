@@ -234,3 +234,26 @@ test('Race Control : blocs AssettoHosting prêts à coller, sans faute de recopi
   assert.match(client, /function rcCopyText/);
   assert.match(client, /rcPresetSetStatus\(doneMessage \+ '\\n' \+ text/);
 });
+
+test('Validation serveur alignée sur le Lua et sur les défauts de la page', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const presets = require('../tools/race-control/presets');
+  const lua = fs.readFileSync(path.join(__dirname, '..', 'csp', 'rolling_start.lua'), 'utf8');
+  const choices = {};
+  for (const m of lua.matchAll(/(\w+_CHOICES) = \{([^}]*)\}/g)) choices[m[1]] = [...m[2].matchAll(/'([^']+)'/g)].map(x => x[1]);
+  for (const m of lua.matchAll(/cfg\.(\w+) = normChoice\(cfg\.\w+, (?:\{([^}]*)\}|CHOICES\.(\w+))/g)) {
+    const list = m[2] ? [...m[2].matchAll(/'([^']+)'/g)].map(x => x[1]) : choices[m[3]];
+    assert.deepEqual([...presets.ENUMS[m[1]]].sort(), [...list].sort(), m[1]);
+  }
+  for (const k of presets.INT01) assert.equal(presets.RANGES[k], undefined, k + ' ne peut pas être à la fois 0/1 et une plage');
+  // Les défauts de la page (encoder.js) passent tels quels.
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'encoder.js'), 'utf8'), ctx);
+  const defaults = { ...ctx.window.GDSPRaceEncoder.CFG_DEFAULTS };
+  const out = presets.normalizeConfig(defaults);
+  assert.equal(out.ok, true, out.error);
+  for (const [k, v] of Object.entries(out.config)) assert.equal(String(v), String(defaults[k]), k);
+  for (const k of ['safetyCarKey', 'aiPaceKmh', 'aiPaceLeadM', 'cutRepeatEvery', 'greenTrigger', 'scFallback']) assert.ok(k in out.config, k + ' gardé');
+});

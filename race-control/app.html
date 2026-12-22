@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>GDSP Race Control</title>
-  <link rel="stylesheet" href="/race-control/app.css?v=5" />
+  <link rel="stylesheet" href="/race-control/app.css?v=6" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -136,10 +136,28 @@
         <div class="card">
           <h2>5. Race Control</h2>
           <div class="grid">
-            <label>Script du départ lancé <select name="scriptUrl" id="scriptSelect"></select></label>
+            <label>Script <select name="rcMode">
+              <option value="event">Script GDSP réglé ici (recommandé)</option>
+              <option value="url">Adresse d’un script (ancien emplacement 1 à 4…)</option>
+              <option value="none">Aucun script</option>
+            </select></label>
             <label>Version CSP minimale (0 = aucune) <input name="cspMinBuild" type="number" min="0" max="99999" value="0" /></label>
           </div>
-          <p class="hint">Pour l’instant, le script reprend les réglages d’un des 4 emplacements de la page Rolling Start. À l’étape 3, ses réglages seront dans l’événement.</p>
+          <div id="rcUrlBox">
+            <div class="grid">
+              <label>Adresse du script <select name="scriptUrl" id="scriptSelect"></select></label>
+            </div>
+          </div>
+          <div id="rcEventBox">
+            <p class="hint" id="rcScriptHint"></p>
+            <div class="grid">
+              <label>Partir d’un modèle <select id="rcTemplate"><option value="">— choisir —</option></select></label>
+              <label>Reprendre les réglages d’un emplacement <select id="rcFromSlot"><option value="">— choisir —</option></select></label>
+            </div>
+            <h3>Réglages clés</h3>
+            <div class="grid" id="rcKey"></div>
+            <details id="rcAdvanced"><summary>Avancé</summary><div id="rcAdvancedBody"></div></details>
+          </div>
         </div>
 
         <div class="card">
@@ -219,6 +237,8 @@
   </dialog>
 
   <script src="/assets/admin-session.js"></script>
-  <script src="/race-control/rc-console.js?v=5"></script>
+  <script src="/race-control/encoder.js"></script>
+  <script src="/race-control/rc-settings.js?v=1"></script>
+  <script src="/race-control/rc-console.js?v=6"></script>
 </body>
 </html>

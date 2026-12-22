@@ -77,6 +77,13 @@
     S.loadingState = json('/api/rc/state').finally(() => { S.loadingState = null; });
     const data = await S.loadingState;
     S.events = data.events || []; S.servers = data.servers || []; S.caps = data.capabilities || {};
+    S.scriptOrigin = data.scriptOrigin || window.location.origin;
+    // « En place » et pénalités : publics, facultatifs (la page marche sans).
+    const [st, pen] = await Promise.all([
+      json('/api/race-control/status').catch(() => null),
+      json('/api/race-control/penalties?limit=100').catch(() => null)
+    ]);
+    S.inPlace = st && st.servers || []; S.penalties = pen && pen.items || [];
     renderEvents(); renderServers();
   }
 
@@ -86,7 +93,9 @@
     if (s.qualify.enabled) parts.push('Qualif ' + s.qualify.minutes + ' min');
     if (s.race.enabled) parts.push('Course ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min'));
     const grid = ev.drivers && ev.drivers.length ? ' · ' + ev.drivers.length + ' inscrit(s)' + (ev.rules.lockedEntryList ? ', grille fermée' : '') : '';
-    return ev.track + (ev.layout ? ' (' + ev.layout + ')' : '') + ' · ' + ev.cars.map(c => c.model + ' ×' + c.count).join(', ') + grid + ' · ' + parts.join(', ');
+    const rc = ev.raceControl || {};
+    const script = rc.mode === 'event' ? 'script GDSP' + (Object.keys(rc.settings || {}).length ? ' (' + Object.keys(rc.settings).length + ' réglage(s) modifié(s))' : '') : rc.mode === 'url' ? 'script par adresse' : 'sans script';
+    return ev.track + (ev.layout ? ' (' + ev.layout + ')' : '') + ' · ' + ev.cars.map(c => c.model + ' ×' + c.count).join(', ') + grid + ' · ' + parts.join(', ') + ' · ' + script;
   }
   function renderEvents() {
     const list = $('eventList'); list.replaceChildren();
@@ -214,6 +223,90 @@
     $('eventPasswordLabel').hidden = !custom;
     f.eventPassword.placeholder = S.editing && S.editing.rules && S.editing.rules.hasPassword ? 'vide = inchangé' : '';
   }
+  // ── Réglages du script (étape 3) ──
+  const ENC = window.GDSPRaceEncoder || { CFG_DEFAULTS: {}, PRESETS: [] };
+  const RCS = window.GDSPRcSettings || { KEY: [], ADVANCED: [] };
+  const allRcFields = () => RCS.KEY.concat(...RCS.ADVANCED.map(g => g[1]));
+  function rcField([key, label, type, opt]) {
+    let input;
+    if (type === 'bool') {
+      input = el('input', { type: 'checkbox', 'data-rc': key });
+      return el('label', { class: 'check' }, input, ' ' + label);
+    }
+    if (type === 'enum') input = el('select', { 'data-rc': key }, ...opt.map(([v, l]) => el('option', { value: v }, l)));
+    else if (type === 'num') input = el('input', { type: 'number', 'data-rc': key, min: opt.min, max: opt.max, step: opt.step });
+    else if (type === 'car') {
+      input = el('input', { 'data-rc': key, list: 'rcCarList', maxlength: 64, placeholder: 'dossier content/cars' });
+    } else input = el('input', { 'data-rc': key, maxlength: opt && opt.max || 120 });
+    return el('label', {}, label, input);
+  }
+  function buildRcForm() {
+    if ($('rcKey').childElementCount) return;
+    $('rcKey').append(...RCS.KEY.map(rcField));
+    $('rcAdvancedBody').append(...RCS.ADVANCED.map(([title, fields]) => el('div', {}, el('h3', {}, title), el('div', { class: 'grid' }, ...fields.map(rcField)))));
+    const cars = el('datalist', { id: 'rcCarList' }, ...((S.inventory && S.inventory.cars) || []).map(c => el('option', { value: c.id })));
+    $('rcEventBox').append(cars);
+    $('rcTemplate').append(...ENC.PRESETS.map(p => el('option', { value: p.id }, p.label)));
+    $('rcTemplate').addEventListener('change', e => {
+      const p = ENC.PRESETS.find(x => x.id === e.target.value);
+      if (p) { setRcSettings({ ...readRcSettings(), ...p.values }); flash('Modèle « ' + p.label + ' » appliqué : pense à enregistrer.'); }
+      e.target.value = '';
+    });
+    $('rcFromSlot').addEventListener('change', async e => {
+      const slot = Number(e.target.value); e.target.value = '';
+      if (!slot) return;
+      try {
+        const data = await json('/api/race-control/presets');
+        const p = (data.presets || []).find(x => x.slot === slot);
+        if (!p) throw new Error('Emplacement ' + slot + ' introuvable.');
+        setRcSettings({ ...ENC.CFG_DEFAULTS, ...(p.config || {}) });
+        flash('Réglages de l’emplacement ' + slot + (p.label || p.name ? ' « ' + (p.label || p.name) + ' »' : '') + ' repris : pense à enregistrer.');
+      } catch (err) { flash(err.message, true); }
+    });
+    $('rcFromSlot').append(...[1, 2, 3, 4].map(n => el('option', { value: n }, 'Emplacement ' + n)));
+  }
+  function setRcSettings(cfg) {
+    const all = { ...ENC.CFG_DEFAULTS, ...(cfg || {}) };
+    for (const node of document.querySelectorAll('[data-rc]')) {
+      const v = all[node.dataset.rc];
+      if (node.type === 'checkbox') node.checked = Number(v) === 1;
+      else node.value = v === undefined || v === null ? '' : String(v);
+    }
+    markRcChanges();
+  }
+  function readRcSettings() {
+    const out = {};
+    for (const node of document.querySelectorAll('[data-rc]')) {
+      const k = node.dataset.rc, def = ENC.CFG_DEFAULTS[k];
+      if (node.type === 'checkbox') out[k] = node.checked ? 1 : 0;
+      else if (node.type === 'number' || typeof def === 'number') { const n = Number(node.value); out[k] = node.value === '' || !Number.isFinite(n) ? def : n; }
+      else out[k] = node.value;
+    }
+    return out;
+  }
+  // Seules les valeurs différentes du réglage d'origine du script sont enregistrées.
+  function rcOverrides() {
+    const cur = readRcSettings(), out = {};
+    for (const [k, v] of Object.entries(cur)) if (String(v) !== String(ENC.CFG_DEFAULTS[k])) out[k] = v;
+    return out;
+  }
+  function markRcChanges() {
+    const cur = readRcSettings();
+    let n = 0;
+    for (const node of document.querySelectorAll('[data-rc]')) {
+      const changed = String(cur[node.dataset.rc]) !== String(ENC.CFG_DEFAULTS[node.dataset.rc]);
+      node.closest('label').classList.toggle('rc-changed', changed);
+      if (changed && !RCS.KEY.some(f => f[0] === node.dataset.rc)) n++;
+    }
+    $('rcAdvanced').querySelector('summary').textContent = 'Avancé' + (n ? ' (' + n + ' réglage' + (n > 1 ? 's' : '') + ' modifié' + (n > 1 ? 's' : '') + ')' : '');
+  }
+  function syncRcMode() {
+    const f = $('eventForm').elements, mode = f.rcMode.value;
+    $('rcUrlBox').hidden = mode !== 'url';
+    $('rcEventBox').hidden = mode !== 'event';
+    const id = S.editing && S.editing.id;
+    $('rcScriptHint').textContent = 'Adresse du script de cet événement : ' + (S.scriptOrigin || window.location.origin) + '/csp/rc/' + (id || '<nom-de-l-événement>') + '.lua — écrite toute seule dans les options CSP du serveur au lancement. Les réglages en rouge diffèrent de ceux d’origine du script.';
+  }
   function updateTotal() {
     $('slotTotal').textContent = [...$('carRows').children].reduce((n, r) => n + (r._get ? r._get().count : 0), 0);
   }
@@ -233,7 +326,7 @@
       weather: { graphics: '3_clear', ambient: 22, roadDelta: 8, hour: 14, timeMult: 1, varAmbient: 1, varRoad: 1, windMin: 0, windMax: 0, windDir: 0, windVar: 0 },
       grip: { preset: 'green' },
       rules: { abs: 1, tc: 1, stability: 0, autoclutch: 1, tyreBlankets: 1, damage: 50, fuelRate: 100, tyreWear: 100, tyresOut: 2, startRule: 0, forceMirror: 0, lockedEntryList: 0, passwordMode: 'server' },
-      raceControl: { scriptUrl: window.location.origin + '/csp/rolling_start.lua', cspMinBuild: 0 }, welcome: ''
+      raceControl: { mode: 'event', scriptUrl: '', cspMinBuild: 0, settings: {} }, welcome: ''
     };
     S.editing = base;
     const f = $('eventForm').elements, s = base.sessions;
@@ -257,7 +350,12 @@
     for (const k of ['stability', 'autoclutch', 'tyreBlankets', 'forceMirror', 'lockedEntryList']) f[k].checked = !!base.rules[k];
     f.passwordMode.value = base.rules.passwordMode || 'server'; f.eventPassword.value = '';
     syncPasswordField();
-    scriptOptions(base.raceControl.scriptUrl); f.cspMinBuild.value = base.raceControl.cspMinBuild || 0;
+    const rcb = base.raceControl || {};
+    buildRcForm();
+    f.rcMode.value = rcb.mode || (rcb.scriptUrl ? 'url' : 'none');
+    scriptOptions(rcb.scriptUrl || window.location.origin + '/csp/rolling_start.lua'); f.cspMinBuild.value = rcb.cspMinBuild || 0;
+    setRcSettings(rcb.settings || {});
+    syncRcMode();
     f.welcome.value = base.welcome || '';
     $('editorStatus').textContent = base.id ? 'Modification de « ' + base.name + ' »' : 'Nouvel événement';
     show('editor');
@@ -278,7 +376,7 @@
       weather: { graphics: f.graphics.value, ambient: n('ambient'), roadDelta: n('roadDelta'), hour: n('hour'), timeMult: n('timeMult'), varAmbient: n('varAmbient'), varRoad: n('varRoad'), windMin: n('windMin'), windMax: n('windMax'), windDir: n('windDir'), windVar: n('windVar') },
       grip: { preset: f.gripPreset.value, start: n('gripStart'), randomness: n('gripRandomness'), transfer: n('gripTransfer'), lapGain: n('gripLapGain') },
       rules: { abs: n('abs'), tc: n('tc'), stability: f.stability.checked ? 1 : 0, autoclutch: f.autoclutch.checked ? 1 : 0, tyreBlankets: f.tyreBlankets.checked ? 1 : 0, damage: n('damage'), fuelRate: n('fuelRate'), tyreWear: n('tyreWear'), tyresOut: n('tyresOut'), startRule: n('startRule'), forceMirror: f.forceMirror.checked ? 1 : 0, lockedEntryList: f.lockedEntryList.checked ? 1 : 0, passwordMode: f.passwordMode.value, password: f.eventPassword.value },
-      raceControl: { scriptUrl: f.scriptUrl.value, cspMinBuild: n('cspMinBuild') },
+      raceControl: { mode: f.rcMode.value, scriptUrl: f.rcMode.value === 'url' ? f.scriptUrl.value : '', cspMinBuild: n('cspMinBuild'), settings: f.rcMode.value === 'event' ? rcOverrides() : (S.editing && S.editing.raceControl && S.editing.raceControl.settings || {}) },
       welcome: f.welcome.value
     };
   }
@@ -286,6 +384,9 @@
   $('addDriverBtn').addEventListener('click', () => { $('driverRows').append(driverRow({})); });
   $('eventForm').elements.gripPreset.addEventListener('change', applyGripPreset);
   $('eventForm').elements.passwordMode.addEventListener('change', syncPasswordField);
+  $('eventForm').elements.rcMode.addEventListener('change', syncRcMode);
+  $('rcEventBox').addEventListener('input', markRcChanges);
+  $('rcEventBox').addEventListener('change', markRcChanges);
   $('newEventBtn').addEventListener('click', () => openEditor(null));
   $('cancelEditBtn').addEventListener('click', () => { S.editing = null; show('events'); });
   $('eventForm').addEventListener('submit', async e => {
@@ -310,6 +411,39 @@
   }
 
   // ── Serveurs ───────────────────────────────────────────────────────────────
+  // « En place » : ce que le script dit appliquer sur ce serveur (même nom de serveur).
+  function inPlaceBlock(sv, st) {
+    const name = String(sv.name || '').trim().toLowerCase();
+    const r = (S.inPlace || []).find(x => String(x.server || '').trim().toLowerCase() === name);
+    const ev = S.events.find(x => x.id === st.eventId);
+    const running = ['running', 'starting', 'running-cm'].includes(st.phase);
+    if (!r) {
+      if (!running) return null;
+      return el('div', { class: 'inplace' }, 'Script : aucun état reçu de ce serveur. Il arrive une trentaine de secondes après l’arrivée du premier pilote (si l’événement a un script).');
+    }
+    const age = r.ageSec < 90 ? 'il y a ' + r.ageSec + ' s' : 'il y a ' + Math.round(r.ageSec / 60) + ' min';
+    const fresh = r.ageSec < 120;
+    const expected = ev && ev.raceControl && ev.raceControl.mode === 'event' ? ev.raceControl.configHash : '';
+    const upToDate = expected ? r.configHash === expected : null;
+    const kind = !fresh ? '' : upToDate === false ? 'err' : 'ok';
+    return el('div', { class: 'inplace ' + kind },
+      el('b', {}, 'Script en place : '), (r.version || 'GDSP-RS') + (r.label ? ' « ' + r.label + ' »' : '') + ' · ' + age + ' · ' + (r.cars || 0) + ' voiture(s)',
+      el('br'), 'Départ lancé ' + (r.rolling ? 'oui' : 'non') + ' · faux départs ' + (r.jump ? 'oui' : 'non') + ' · cuts ' + (r.cuts ? 'oui' : 'non')
+        + (r.penaltyNative ? ' · pénalités du jeu ' + (r.penaltyNative === 'ok' ? 'disponibles' : 'absentes (repli en temps)') : '')
+        + (r.ghostPace ? ' · pace car fantôme ' + (r.ghostPace === 'ok' ? 'chargé' : 'modèle absent') : ''),
+      upToDate === null ? null : el('br'),
+      upToDate === null ? null : (upToDate ? 'Réglages à jour avec l’événement.' : 'Anciens réglages : l’événement a changé depuis le chargement du script. Les pilotes ont la nouvelle version en se reconnectant.'));
+  }
+  const PEN_LABELS = { drive_through: 'drive-through', stop_and_go: 'stop & go', time_penalty: 'temps ajouté', slow_cut: 'coupure des gaz', teleport_pits: 'retour au stand', black_flag: 'drapeau noir', warn: 'avertissement' };
+  const penLabel = p => PEN_LABELS[p] || p || '';
+  function penaltiesBlock(sv) {
+    const name = String(sv.name || '').trim().toLowerCase();
+    const items = (S.penalties || []).filter(x => String(x.server || '').trim().toLowerCase() === name).slice(0, 5);
+    if (!items.length) return null;
+    return el('div', {}, el('h3', {}, 'Dernières pénalités'),
+      el('ul', { class: 'pen-list' }, ...items.map(it => el('li', {}, el('b', {}, it.driver || '?'), ' — ' + penLabel(it.penalty) + (it.value ? ' (' + it.value + ' s)' : '') + (it.lap ? ', tour ' + it.lap : '') + (it.why ? ' · ' + it.why : ''),
+        it.needsCommission ? el('span', { class: 'badge err' }, 'à reporter') : null))));
+  }
   function renderServers() {
     const caps = S.caps;
     $('capsHint').textContent = caps.canControl ? 'Lancement et arrêt actifs sur ce PC.'
@@ -329,6 +463,8 @@
         el('p', { class: 'hint' }, 'Ports : UDP ' + sv.udpPort + ' · TCP ' + sv.tcpPort + ' · HTTP ' + sv.httpPort + (sv.pluginAddress ? ' · live timing ' + sv.pluginAddress : '') + (sv.importedFrom ? ' · repris de ' + sv.importedFrom : ' · réglages par défaut')),
         st.phase === 'crashed' ? el('p', { class: 'hint' }, 'Le serveur s’est arrêté sans qu’on le lui demande. Les dernières lignes du journal disent pourquoi :') : null,
         st.lastLines && st.lastLines.length ? el('pre', { class: 'log small' }, st.lastLines.join('\n')) : null,
+        inPlaceBlock(sv, st),
+        penaltiesBlock(sv),
         el('div', { class: 'actions' },
           pick,
           el('button', { class: 'btn btn-gold', type: 'button', disabled: !caps.canControl || running || !S.events.length || null, onclick: () => { const ev = S.events.find(x => x.id === pick.value); if (ev) startServer(sv, ev); } }, 'Lancer'),
@@ -398,7 +534,7 @@
       if (!items.length) { list.append(el('p', { class: 'hint' }, 'Aucune pénalité reçue.')); return; }
       for (const it of items) {
         list.append(el('div', { class: 'item' },
-          el('div', {}, el('b', {}, it.driver), ' — ', it.penalty, it.value ? ' (' + it.value + ' s)' : '',
+          el('div', {}, el('b', {}, it.driver), ' — ', penLabel(it.penalty), it.value ? ' (' + it.value + ' s)' : '',
             el('div', { class: 'meta' }, [it.server, it.track, 'tour ' + it.lap, it.why].filter(Boolean).join(' · '))),
           it.needsCommission ? el('span', { class: 'badge err' }, 'à reporter') : null));
       }

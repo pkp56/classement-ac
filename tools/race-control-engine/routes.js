@@ -11,7 +11,9 @@ const SAFE = /^(Serveur inconnu\.|.*tourne déjà.*|.*ne tourne pas\.|Contenu in
 function mountRaceControlEngine(app, deps) {
   const {
     verifyAdmin, exclusive = fn => fn(), dataDir, serverRoot = () => '', sourceRoots = () => [],
-    controlEnabled = () => false, adapter = null, platform = process.platform, presetConfig = async () => null
+    controlEnabled = () => false, adapter = null, platform = process.platform, presetConfig = async () => null,
+    // origine publique du site (PUBLIC_SITE_URL) et envoi du script avec les réglages injectés
+    publicOrigin = () => '', serveScript = null
   } = deps;
   const events = createEventStore({ dir: path.join(dataDir, 'events') });
   const profiles = createProfileStore({ file: path.join(dataDir, 'servers.json') });
@@ -41,7 +43,7 @@ function mountRaceControlEngine(app, deps) {
   };
   const canControl = () => platform === 'win32' && controlEnabled() && !!getRunner();
 
-  app.get('/api/rc/state', guard(async (_req, res) => {
+  app.get('/api/rc/state', guard(async (req, res) => {
     const r = getRunner();
     const servers = [];
     const status = r ? await r.status() : {};
@@ -51,6 +53,7 @@ function mountRaceControlEngine(app, deps) {
     res.json({
       capabilities: { windows: platform === 'win32', control: controlEnabled(), serverRoot: !!r, canControl: canControl() },
       servers,
+      scriptOrigin: publicOrigin(req) || '',
       events: await events.list()
     });
   }));
@@ -85,7 +88,7 @@ function mountRaceControlEngine(app, deps) {
     const ev = await events.getWithSecrets(String(req.query.event || ''));
     if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
     const r = getRunner() || createRunner({ serverRoot: path.resolve(dataDir), adapter: {}, platform });
-    res.json(r.preview(id, ev, await profiles.get(id)));
+    res.json(r.preview(id, ev, await profiles.get(id), { origin: publicOrigin(req) }));
   }));
   app.post('/api/rc/servers/:id/start', guard(async (req, res) => {
     const id = serverId(req);
@@ -94,7 +97,7 @@ function mountRaceControlEngine(app, deps) {
     const ev = await events.getWithSecrets(String(req.body.eventId || ''));
     if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
     const profile = await profiles.get(id);
-    const out = await exclusive(() => getRunner().start(id, ev, profile, { sourceRoots: sourceRoots() }));
+    const out = await exclusive(() => getRunner().start(id, ev, profile, { sourceRoots: sourceRoots(), origin: publicOrigin(req) }));
     res.json({ ok: true, ...out });
   }));
   app.post('/api/rc/servers/:id/stop', guard(async (req, res) => {
@@ -104,6 +107,13 @@ function mountRaceControlEngine(app, deps) {
     const out = await exclusive(() => getRunner().stop(id));
     res.json({ ok: true, ...out });
   }));
+  // Script Race Control d'un événement : public, chargé par CSP chez chaque pilote.
+  app.get('/csp/rc/:file', async (req, res) => {
+    const m = /^([a-z0-9][a-z0-9-]{0,47})\.lua$/.exec(String(req.params.file || ''));
+    const ev = m ? await events.get(m[1]).catch(() => null) : null;
+    if (!ev || !serveScript) return res.status(404).type('text/plain').send('-- événement Race Control inconnu');
+    serveScript(req, res, { label: ev.name, config: ev.raceControl.settings || {}, eventId: ev.id });
+  });
   app.get('/api/rc/servers/:id/log', guard(async (req, res) => {
     const id = serverId(req);
     const r = getRunner();

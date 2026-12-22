@@ -118,14 +118,26 @@ function buildEntryList(event) {
   return ini(sections);
 }
 
+/** Adresse du script Race Control de l'événement ('' = aucun script). */
+function scriptUrlFor(event, { origin = '' } = {}) {
+  const rc = event.raceControl || {};
+  const mode = rc.mode || (rc.scriptUrl ? 'url' : 'none');
+  if (mode === 'url') return rc.scriptUrl || '';
+  if (mode === 'event') {
+    if (!/^https?:\/\/[^\s"'\\<>\[\]/]+$/.test(String(origin || '')) || !event.id) return '';
+    return origin + '/csp/rc/' + event.id + '.lua';
+  }
+  return '';
+}
+
 /** Options CSP du serveur (script Race Control) transmises par le message d'accueil. */
-function buildCspConfig(event) {
-  const url = event.raceControl && event.raceControl.scriptUrl;
+function buildCspConfig(event, opts = {}) {
+  const url = scriptUrlFor(event, opts);
   return url ? '[SCRIPT_1]\nSCRIPT=' + url + '\n' : '';
 }
 
-function buildWelcome(event) {
-  return encodeWelcome(event.welcome || '', buildCspConfig(event));
+function buildWelcome(event, opts = {}) {
+  return encodeWelcome(event.welcome || '', buildCspConfig(event, opts));
 }
 
 /** Copie lisible sans mots de passe (aperçu dans la page). */
@@ -133,4 +145,4 @@ function maskSecrets(cfgText) {
   return cfgText.replace(/^((?:ADMIN_)?PASSWORD=).+$/gm, '$1••••••');
 }
 
-module.exports = { buildServerCfg, buildEntryList, buildWelcome, buildCspConfig, maskSecrets, trackValue };
+module.exports = { buildServerCfg, buildEntryList, buildWelcome, buildCspConfig, scriptUrlFor, maskSecrets, trackValue };

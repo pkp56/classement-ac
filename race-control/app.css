@@ -69,3 +69,11 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .car-row .car-model { grid-column: 1 / -1; }
   .driver-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 }
+details#rcAdvanced { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.rc-changed { color: var(--red); font-weight: 700; }
+.inplace { border-left: 4px solid var(--gold); padding: 6px 10px; background: var(--panel-2); border-radius: 6px; margin: 8px 0; font-size: .86rem; }
+.inplace.ok { border-left-color: #2e7d4f; }
+.inplace.err { border-left-color: var(--red); }
+.pen-list { margin: 4px 0 10px; padding-left: 18px; font-size: .86rem; }
+.pen-list .badge { margin-left: 6px; }
