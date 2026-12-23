@@ -86,3 +86,17 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 .ah-table td { padding: 4px 0; }
 @media (max-width: 640px) { .ah-table th { white-space: normal; } }
 .tabs button.install { background: transparent; border-style: dashed; color: var(--gold); border-color: var(--gold); }
+#cutMap { display: block; width: 100%; height: min(58vh, 560px); background: #e4ead6; border: 1px solid var(--border); border-radius: 10px; touch-action: none; cursor: grab; }
+#cutMap.adding { cursor: crosshair; }
+#cutMap path, #cutMap line { vector-effect: non-scaling-stroke; }
+.cut-road { fill: #b9b6ae; }
+.cut-edge { fill: none; stroke: #55534d; stroke-width: 1.5; }
+.cut-ideal { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 5 5; }
+.cut-corner { fill: var(--ink); font-weight: 600; pointer-events: none; }
+.cut-line { stroke: #d3200f; stroke-width: 4; stroke-linecap: round; }
+.cut-num { fill: #a31507; font-weight: 700; pointer-events: none; }
+.cut-first { fill: #d3200f; }
+.cut-tools { margin-bottom: 8px; }
+.cut-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; margin: 8px 0; }
+#cutStatus.err { color: var(--red); font-weight: 700; }
+@media (max-width: 640px) { .cut-row { grid-template-columns: auto minmax(0, 1fr) auto; } }
