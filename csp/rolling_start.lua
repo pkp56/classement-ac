@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.7.0'
+local VERSION = 'GDSP-RS 1.8.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -303,7 +303,7 @@ local function sanitizeCfg(cfg)
 
   cfg.cutEnabled = (tonumber(cfg.cutEnabled) or 1) ~= 0 and 1 or 0
   cfg.cutEverySession = (tonumber(cfg.cutEverySession) or 0) ~= 0 and 1 or 0
-  cfg.cutWheelsMin = math.floor(clamp(tonumber(cfg.cutWheelsMin) or 4, 2, 4) + 0.5)
+  cfg.cutWheelsMin = math.floor(clamp(tonumber(cfg.cutWheelsMin) or 4, 2, 5) + 0.5)
   cfg.cutUseKunosInvalid = (tonumber(cfg.cutUseKunosInvalid) or 0) ~= 0 and 1 or 0
   cfg.cutMinDurationSec = math.floor(clamp(tonumber(cfg.cutMinDurationSec) or 0.35, 0.1, 2.0) * 100 + 0.5) / 100
   cfg.cutMinSpeedKmh = math.floor(clamp(tonumber(cfg.cutMinSpeedKmh) or 45, 10, 120) + 0.5)
@@ -472,7 +472,7 @@ local function packCfgFlags2(c)
   if c.cutEnabled == 1 then f = f + 256 end
   if c.cutEverySession == 1 then f = f + 512 end
   if c.cutUseKunosInvalid == 1 then f = f + 1024 end
-  local wm = clamp((tonumber(c.cutWheelsMin) or 4) - 2, 0, 2)
+  local wm = clamp((tonumber(c.cutWheelsMin) or 4) - 2, 0, 3)
   f = f + wm * 2048
   f = f + idxOf(CHOICES.CUT_PEN_CHOICES, c.cutPenaltyType, 2) * 8192
   return f
@@ -2676,7 +2676,7 @@ local function updateStandingJumpStart(me)
 end
 
 -- ── Track-Cut Detector ───────────────────────────────────────────────────────
-local function onCutDetected()
+local function onCutDetected(line)
   pen.cuts = pen.cuts + 1
   pen.cutsSincePenalty = pen.cutsSincePenalty + 1
   pen.cutNoticeSeq = pen.cutNoticeSeq + 1
@@ -2701,7 +2701,7 @@ local function onCutDetected()
     )
   else
     local rem = quota - pen.cutsSincePenalty
-    local title = string.format('TRACK CUT (%d / %d)', pen.cutsSincePenalty, quota - 1)
+    local title = string.format('%s (%d / %d)', line and 'LIGNE DE CUT ' .. line or 'TRACK CUT', pen.cutsSincePenalty, quota - 1)
     local why = rem == 1
       and 'DERNIER AVERTISSEMENT — Prochain cut = penalite !'
       or string.format('Encore %d cut(s) tolere(s) avant penalite', rem - 1)
@@ -2713,20 +2713,23 @@ local function onCutDetected()
   end
 end
 
--- Lignes de cut tracees sur le plan du site : « x1,z1,x2,z2,y;... » (metres).
+-- Lignes de cut tracees sur le plan du site : « x,z,y,x,z,y,...;... » (metres),
+-- une suite de points par ligne.
 function G_AI.cutLines()
   if not G_AI.cutList then
     G_AI.cutList = {}
     local served = G_ST and G_ST.served and G_ST.served() or nil
     if served and type(served.cutLines) == 'string' then
       for part in served.cutLines:gmatch('[^;]+') do
-        local v = {}
-        for n in part:gmatch('[^,]+') do v[#v + 1] = tonumber(n) end
-        if #v == 5 then
-          G_AI.cutList[#G_AI.cutList + 1] = { x1 = v[1], z1 = v[2], x2 = v[3], z2 = v[4], y = v[5] }
+        local line = {}
+        for x, z, y in part:gmatch('([^,]+),([^,]+),([^,]+)') do
+          x, z, y = tonumber(x), tonumber(z), tonumber(y)
+          if x and z and y then line[#line + 1] = { x = x, z = z, y = y } end
         end
+        if #line >= 2 then G_AI.cutList[#G_AI.cutList + 1] = line end
       end
     end
+    safeLog('lignes de cut recues : ' .. #G_AI.cutList)
   end
   return G_AI.cutList
 end
@@ -2743,47 +2746,76 @@ function G_AI.cutCrossed(me)
   local dx, dz = x - px, z - pz
   local d2 = dx * dx + dz * dz
   if d2 == 0 or d2 > 30 * 30 then return nil end
-  for i, l in ipairs(list) do
-    local lx, lz = l.x2 - l.x1, l.z2 - l.z1
-    local det = dx * lz - dz * lx
-    if det ~= 0 then
-      local t = ((l.x1 - px) * lz - (l.z1 - pz) * lx) / det
-      local u = ((l.x1 - px) * dz - (l.z1 - pz) * dx) / det
-      if t > 0 and t <= 1 and u >= 0 and u <= 1 then return i end
+  cutTrack.out = cutTrack.out or {}
+  for i, line in ipairs(list) do
+    for k = 1, #line - 1 do
+      local a, b = line[k], line[k + 1]
+      local lx, lz = b.x - a.x, b.z - a.z
+      local det = dx * lz - dz * lx
+      if det ~= 0 then
+        local t = ((a.x - px) * lz - (a.z - pz) * lx) / det
+        local u = ((a.x - px) * dz - (a.z - pz) * dx) / det
+        if t > 0 and t <= 1 and u >= 0 and u <= 1 then
+          -- Repasser la meme ligne dans l'autre sens, c'est revenir en piste : pas un second cut.
+          local side, out = det > 0 and 1 or -1, cutTrack.out[i]
+          if out and out.side ~= side and uiTime - out.at < 60 then
+            cutTrack.out[i] = nil
+            return nil
+          end
+          cutTrack.out[i] = { side = side, at = uiTime }
+          return i
+        end
+      end
     end
   end
   return nil
 end
 
--- En essais, les lignes proches sont dessinees en rouge pour verifier leur place.
+-- Ligne franchie sans cut : le dire, sinon la ligne semble ignoree.
+function G_AI.cutIgnored(line, why)
+  if not line or cfg.cutEnabled ~= 1 then return end
+  safeLog(string.format('cut line #%d ignoree : %s', line, why))
+  pcall(ac.setMessage, 'LIGNE DE CUT ' .. line, 'Pas de cut compte : ' .. why, 'illegal', 3)
+end
+
+-- Le trait suit le relief : un point au sol tous les 4 m environ.
+function G_AI.cutPoints(line)
+  local pts = {}
+  for k = 1, #line - 1 do
+    local a, b = line[k], line[k + 1]
+    local n = math.max(1, math.min(20, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2) / 4)))
+    for j = (k == 1 and 0 or 1), n do
+      local x, y, z = a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n, a.z + (b.z - a.z) * j / n
+      local hit = vec3(0, 0, 0)
+      local ok, d = pcall(physics.raycastTrack, vec3(x, y + 15, z), vec3(0, -1, 0), 40, hit, vec3(0, 1, 0))
+      pts[#pts + 1] = ok and type(d) == 'number' and d >= 0 and hit or vec3(x, y, z)
+    end
+  end
+  return pts
+end
+
+-- En essais libres et pendant le tour de formation, les lignes proches sont
+-- dessinees en rouge pour voir leur place. Jamais une fois la course lancee.
 function G_AI.cutDraw()
   local list = G_AI.cutLines()
-  if #list == 0 or sessionType() ~= 1 then return end
+  if #list == 0 or cfg.cutEnabled ~= 1 then return end
+  if sessionType() ~= 1 and not (isRollingSessionActive() and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY)) then return end
   local me = ac.getCar(0)
   if not me or not me.position then return end
-  for i, l in ipairs(list) do
-    local mx, mz = (l.x1 + l.x2) / 2, (l.z1 + l.z2) / 2
-    if (mx - me.position.x) ^ 2 + (mz - me.position.z) ^ 2 < 400 * 400 then
-      if not l.pts then
-        -- Le trait suit le relief : un point au sol tous les 4 m environ.
-        l.pts = {}
-        local n = math.max(1, math.min(20, math.ceil(math.sqrt((l.x2 - l.x1) ^ 2 + (l.z2 - l.z1) ^ 2) / 4)))
-        for k = 0, n do
-          local top = vec3(l.x1 + (l.x2 - l.x1) * k / n, l.y + 15, l.z1 + (l.z2 - l.z1) * k / n)
-          local hit = vec3(0, 0, 0)
-          local ok, d = pcall(physics.raycastTrack, top, vec3(0, -1, 0), 40, hit, vec3(0, 1, 0))
-          l.pts[k + 1] = ok and type(d) == 'number' and d >= 0 and hit or vec3(top.x, l.y, top.z)
+  for i, line in ipairs(list) do
+    local near = false
+    for _, p in ipairs(line) do
+      if (p.x - me.position.x) ^ 2 + (p.z - me.position.z) ^ 2 < 300 * 300 then near = true break end
+    end
+    if near then
+      line.pts = line.pts or G_AI.cutPoints(line)
+      for k = 1, #line.pts - 1 do
+        for h = 0, 2 do
+          local up = vec3(0, 0.1 + h * 0.4, 0)
+          render.debugLine(line.pts[k] + up, line.pts[k + 1] + up, G_HUD.COL_RED)
         end
       end
-      for k = 1, #l.pts - 1 do
-        local a, b = l.pts[k], l.pts[k + 1]
-        for h = 0, 3 do
-          local up = vec3(0, 0.1 + h * 0.3, 0)
-          render.debugLine(a + up, b + up, G_HUD.COL_RED)
-        end
-      end
-      local mid = l.pts[math.floor(#l.pts / 2) + 1]
-      render.debugText(mid + vec3(0, 1.8, 0), 'CUT ' .. i, G_HUD.COL_RED, 1.4)
+      render.debugText(line.pts[math.floor(#line.pts / 2) + 1] + vec3(0, 1.8, 0), 'CUT ' .. i, G_HUD.COL_RED, 1.4)
     end
   end
 end
@@ -2791,6 +2823,7 @@ end
 local function updateTrackCuts(me, dt)
   local crossed = G_AI.cutCrossed(me)
   if not isCutSessionActive() then
+    G_AI.cutIgnored(crossed, 'cuts comptes en course seulement')
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
     return
@@ -2810,6 +2843,7 @@ local function updateTrackCuts(me, dt)
   -- Avant : tout etat different du vert bloquait les cuts, donc jamais en essais ni en
   -- qualif, ni en course tant que le script n'avait pas vu le vert.
   if isRollingSessionActive() and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY or S.phase == PHASE_CAUTION) then
+    G_AI.cutIgnored(crossed, S.phase == PHASE_CAUTION and 'neutralisation' or 'tour de formation')
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
     return
@@ -2817,12 +2851,14 @@ local function updateTrackCuts(me, dt)
 
   -- Une ligne tracee expres compte meme dans une zone sans cut. Un seul cut par
   -- sortie : si les roues hors piste l'ont deja donne, la ligne n'en ajoute pas.
-  if crossed and me.speedKmh >= cfg.cutMinSpeedKmh and not cutTrack.countedThisOff
+  if crossed and me.speedKmh < cfg.cutMinSpeedKmh then
+    G_AI.cutIgnored(crossed, 'vitesse trop faible')
+  elseif crossed and not cutTrack.countedThisOff
     and (uiTime - cutTrack.lastCutAt) >= cfg.cutCooldownSec then
     cutTrack.countedThisOff = true
     cutTrack.lastCutAt = uiTime
     safeLog('cut line #' .. crossed)
-    onCutDetected()
+    onCutDetected(crossed)
     return
   end
 
@@ -2838,7 +2874,10 @@ local function updateTrackCuts(me, dt)
   end
 
   local offTrack = false
-  if cfg.cutUseKunosInvalid == 1 then
+  -- 5 roues = jamais : seules les lignes de cut comptent.
+  if cfg.cutWheelsMin > 4 then
+    offTrack = false
+  elseif cfg.cutUseKunosInvalid == 1 then
     offTrack = (me.isLapValid == false)
   else
     offTrack = ((me.wheelsOutside or 0) >= cfg.cutWheelsMin)
@@ -3645,6 +3684,7 @@ function G_ST.payload()
     rolling = isRollingSessionActive(),
     jump = isJumpSessionActive(),
     cuts = isCutSessionActive(),
+    cutLines = #G_AI.cutLines(),
     penaltyNative = G_ST.penNative,
     ghostPace = cfg.aiPaceMode ~= 'ghost' and '' or (G_AI.ghost.node and 'ok' or (G_AI.ghost.failed and 'absent' or '')),
     cfg = cfg,

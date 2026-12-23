@@ -52,7 +52,7 @@ Lancer et arrêter demandent Windows, `GDSP_AC_SERVER_ROOT` et
 - Script public : `GET /csp/rc/<id>.lua` → même copie que les emplacements (`sendRaceScript` dans `app.js` : réglages injectés + `__GDSP_RS_SERVED__` avec `slot: 0` et le nom de l'événement).
 - Au lancement, l'adresse `PUBLIC_SITE_URL/csp/rc/<id>.lua` est écrite dans les options CSP du message d'accueil (refus si l'adresse publique est inconnue).
 - Page : réglages clés + « Avancé » (`race-control/rc-settings.js`), modèles (`GDSPRaceEncoder.PRESETS`), « Reprendre les réglages d'un emplacement ».
-- Lignes de cut (`cut-lines.js`, `race-control/rc-cuts.js`) : traits posés sur le plan (`fast_lane.ai` + `sections.ini`), gardés par circuit et variante dans `data/race-control-engine/cut-lines.json`. `GET`/`PUT /api/rc/cut-lines` (admin). Le script de l’événement les reçoit dans `cutLines` : franchir une ligne = un cut (mêmes tolérances, délai et vitesse mini), dessin en rouge en essais libres.
+- Lignes de cut (`cut-lines.js`, `race-control/rc-cuts.js`) : suites de points posées sur le plan (`fast_lane.ai` + `sections.ini`), gardés par circuit et variante dans `data/race-control-engine/cut-lines.json`. `GET`/`PUT /api/rc/cut-lines` (admin). Le script de l’événement les reçoit dans `cutLines` : franchir une ligne = un cut (mêmes tolérances, délai et vitesse mini), dessin en rouge en essais libres et en formation ; repasser la ligne dans l’autre sens = retour en piste, pas de second cut. `cutWheelsMin` = 5 : seules les lignes comptent.
 - Onglet Serveurs : « Script en place » (état envoyé par le script, même nom de serveur ; réglages à jour si l'empreinte correspond à `configHash`) et dernières pénalités du serveur.
 
 ## Étape 4 : AssettoHosting

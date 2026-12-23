@@ -1,4 +1,4 @@
-/* GDSP Race Control — lignes de cut : plan du circuit, trait en deux touches,
+/* GDSP Race Control — lignes de cut : plan du circuit, trait point par point,
    liste. Gardées par circuit et variante, donc communes à tous les événements. */
 (function () {
   'use strict';
@@ -14,15 +14,17 @@
     return n;
   }
   const path = (pts, close) => pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('') + (close ? 'Z' : '');
-  const length = l => Math.hypot(l.x2 - l.x1, l.z2 - l.z1);
+  const MAX_POINTS = 60;
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const length = l => l.points.reduce((n, p, i) => n + (i ? dist(l.points[i - 1], p) : 0), 0);
 
-  /** Vrai si le trait coupe la trajectoire : tout le monde prendrait un cut. */
-  function crossesTrack(l, line) {
+  /** Vrai si le trait p-q coupe la trajectoire : tout le monde prendrait un cut. */
+  function crossesTrack(p, q, line) {
     const side = (ax, az, bx, bz, px, pz) => Math.sign((bx - ax) * (pz - az) - (bz - az) * (px - ax));
     for (let i = 0; i < line.length; i++) {
       const a = line[i], b = line[(i + 1) % line.length];
-      if (side(a[0], a[1], b[0], b[1], l.x1, l.z1) !== side(a[0], a[1], b[0], b[1], l.x2, l.z2)
-        && side(l.x1, l.z1, l.x2, l.z2, a[0], a[1]) !== side(l.x1, l.z1, l.x2, l.z2, b[0], b[1])) return true;
+      if (side(a[0], a[1], b[0], b[1], p[0], p[1]) !== side(a[0], a[1], b[0], b[1], q[0], q[1])
+        && side(p[0], p[1], q[0], q[1], a[0], a[1]) !== side(p[0], p[1], q[0], q[1], b[0], b[1])) return true;
     }
     return false;
   }
@@ -69,9 +71,10 @@
   function drawLines() {
     const kids = [];
     st.lines.forEach((l, i) => kids.push(
-      svg('line', { class: 'cut-line', x1: l.x1, y1: l.z1, x2: l.x2, y2: l.z2 }),
-      svg('text', { class: 'cut-num', x: (l.x1 + l.x2) / 2, y: (l.z1 + l.z2) / 2, dx: '.6em' }, String(i + 1))));
-    if (st.first) kids.push(svg('circle', { class: 'cut-first', cx: st.first[0], cy: st.first[1], r: 1 }));
+      svg('path', { class: 'cut-line', d: path(l.points) }),
+      svg('text', { class: 'cut-num', x: l.points[0][0], y: l.points[0][1], dx: '.6em' }, String(i + 1))));
+    if (st.draft && st.draft.length > 1) kids.push(svg('path', { class: 'cut-line draft', d: path(st.draft) }));
+    for (const p of st.draft || []) kids.push(svg('circle', { class: 'cut-first', cx: p[0], cy: p[1], r: 1 }));
     $('cutLayer').replaceChildren(...kids);
     applyView();
   }
@@ -81,29 +84,32 @@
       const name = el('input', { value: l.name, maxlength: 40, 'aria-label': 'Nom de la ligne ' + (i + 1) });
       name.addEventListener('input', () => { l.name = name.value; st.dirty = true; status(); });
       return el('div', { class: 'cut-row' }, el('b', {}, i + 1), name, el('span', { class: 'hint' }, length(l).toFixed(1).replace('.', ',') + ' m'),
-        el('button', { class: 'btn btn-sm', type: 'button', onclick: () => fit([[l.x1, l.z1], [l.x2, l.z2]], 40) }, 'Voir'),
+        el('button', { class: 'btn btn-sm', type: 'button', onclick: () => fit(l.points, 40) }, 'Voir'),
         el('button', { class: 'btn btn-sm btn-red', type: 'button', onclick: () => { st.lines.splice(i, 1); st.dirty = true; refresh(); } }, 'Supprimer'));
     }) : [el('p', { class: 'hint' }, 'Aucune ligne sur ce tracé.')]));
   }
   function status(text, isError) {
     const s = $('cutStatus');
-    s.textContent = text || (st.adding ? (st.first ? 'Touche l’autre bout de la ligne.' : 'Touche le premier bout de la ligne.') : st.dirty ? 'Modifications non enregistrées.' : '');
+    s.textContent = text || (st.draft ? ['Touche le premier point de la ligne.', 'Touche le point suivant.'][st.draft.length] || 'Continue à toucher les points le long du circuit, puis « Terminer la ligne ».' : st.dirty ? 'Modifications non enregistrées.' : '');
     s.classList.toggle('err', !!isError);
-    $('cutAdd').textContent = st.adding ? 'Annuler la ligne' : 'Ajouter une ligne';
+    $('cutAdd').textContent = !st.draft ? 'Ajouter une ligne' : st.draft.length > 1 ? 'Terminer la ligne' : 'Annuler';
+    $('cutUndo').hidden = !(st.draft && st.draft.length);
     $('cutAdd').disabled = !st.map;
-    $('cutSave').disabled = !st.dirty;
-    $('cutMap').classList.toggle('adding', st.adding);
+    $('cutSave').disabled = !st.dirty || !!st.draft;
+    $('cutMap').classList.toggle('adding', !!st.draft);
   }
   function refresh() { if (st.map) drawLines(); renderList(); status(); }
 
   function tap(cx, cy) {
-    if (!st.adding) return;
-    const [x, z] = toWorld(cx, cy).map(v => Math.round(v * 100) / 100);
-    if (!st.first) { st.first = [x, z]; return refresh(); }
-    const l = { name: 'Ligne ' + (st.lines.length + 1), x1: st.first[0], z1: st.first[1], x2: x, z2: z };
-    if (length(l) < 1 || length(l) > MAX_M) return status('La ligne doit faire entre 1 et ' + MAX_M + ' m. Touche un autre endroit.', true);
-    if (crossesTrack(l, st.map.line)) return status('Cette ligne traverse la trajectoire (pointillés) : tout le monde prendrait un cut. Touche un autre endroit.', true);
-    st.first = null; st.adding = false; st.lines.push(l); st.dirty = true;
+    if (!st.draft) return;
+    const p = toWorld(cx, cy).map(v => Math.round(v * 100) / 100), last = st.draft[st.draft.length - 1];
+    if (st.draft.length >= MAX_POINTS) return status(MAX_POINTS + ' points au maximum : termine cette ligne et commences-en une autre.', true);
+    if (last) {
+      const d = dist(last, p);
+      if (d < 1 || d > MAX_M) return status('Il faut entre 1 et ' + MAX_M + ' m entre deux points. Touche un autre endroit.', true);
+      if (crossesTrack(last, p, st.map.line)) return status('Ce trait traverse la trajectoire (pointillés) : tout le monde prendrait un cut. Touche un autre endroit.', true);
+    }
+    st.draft.push(p);
     refresh();
   }
 
@@ -148,7 +154,7 @@
     try { data = await deps.json('/api/rc/cut-lines?' + new URLSearchParams({ track, layout: layout || '' })); }
     catch (e) { return deps.flash(e.message, true); }
     fingers.clear();
-    st = { track, layout: layout || '', map: data.map, lines: data.lines, adding: false, first: null, dirty: false, view: { x: 0, z: 0, w: 100 }, full: 1000 };
+    st = { track, layout: layout || '', map: data.map, lines: data.lines, draft: null, dirty: false, view: { x: 0, z: 0, w: 100 }, full: 1000 };
     $('cutTitle').textContent = track + (layout ? ' · ' + layout : '');
     $('cutMapBox').hidden = !data.map; $('cutNoMap').hidden = !!data.map;
     $('cutDialog').showModal();
@@ -168,14 +174,22 @@
     } catch (e) { status(e.message, true); }
   }
   function close() {
-    if (st && st.dirty && !confirm('Quitter sans enregistrer les lignes ?')) return;
+    if (st && (st.dirty || (st.draft && st.draft.length > 1)) && !confirm('Quitter sans enregistrer les lignes ?')) return;
     $('cutDialog').close();
   }
 
   function init(d) {
     deps = d;
     bindMap();
-    $('cutAdd').addEventListener('click', () => { st.adding = !st.adding; st.first = null; refresh(); });
+    $('cutAdd').addEventListener('click', () => {
+      if (!st.draft) st.draft = [];
+      else {
+        if (st.draft.length > 1) { st.lines.push({ name: 'Ligne ' + (st.lines.length + 1), points: st.draft }); st.dirty = true; }
+        st.draft = null;
+      }
+      refresh();
+    });
+    $('cutUndo').addEventListener('click', () => { st.draft.pop(); refresh(); });
     $('cutSave').addEventListener('click', save);
     $('cutClose').addEventListener('click', close);
     $('cutDialog').addEventListener('cancel', e => { e.preventDefault(); close(); });

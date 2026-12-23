@@ -19,10 +19,6 @@
     ['greenTrigger', 'Drapeau vert', 'enum', [['both', 'Automatique + admin'], ['auto', 'Automatique seul'], ['manual', 'Admin seul']]],
     ['jumpEnabled', 'Détecter les départs anticipés', 'bool'],
     ['jumpPenaltyType', 'Pénalité de départ anticipé', 'enum', PEN],
-    ['cutEnabled', 'Pénalités de cut', 'bool'],
-    ['cutMaxBeforePenalty', 'Cuts tolérés avant pénalité', 'num', { min: 0, max: 15, step: 1 }],
-    ['cutPenaltyType', 'Pénalité de cut', 'enum', PEN],
-    ['cutEverySession', 'Compter les cuts en essais et qualif', 'bool'],
     ['aiPaceMode', 'Pace car', 'enum', [['off', 'Aucune (safety car humaine)'], ['grid', 'Voiture IA de la grille'], ['any', 'Toute voiture qui correspond au nom'], ['ghost', 'Voiture fantôme (à installer par les pilotes)']]],
     ['aiPaceModel', 'Modèle du pace car fantôme', 'car']
   ];
@@ -62,22 +58,6 @@
       ['jumpEscStopGoSec', 'Durée du 2e stop & go (s)', 'num', { min: 3, max: 60, step: 1 }],
       ['jumpTimePenaltySec', 'Temps ajouté (s)', 'num', { min: 5, max: 180, step: 1 }]
     ]],
-    ['Cuts', [
-      ['cutWheelsMin', 'Roues hors piste pour un cut', 'enum', [['4', '4 roues'], ['3', '3 roues'], ['2', '2 roues']]],
-      ['cutUseKunosInvalid', 'Détection', 'enum', [['0', 'Roues hors piste'], ['1', 'Tour invalidé par AC']]],
-      ['cutMinDurationSec', 'Durée mini hors piste (s)', 'num', { min: 0.1, max: 2, step: 0.05 }],
-      ['cutMinSpeedKmh', 'Vitesse mini pour compter (km/h)', 'num', { min: 10, max: 120, step: 1 }],
-      ['cutCooldownSec', 'Délai anti-double comptage (s)', 'num', { min: 1, max: 15, step: 0.5 }],
-      ['cutRepeatEvery', 'Puis pénalité tous les N cuts (0 = même quota)', 'num', { min: 0, max: 10, step: 1 }],
-      ['cutStopGoSec', 'Durée du stop & go (s)', 'num', { min: 3, max: 60, step: 1 }],
-      ['cutSlowSec', 'Durée de coupure des gaz (s)', 'num', { min: 1, max: 15, step: 1 }],
-      ['cutServeLaps', 'À purger dans les X tours', 'num', { min: 1, max: 10, step: 1 }],
-      ['cutEscPenalty', '2e pénalité si non purgée', 'enum', ESC],
-      ['cutEscStopGoSec', 'Durée du 2e stop & go (s)', 'num', { min: 3, max: 60, step: 1 }],
-      ['cutFinishTimeSec', 'Temps ajouté si non purgée à l’arrivée (s)', 'num', { min: 5, max: 180, step: 1 }],
-      ['cutTimePenaltySec', 'Temps ajouté par pénalité (s)', 'num', { min: 2, max: 120, step: 1 }],
-      ['cutDisabledZones', 'Virages sans cut (plages 0-1, ex. 0.120-0.180,0.540-0.600)', 'text', { max: 4000 }]
-    ]],
     ['Safety car et pace car', [
       ['scFallback', 'Qui mène sans safety car en piste', 'enum', [['admin', 'Admin / Race Control'], ['p1', 'Leader + admin'], ['off', 'Safety car / commissaire seulement']]],
       ['safetyCarKey', 'Mots-clés safety car (voiture ou pilote)', 'text', { max: 40 }],
@@ -100,5 +80,29 @@
     ]]
   ];
 
-  window.GDSPRcSettings = { KEY, ADVANCED };
+  // Cuts : un bouton marche/arrêt, trois choix, et la durée de la pénalité choisie
+  // (dernier élément = pénalité pour laquelle le champ s'affiche).
+  const CUTS = [
+    ['cutWheelsMin', 'Ce qui compte comme un cut', 'enum', [['4', '4 roues dehors, ou une ligne franchie'], ['3', '3 roues dehors, ou une ligne franchie'], ['2', '2 roues dehors, ou une ligne franchie'], ['5', 'Seulement mes lignes de cut']]],
+    ['cutMaxBeforePenalty', 'Cuts tolérés avant pénalité', 'num', { min: 0, max: 15, step: 1 }],
+    ['cutPenaltyType', 'Pénalité', 'enum', PEN],
+    ['cutStopGoSec', 'Durée du stop & go (s)', 'num', { min: 3, max: 60, step: 1 }, 'stop_and_go'],
+    ['cutSlowSec', 'Durée de coupure des gaz (s)', 'num', { min: 1, max: 15, step: 1 }, 'slow_cut'],
+    ['cutTimePenaltySec', 'Temps ajouté (s)', 'num', { min: 2, max: 120, step: 1 }, 'time_penalty'],
+    ['cutEverySession', 'Compter aussi en essais et qualif', 'bool']
+  ];
+  const CUTS_FINE = [
+    ['cutUseKunosInvalid', 'Sortie de piste jugée par', 'enum', [['0', 'Les roues dehors'], ['1', 'Le tour invalidé par AC']]],
+    ['cutMinDurationSec', 'Durée mini hors piste (s)', 'num', { min: 0.1, max: 2, step: 0.05 }],
+    ['cutMinSpeedKmh', 'Vitesse mini pour compter (km/h)', 'num', { min: 10, max: 120, step: 1 }],
+    ['cutCooldownSec', 'Délai anti-double comptage (s)', 'num', { min: 1, max: 15, step: 0.5 }],
+    ['cutRepeatEvery', 'Puis pénalité tous les N cuts (0 = même quota)', 'num', { min: 0, max: 10, step: 1 }],
+    ['cutServeLaps', 'À purger dans les X tours', 'num', { min: 1, max: 10, step: 1 }],
+    ['cutEscPenalty', '2e pénalité si non purgée', 'enum', ESC],
+    ['cutEscStopGoSec', 'Durée du 2e stop & go (s)', 'num', { min: 3, max: 60, step: 1 }],
+    ['cutFinishTimeSec', 'Temps ajouté si non purgée à l’arrivée (s)', 'num', { min: 5, max: 180, step: 1 }],
+    ['cutDisabledZones', 'Virages sans cut (plages 0-1, ex. 0.120-0.180,0.540-0.600)', 'text', { max: 4000 }]
+  ];
+
+  window.GDSPRcSettings = { KEY, CUTS, CUTS_FINE, ADVANCED };
 })();

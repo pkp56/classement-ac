@@ -23,7 +23,8 @@ function fastLane({ left = 7, right = 3, n = 360 } = {}) {
   }
   return b;
 }
-const LINE = { name: 'Corde', x1: 60, z1: 0, x2: 90, z2: 0 };
+const LINE = { name: 'Corde', points: [[60, 0], [75, 5], [90, 0]] };
+const withLast = (x, z = 0) => ({ ...LINE, points: [[60, 0], [x, z]] });
 
 test('Plan : bords de piste du bon côté, virages nommés placés', () => {
   const m = cuts.buildCutMap(fastLane());
@@ -36,16 +37,20 @@ test('Plan : bords de piste du bon côté, virages nommés placés', () => {
 });
 
 test('Lignes : validées, bornées, refusées si incohérentes', () => {
-  assert.equal(cuts.encodeLines(cuts.normalizeLines([{ ...LINE, y: 5 }])), '60.00,0.00,90.00,0.00,5.00');
+  assert.equal(cuts.encodeLines(cuts.normalizeLines([LINE, withLast(90)])), '60.00,0.00,0.00,75.00,5.00,0.00,90.00,0.00,0.00;60.00,0.00,0.00,90.00,0.00,0.00');
+  // Lignes simples déjà enregistrées par la première version.
+  assert.deepEqual(cuts.normalizeLines([{ name: 'A', x1: 1, z1: 2, x2: 9, z2: 2, y: 5 }]), [{ name: 'A', points: [[1, 2, 5], [9, 2, 5]] }]);
   assert.equal(cuts.normalizeLines([{ ...LINE, name: '' }])[0].name, 'Ligne 1');
-  assert.throws(() => cuts.normalizeLines([{ ...LINE, x2: 60.2 }]), /entre 1 et 200/);
-  assert.throws(() => cuts.normalizeLines([{ ...LINE, x2: 900 }]), /entre 1 et 200/);
-  assert.throws(() => cuts.normalizeLines([{ ...LINE, x1: '60"]]' }]), /position invalide/);
+  assert.throws(() => cuts.normalizeLines([withLast(60.2)]), /entre 1 et 200/);
+  assert.throws(() => cuts.normalizeLines([withLast(900)]), /entre 1 et 200/);
+  assert.throws(() => cuts.normalizeLines([withLast('60"]]')]), /position invalide/);
+  assert.throws(() => cuts.normalizeLines([{ points: [[1, 2]] }]), /deux points/);
+  assert.throws(() => cuts.normalizeLines([{ points: Array.from({ length: 61 }, (_, i) => [i * 2, 0]) }]), /60 points/);
   assert.throws(() => cuts.normalizeLines(Array(41).fill(LINE)), /Trop de lignes/);
   assert.match(presets.servedTrailer({ cutLines: '1,2,3,4,5' }), /cutLines = "1,2,3,4,5"/);
   assert.doesNotMatch(presets.servedTrailer({ cutLines: '1" }; os.exit()' }), /cutLines/);
-  // Le maximum de lignes, aux coordonnées les plus longues, passe encore dans le script.
-  const full = cuts.encodeLines(cuts.normalizeLines(Array(40).fill({ x1: -49999.99, z1: -49999.99, x2: -49899.99, z2: -49999.99, y: -49999.99 })));
+  // Le maximum de points, aux coordonnées les plus longues, passe encore dans le script.
+  const full = cuts.encodeLines(cuts.normalizeLines(Array(40).fill({ points: Array.from({ length: 10 }, (_, i) => [-49999.99 + i * 2, -49999.99, -49999.99]) })));
   assert.match(presets.servedTrailer({ cutLines: full }), /cutLines = /);
 });
 
@@ -64,18 +69,18 @@ test('Routes : lignes gardées par variante et envoyées au script de l’évén
   const get = l => fetch(base + '/api/rc/cut-lines?track=glen&layout=' + l).then(r => r.json());
   try {
     const out = await send('/api/rc/cut-lines', 'PUT', { track: 'glen', layout: 'long', lines: [LINE] }).then(r => r.json());
-    assert.equal(out.lines[0].y, 5, 'hauteur prise sur la piste');
+    assert.equal(out.lines[0].points[1][2], 5, 'hauteur prise sur la piste');
     assert.equal((await get('long')).lines.length, 1);
     const other = await get('court');
     assert.equal(other.lines.length, 0);
     assert.ok(other.map.line.length > 100);
     assert.equal((await get('inconnu')).map, null);
     assert.equal((await get('..')).error, 'Circuit ou variante non reconnu.');
-    assert.equal((await send('/api/rc/cut-lines', 'PUT', { track: 'glen', layout: 'long', lines: [{ ...LINE, x2: 900 }] })).status, 400);
+    assert.equal((await send('/api/rc/cut-lines', 'PUT', { track: 'glen', layout: 'long', lines: [withLast(900)] })).status, 400);
     const ev = layout => ({ name: 'Glen ' + layout, track: 'glen', layout, cars: [{ model: 'lola_t290', count: 2 }], sessions: { race: { enabled: 1 } }, raceControl: { mode: 'event' } });
     for (const l of ['long', 'court']) assert.equal((await send('/api/rc/events', 'POST', ev(l))).status, 200);
     await fetch(base + '/csp/rc/glen-long.lua'); await fetch(base + '/csp/rc/glen-court.lua');
-    assert.deepEqual(served.map(s => s.cutLines), ['60.00,0.00,90.00,0.00,5.00', '']);
+    assert.deepEqual(served.map(s => s.cutLines), ['60.00,0.00,5.00,75.00,5.00,5.00,90.00,0.00,5.00', '']);
     // Fichier abîmé : le script reste servi, et rien n'est écrasé.
     fs.writeFileSync(path.join(dataDir, 'cut-lines.json'), '{abîmé');
     assert.equal((await fetch(base + '/csp/rc/glen-long.lua')).status, 200);
@@ -90,6 +95,6 @@ test('Éditeur : une ligne posée en travers de la trajectoire est reconnue', ()
   const ctx = { window: {}, document: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'rc-cuts.js'), 'utf8'), ctx);
   const { line } = cuts.buildCutMap(fastLane());
-  assert.equal(ctx.window.GDSPRcCuts.crossesTrack(LINE, line), false);
-  assert.equal(ctx.window.GDSPRcCuts.crossesTrack({ ...LINE, x2: 110 }, line), true);
+  assert.equal(ctx.window.GDSPRcCuts.crossesTrack([60, 0], [90, 0], line), false);
+  assert.equal(ctx.window.GDSPRcCuts.crossesTrack([90, 0], [110, 0], line), true);
 });

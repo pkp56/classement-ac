@@ -1,5 +1,5 @@
 'use strict';
-// Lignes de cut : traits posés sur le plan d'un circuit (éditeur d'événement).
+// Lignes de cut : suites de points posées sur le plan d'un circuit (éditeur d'événement).
 // Une voiture qui en franchit une prend un cut. Gardées par circuit ET variante,
 // donc partagées par tous les événements qui roulent dessus. Le circuit lui-même
 // n'est jamais modifié : seul le script servi reçoit les coordonnées.
@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const { decodeFastLane } = require('../lib/drive-circuits');
 
 const VALID = /^[A-Za-z0-9_.-]{1,120}$/;
-const MAX_LINES = 40, MIN_M = 1, MAX_M = 200, MAX_COORD = 50000;
+const MAX_LINES = 40, MAX_POINTS = 60, MAX_TOTAL = 400, MIN_M = 1, MAX_M = 200, MAX_COORD = 50000;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAP_STEP_M = 3;
 
@@ -21,27 +21,34 @@ function trackKey(track, layout) {
   return t + '|' + l;
 }
 
-/** Lignes validées : [{ name, x1, z1, x2, z2, y }], en mètres du monde AC. */
+const coord = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
+const r2 = v => Math.round(v * 100) / 100;
+/** Lignes validées : [{ name, points: [[x, z, y], …] }], en mètres du monde AC. */
 function normalizeLines(raw) {
   if (!Array.isArray(raw)) throw bad('Lignes de cut invalides.');
   if (raw.length > MAX_LINES) throw bad(`Trop de lignes de cut (${MAX_LINES} au maximum).`);
+  let total = 0;
   return raw.map((l, i) => {
-    const out = { name: String(l && l.name || '').replace(/[\u0000-\u001f"\\]+/g, ' ').trim().slice(0, 40) || 'Ligne ' + (i + 1) };
-    for (const k of ['x1', 'z1', 'x2', 'z2']) {
-      const v = l && l[k];
-      if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > MAX_COORD) throw bad(`${out.name} : position invalide.`);
-      out[k] = Math.round(v * 100) / 100;
+    const name = String(l && l.name || '').replace(/[\u0000-\u001f"\\]+/g, ' ').trim().slice(0, 40) || 'Ligne ' + (i + 1);
+    // Première version : une ligne simple { x1, z1, x2, z2, y }.
+    const points = l && !l.points && 'x1' in l ? [[l.x1, l.z1, l.y], [l.x2, l.z2, l.y]] : l && l.points;
+    if (!Array.isArray(points) || points.length < 2) throw bad(`${name} : il faut au moins deux points.`);
+    if (points.length > MAX_POINTS) throw bad(`${name} : ${MAX_POINTS} points au maximum.`);
+    if ((total += points.length) > MAX_TOTAL) throw bad(`Trop de points sur ce tracé (${MAX_TOTAL} au maximum).`);
+    const out = points.map(p => {
+      if (!Array.isArray(p) || !coord(p[0]) || !coord(p[1])) throw bad(`${name} : position invalide.`);
+      return [r2(p[0]), r2(p[1]), coord(p[2]) ? r2(p[2]) : 0];
+    });
+    for (let k = 1; k < out.length; k++) {
+      const len = Math.hypot(out[k][0] - out[k - 1][0], out[k][1] - out[k - 1][1]);
+      if (len < MIN_M || len > MAX_M) throw bad(`${name} : il faut entre ${MIN_M} et ${MAX_M} m entre deux points.`);
     }
-    const len = Math.hypot(out.x2 - out.x1, out.z2 - out.z1);
-    if (len < MIN_M || len > MAX_M) throw bad(`${out.name} : la ligne doit faire entre ${MIN_M} et ${MAX_M} m.`);
-    const y = Number(l.y);
-    out.y = Number.isFinite(y) && Math.abs(y) <= MAX_COORD ? Math.round(y * 100) / 100 : 0;
-    return out;
+    return { name, points: out };
   });
 }
 
-/** Texte lu par le script Lua : « x1,z1,x2,z2,y;… ». */
-const encodeLines = lines => lines.map(l => [l.x1, l.z1, l.x2, l.z2, l.y].map(v => v.toFixed(2)).join(',')).join(';');
+/** Texte lu par le script Lua : « x,z,y,x,z,y,…;… ». */
+const encodeLines = lines => lines.map(l => l.points.flat().map(v => v.toFixed(2)).join(',')).join(';');
 
 function createCutLineStore({ file }) {
   if (!file || !path.isAbsolute(file)) throw new Error('Fichier des lignes de cut non configuré.');
@@ -80,7 +87,6 @@ function readSides(buf, count) {
   return sides.some(s => s[0] + s[1] > 2) ? sides : null;
 }
 
-const r2 = v => Math.round(v * 100) / 100;
 /** Plan en mètres : ligne AI [x, z, y], bords de piste [x, z]. */
 function buildCutMap(buf) {
   const { points, lengthM } = decodeFastLane(buf);
@@ -149,12 +155,12 @@ async function loadCutMap(roots, track, layout) {
 /** Hauteur de la piste la plus proche : point de départ du dessin en jeu. */
 function withHeights(lines, map) {
   if (!map) return lines;
-  return lines.map(l => {
-    const x = (l.x1 + l.x2) / 2, z = (l.z1 + l.z2) / 2;
+  const height = (x, z) => {
     let best = Infinity, y = 0;
     for (const p of map.line) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < best) { best = d; y = p[2]; } }
-    return { ...l, y };
-  });
+    return y;
+  };
+  return lines.map(l => ({ ...l, points: l.points.map(([x, z]) => [x, z, height(x, z)]) }));
 }
 
 module.exports = { createCutLineStore, normalizeLines, encodeLines, buildCutMap, readCorners, loadCutMap, withHeights };
