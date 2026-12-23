@@ -3777,7 +3777,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=255/);
+  assert.match(indexSource, /site\.js\?v=256/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3823,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=255/);
+  assert.match(indexSource, /site\.js\?v=256/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4227,6 +4227,37 @@ test('Accueil : texte validé, nouvelle photo et voiles éclaircis sur PC et mob
   const jpg=fs.readFileSync(path.join(root,'hero-gdsp.jpg'));
   assert.equal(webp.toString('ascii',0,4),'RIFF');assert.equal(webp.toString('ascii',8,12),'WEBP');
   assert.equal(jpg.readUInt16BE(0),0xffd8);
+});
+
+test('Accueil : les photos des galeries remplacent l’image du héros, qui reste le repli',async()=>{
+  const photos=[{slug:'cup-a',event:'Cup <A>',key:'a'.repeat(32),caption:'Départ "1"'},{slug:'cup-b',event:'Cup B',key:'b'.repeat(32),caption:''}];
+  const settle=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const boot=async reply=>{
+    const {sandbox}=makeBrowser([],async url=>url==='/api/gallery-photos'?reply:null);
+    const run=code=>vm.runInContext(code,sandbox);
+    await settle();
+    run("page='hub';render()");await settle();
+    return run;
+  };
+  let run=await boot({ok:true,status:200,json:async()=>({photos})});
+  let html=run('hub()');
+  assert.match(html,/<div class="hero hub-hero" id="hub-hero">/);
+  assert.match(html,/class="hub-slide on" src="\/api\/gallery-photos\/cup-[ab]\/(a{32}|b{32})"/);
+  assert.match(html,/href="\/evenements\/cup-[ab]\/galerie"/);
+  assert.match(html,/Mettre le défilement en pause/);
+  assert.doesNotMatch(html,/Cup <A>|Départ "1"/);
+  run('toggleHomePhotos()');
+  assert.equal(run('homePhotoTimer'),null,'en pause, plus aucun changement programmé');
+  assert.match(run('hub()'),/Reprendre le défilement/);
+  // Une photo illisible est oubliée ; sans plus aucune photo, l’image GDSP revient.
+  run(`dropHomePhoto('${'a'.repeat(32)}')`);
+  html=run('hub()');assert.match(html,/cup-b/);assert.doesNotMatch(html,/Photo suivante/,'une seule photo : pas de défilement');
+  run(`dropHomePhoto('${'b'.repeat(32)}')`);
+  assert.match(run('hub()'),/class="hero hub-hero hub-hero-default"/);
+  for(const reply of [{ok:true,status:200,json:async()=>({photos:[]})},{ok:false,status:503,json:async()=>({})}]){
+    run=await boot(reply);html=run('hub()');
+    assert.match(html,/class="hero hub-hero hub-hero-default"/);assert.doesNotMatch(html,/<img class="hub-slide/);
+  }
 });
 
 test('Navigation événement regroupée : accueil, résultats, médias et galerie directe',async()=>{

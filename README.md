@@ -225,6 +225,14 @@ date de session ou de calendrier) : « à venir » = rien disputé avant aujourd
 avec une manche à venir ou une dernière manche de moins de 30 jours (ou événement mis à jour depuis moins de
 30 jours), sinon « terminé » — l'événement reste visible jusqu'à son archivage par un administrateur.
 
+L'image du héros fait défiler en fondu, toutes les 7 secondes et dans un ordre aléatoire, les photos des
+**galeries des événements** (archives comprises). La légende ouvre la galerie de l'événement ; les boutons
+‹ ❚❚ › changent de photo ou arrêtent le défilement, qui ne démarre pas seul si le système demande moins
+d'animations. Une photo ajoutée ou retirée dans une galerie l'est aussi sur l'accueil. Sans aucune photo, ou si
+la liste est indisponible, l'image `hero-gdsp` reste affichée. La liste vient de `GET /api/gallery-photos`
+(sans les images) et chaque photo de `GET /api/gallery-photos/<slug>/<empreinte>`, gardée une semaine par le
+navigateur : l'accueil ne télécharge que les photos qu'il montre.
+
 ## Référencement — première étape (accueil et événements)
 
 Le serveur expose `/` et `/evenements/:slug` avec du HTML public lisible sans
