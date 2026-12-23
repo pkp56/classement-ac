@@ -57,7 +57,7 @@ test('palmarès : rendu échappé, onglets et pilote mis en avant',()=>{
 test('menu : accès administration en tête, état de connexion affiché',()=>{
   const on=menuView({authenticated:true},false),off=menuView({authenticated:false},true),unknown=menuView(null,false);
   for(const html of [on,off,unknown]){
-    assert.match(html,/href="#service=admin"/);assert.match(html,/href="#service=servers"/);assert.match(html,/href="#service=telemetry"/);
+    assert.match(html,/href="#service=admin"/);assert.match(html,/href="\/race-control\/app\.html"/);assert.match(html,/href="#service=telemetry"/);
     assert.match(html,/href="\/commission"/);assert.ok(html.indexOf('#service=admin')<html.indexOf('/commission'),'administration en premier');
   }
   assert.match(on,/Connecté · admin/);assert.match(off,/Non connecté/);assert.match(off,/data-install/);assert.doesNotMatch(on,/data-install/);

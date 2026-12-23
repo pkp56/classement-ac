@@ -6,7 +6,7 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 test('nom GDSP : Gentlemen Drivers Project sur le site, mobile, fiches et métadonnées',()=>{
-  for(const file of ['site.js','seo.js','app.js','index.html','mobile/mobile.js','mobile/index.html','mobile/manifest.webmanifest','commission.html','race-control.html']){
+  for(const file of ['site.js','seo.js','app.js','index.html','mobile/mobile.js','mobile/index.html','mobile/manifest.webmanifest','commission.html']){
     const content=read(file);
     assert.doesNotMatch(content,/Gentleman(?:\s+|\s*&nbsp;\s*|<br\s*\/?\s*>)Drivers(?:\s+|\s*&nbsp;\s*|<br\s*\/?\s*>)Project/i,file);
     assert.match(content,/Gentlemen(?:\s+|\s*&nbsp;\s*|<br\s*\/?\s*>)Drivers(?:\s+|\s*&nbsp;\s*|<br\s*\/?\s*>)Project/i,file);

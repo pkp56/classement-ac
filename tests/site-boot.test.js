@@ -251,15 +251,14 @@ test('Replays .acreplay : l’administration mène à la page d’envoi et l’o
   assert.doesNotMatch(run('eventReplayTab()'),/Fichiers \.acreplay de cet événement/);
 });
 
-test('lien direct /admin?tool=servers : ouvre l’onglet Serveurs CM et le quitte proprement', async () => {
+test('ancien lien /admin?tool=servers : ouvre l’onglet Serveurs & Race Control', async () => {
   // Session administrateur préexistante : le lien direct doit viser l'onglet,
   // et sans session la page de connexion reste la première étape.
   const {sandbox,getElementById}=makeBrowser([],null,{location:{pathname:'/admin',search:'?tool=servers'},authenticatedSession:true});
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
   assert.equal(vm.runInContext('page',sandbox),'admin');
-  assert.equal(vm.runInContext('adminTab',sandbox),'servers');
-  assert.match(getElementById('app').innerHTML,/Serveur CM 1[\s\S]+Serveur CM 2/);
-  assert.match(getElementById('app').innerHTML,/id="cm-servers-direct-link">\/admin\?tool=servers</);
+  assert.equal(vm.runInContext('adminTab',sandbox),'race-control');
+  assert.match(getElementById('app').innerHTML,/href="\/race-control\/app\.html"/);
   // Le lien ne sert qu'aux écrans connus ; un onglet inconnu n'est pas retenu.
   assert.equal(vm.runInContext("adminToolFromQuery('?tool=telemetry')",sandbox),'telemetry');
   assert.equal(vm.runInContext("adminToolFromQuery('?tool=<script>')",sandbox),'');
@@ -271,17 +270,17 @@ test('lien direct /admin?tool=servers : ouvre l’onglet Serveurs CM et le quitt
   assert.equal(vm.runInContext('adminTab',other),'desk');
 });
 
-test('l’onglet Serveurs CM propose le lien direct copiable vers cet écran', async () => {
+test('l’onglet Serveurs & Race Control propose le lien direct copiable vers cet écran', async () => {
   const {sandbox}=makeBrowser([],null,{location:{pathname:'/admin',search:''},origin:'https://gdsp.example'});
   await new Promise(resolve=>setTimeout(resolve,0));await new Promise(resolve=>setImmediate(resolve));
-  vm.runInContext("adminAuth=true;adminTab='servers';page='admin'",sandbox);
+  vm.runInContext("adminAuth=true;adminTab='race-control';page='admin'",sandbox);
   const html=vm.runInContext('admin()',sandbox);
   assert.match(html,/cm-links-card/);
   assert.match(html,/Copier le lien/);
-  assert.match(html,/id="cm-servers-direct-status"/);
+  assert.match(html,/id="cm-race-control-direct-status"/);
   // Le lien complet est recalculé depuis l'origine, sans toucher à l'URL affichée.
   sandbox.location.origin='https://gdsp.example';
-  assert.equal(vm.runInContext('adminServersDirectLink()',sandbox),'https://gdsp.example/admin?tool=servers');
+  assert.equal(vm.runInContext("adminToolDirectLink('race-control')",sandbox),'https://gdsp.example/admin?tool=race-control');
 
   // L'URL suit l'onglet ouvert : ?tool= pour les écrans directs, aucun paramètre sinon.
   const replaced=[];
@@ -294,7 +293,7 @@ test('l’onglet Serveurs CM propose le lien direct copiable vers cet écran', a
   // Hors administration, l'URL des événements n'est jamais réécrite.
   sandbox.location.pathname='/evenements/'+sandbox.events?.[0]?.slug;
   const before=replaced.length;
-  vm.runInContext("adminTabs('servers')",sandbox);
+  vm.runInContext("adminTabs('race-control')",sandbox);
   assert.equal(replaced.length,before);
 });
 
@@ -2024,19 +2023,15 @@ test('Direction de course : espaces distincts, imports conservés et miniatures 
   assert.match(run('admin()'),/<b>Pénalités & points<\/b>[\s\S]+adminOpenTool\('videos'\)/);
   assert.match(run('admin()'),/<b>Circuits<\/b>/);
   run("adminTab='teams'");assert.match(run('admin()'),/<h2>Pilotes &amp; équipes<\/h2>/);run("adminTab='desk'");
-  assert.match(run('admin()'),/Télémétrie[\s\S]+Serveurs CM/);
   // Race Control est un onglet permanent du menu (sans événement requis).
   assert.match(run('admin()'),/adminTabs\('race-control'\)/);
-  assert.match(run('admin()'),/Télémétrie[\s\S]+Race Control[\s\S]+Serveurs CM/);
+  assert.match(run('admin()'),/Télémétrie[\s\S]+Serveurs & Race Control/);
   const savedEvent=run("eventContext");
   run("adminTab='race-control';eventContext=null");
-  assert.match(run('admin()'),/Ouvrir GDSP Race Control[\s\S]*Ouvrir le configurateur Rolling Start/);
-  assert.match(run('admin()'),/href="\/race-control.html"/);
+  assert.match(run('admin()'),/href="\/race-control\/app\.html"[^>]*>Ouvrir GDSP Race Control/);
+  assert.doesNotMatch(run('admin()'),/race-control\.html|adminTabs\('servers'\)/);
   assert.match(run('admin()'),/ACCÈS DIRECT[\s\S]+cm-race-control-direct-link">\/admin\?tool=race-control</);
   assert.doesNotMatch(run('admin()'),/Sélectionne un championnat ou un open/);
-  run("adminTab='servers'");
-  assert.match(run('admin()'),/Serveurs CM[\s\S]+brouillon/);
-  assert.match(run('admin()'),/Serveur CM 1[\s\S]+Serveur CM 2/);
   sandbox.savedEvent=savedEvent;run("eventContext=savedEvent");
   run("adminTab='import'");assert.match(run('admin()'),/ahImport\(\)[\s\S]+bulkImport\(event\)/);
   const id=run('allDrivers()[0].id');sandbox.id=id;
@@ -2938,31 +2933,6 @@ test('Miniatures Lola manquantes : visuels du classement, alias Christophe et pr
   assert.doesNotMatch(vm.runInContext("car(testName,'id')",sandbox),/pikoupok\.jpg/);
 });
 
-test('Essai sans plugin CM exige une seconde confirmation explicite',async()=>{
- let attempts=0,confirmations=[];
- const {sandbox,getElementById,calls}=makeBrowser([],async(url)=>{
-  if(url==='/api/server-manager/presets/local1/start'){
-   attempts++;return attempts===1?response({code:'CM_PLUGIN_TEST_CONFIRM'},409):response({message:'Lancement demandé sans le plugin CM.'});
-  }
-  return null;
- });
- await new Promise(resolve=>setImmediate(resolve));getElementById('cm-server-select').value='local1';
- sandbox.confirm=text=>{confirmations.push(text);return true;};
- await vm.runInContext("cmControl('start')",sandbox);
- const requests=calls.filter(c=>c.url==='/api/server-manager/presets/local1/start');
- assert.equal(requests.length,2);assert.equal(requests[0].body.withoutCmPlugin,undefined);assert.equal(requests[1].body.withoutCmPlugin,true);
- assert.equal(confirmations.length,2);assert.match(confirmations[1],/plugin interne Content Manager NE sera PAS lancé/);
-});
-
-test('Refuser la seconde confirmation ne lance pas le serveur',async()=>{
- let count=0;
- const {sandbox,getElementById,calls}=makeBrowser([],async url=>url==='/api/server-manager/presets/local1/start'?response({code:'CM_PLUGIN_TEST_CONFIRM'},409):null);
- await new Promise(resolve=>setImmediate(resolve));getElementById('cm-server-select').value='local1';sandbox.confirm=()=>++count===1;
- await vm.runInContext("cmControl('start')",sandbox);
- assert.equal(calls.filter(c=>c.url==='/api/server-manager/presets/local1/start').length,1);
- assert.equal(getElementById('cm-server-status').textContent,'Lancement annulé.');
-});
-
 test('Événement clôturé : nombre de pilotes sans lien d’inscription et titre « Podium » sans « provisoire »',async()=>{
   const {sandbox}=makeBrowser();await new Promise(r=>setImmediate(r));
   const run=src=>vm.runInContext(src,sandbox);
@@ -3791,7 +3761,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=257/);
+  assert.match(indexSource, /site\.js\?v=258/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3837,7 +3807,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=257/);
+  assert.match(indexSource, /site\.js\?v=258/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

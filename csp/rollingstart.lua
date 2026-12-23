@@ -6,7 +6,7 @@
 --   REQUIRED = 0
 --
 -- Note : GDSP dispose également du script complet Race Control + formation +
--- commissaires à `/csp/rolling_start.lua` (configurateur `/race-control.html`).
+-- commissaires à `/csp/rolling_start.lua` (réglé dans GDSP Race Control).
 -- Ce script `rollingstart.lua` fournit le départ lancé léger et autonome :
 --   1. À l'extinction des feux d'une session Course, mise en mouvement
 --      progressive vers la vitesse cible configurable (`launchSpeedKmh`,

@@ -751,442 +751,6 @@ function renderTelemetryAdmin(){
     +`<code>[SCRIPT_2]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/telemetry.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p>`
     +`<p class="note">Si l'écran affiche <b>« carburant NON LU »</b> après quelques tours, c'est le message du script qu'il faut transmettre : il indique exactement ce que la version de CSP n'expose pas.</p></div>`;
 }
-const CM_SERVER_SCRIPTS=[
-  {id:'rollingstart',section:'SCRIPT_1',file:'rollingstart.lua',query:'',title:'rollingstart.lua',label:'Départ lancé (rolling start)',desc:'Mise en mouvement progressive et synchronisée au signal de départ de la course (vitesse configurable, retour propre en cas de redémarrage).'},
-  {id:'telemetry',section:'SCRIPT_2',file:'telemetry.lua',query:'?guid={SteamID}',title:'telemetry.lua',label:'Télémétrie & BoP',desc:'Collecte carburant, usure pneus et chronos tour par tour vers le module Télémétrie GDSP avec substitution automatique du SteamID (?guid={SteamID}).'},
-  {id:'cleanliness',section:'SCRIPT_3',file:'cleanliness.lua',query:'',title:'cleanliness.lua',label:'Classement de propreté',desc:'Détection des collisions et attribution agresseur / agressé selon les règles FIA / FFSA (droit au virage, déport sous freinage, évitement, sortie forcée) — lecture seule.'}
-];
-let cmScriptsPanelOpen=false;
-let cmScriptsSelected={rollingstart:true,telemetry:true,cleanliness:true};
-function cmScriptsBaseOrigin(){
-  const loc=(typeof location!=='undefined'&&location&&location.origin)?String(location.origin):'';
-  if(loc&&!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(loc)&&loc!=='null')return loc.replace(/\/+$/,'');
-  return 'https://gdsp.duckdns.org';
-}
-function buildCmServerScriptsIni(selectedMap,origin,startIndex=1){
-  const base=(origin||cmScriptsBaseOrigin()).replace(/\/+$/,'');
-  const chosen=CM_SERVER_SCRIPTS.filter(s=>!selectedMap||selectedMap[s.id]!==false);
-  const firstIdx=Math.max(1,Number(startIndex)||1);
-  return chosen.map((s,idx)=>`[SCRIPT_${firstIdx+idx}]\nSCRIPT = '${base}/csp/${s.file}${s.query||''}'\nREQUIRED = 0`).join('\n\n')+(chosen.length?'\n':'');
-}
-function renderCmScriptsCatalog(){
-  const origin=cmScriptsBaseOrigin();
-  const chosenList=CM_SERVER_SCRIPTS.filter(s=>cmScriptsSelected[s.id]!==false);
-  const activeCount=chosenList.length;
-  const ini=buildCmServerScriptsIni(cmScriptsSelected,origin);
-  const cards=CM_SERVER_SCRIPTS.map(s=>{
-    const activeIdx=chosenList.findIndex(x=>x.id===s.id);
-    const active=activeIdx>=0;
-    const dynSection=active?`SCRIPT_${activeIdx+1}`:s.section;
-    const url=`${origin}/csp/${s.file}${s.query||''}`;
-    return `<div class="cm-script-item${active?' is-active':''}" data-cm-script-card="${esc(s.id)}">`
-      +`<div class="cm-script-head"><div><span class="cm-step">[${esc(dynSection)}] · ${esc(s.label)}</span><h4><code>${esc(s.title)}</code></h4></div>`
-      +`<span class="cm-script-badge ${active?'active':'available'}">${active?'Actif dans le bloc':'Disponible'}</span></div>`
-      +`<p>${esc(s.desc)}</p>`
-      +`<p class="cm-script-url"><a href="/csp/${esc(s.file)}" target="_blank" rel="noopener"><code>${esc(url)}</code> ↗</a></p>`
-      +`<div class="cm-actions"><button type="button" class="btn ${active?'secondary':''} small" onclick="toggleCmServerScript('${esc(s.id)}')">${active?'Retirer du bloc':'Ajouter au serveur'}</button></div>`
-      +`</div>`;
-  }).join('');
-  return `<section class="cm-scripts-section" id="cm-scripts-section"><div class="cm-scripts-top"><div><span class="cm-step">03 / SCRIPTS CSP SERVEUR</span><h3>Scripts serveur Assetto Corsa (CSP)</h3>`
-    +`<p>Ajoute les scripts CSP hébergés sur le site (<code>rollingstart.lua</code>, <code>telemetry.lua</code>, <code>cleanliness.lua</code>) à la configuration <code>csp_extra_options.ini</code> du serveur.</p></div>`
-    +`<div class="cm-actions"><button type="button" class="btn" id="cm-open-scripts-btn" onclick="openCmServerScripts()">${cmScriptsPanelOpen?'Afficher / générer les 3 scripts':'Ajouter les scripts serveur'}</button></div></div>`
-    +`<div id="cm-scripts-body"${cmScriptsPanelOpen?'':' hidden'}>`
-    +`<div class="cm-scripts-grid">${cards}</div>`
-    +`<div class="cm-actions"><button type="button" class="btn" onclick="activateAllCmServerScripts()">Activer les 3 scripts et générer le bloc</button>`
-    +`<button type="button" class="btn secondary" onclick="copyCmServerScriptsIni()">Copier le bloc INI</button>`
-    +`<button type="button" class="btn secondary" onclick="injectCmServerScriptsDraft()">Insérer dans le brouillon CM ouvert</button>`
-    +`<span id="cm-scripts-feedback" class="note" role="status" aria-live="polite"></span></div>`
-    +`<div class="cm-scripts-output"><label for="cm-scripts-ini"><b>Bloc <code>csp_extra_options.ini</code> généré</b> (${activeCount}/3 script${activeCount>1?'s':''} sélectionné${activeCount>1?'s':''})</label>`
-    +`<textarea id="cm-scripts-ini" class="admin-input cm-scripts-textarea" rows="12" readonly onclick="this.select()">${esc(ini||'; Aucun script sélectionné.\n')}</textarea>`
-    +`<p class="cm-warning" style="margin:10px 0 0"><b>À faire côté serveur :</b> collez ce bloc dans le fichier <code>cfg/csp_extra_options.ini</code> (ou dans les <i>Extra options CSP</i> Content Manager) de votre serveur Assetto Corsa, en conservant vos autres sections éventuelles, puis <b>rechargez / redémarrez le serveur</b> pour que les scripts prennent effet.</p></div>`
-    +`</div></section>`;
-}
-function refreshCmScriptsDom(){
-  const host=document.getElementById('cm-scripts-section');
-  if(!host){render();return;}
-  host.outerHTML=renderCmScriptsCatalog();
-}
-function openCmServerScripts(){
-  cmScriptsPanelOpen=true;
-  if(!CM_SERVER_SCRIPTS.some(s=>cmScriptsSelected[s.id]!==false)){
-    cmScriptsSelected={rollingstart:true,telemetry:true,cleanliness:true};
-  }
-  refreshCmScriptsDom();
-}
-function toggleCmServerScript(id){
-  if(!CM_SERVER_SCRIPTS.some(s=>s.id===id))return;
-  cmScriptsPanelOpen=true;
-  cmScriptsSelected[id]=!(cmScriptsSelected[id]!==false);
-  refreshCmScriptsDom();
-}
-function activateAllCmServerScripts(){
-  cmScriptsPanelOpen=true;
-  cmScriptsSelected={rollingstart:true,telemetry:true,cleanliness:true};
-  refreshCmScriptsDom();
-  const fb=document.getElementById('cm-scripts-feedback');
-  if(fb)fb.textContent='Bloc généré avec les 3 scripts.';
-}
-async function copyCmServerScriptsIni(){
-  const ta=document.getElementById('cm-scripts-ini'),fb=document.getElementById('cm-scripts-feedback');
-  const text=ta?ta.value:buildCmServerScriptsIni(cmScriptsSelected);
-  if(ta){ta.focus();ta.select();}
-  try{
-    if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);}
-    else if(document.execCommand){document.execCommand('copy');}
-    if(fb)fb.textContent='Bloc csp_extra_options.ini copié dans le presse-papiers.';
-  }catch(_){
-    if(fb)fb.textContent=' Texte sélectionné : utilisez Ctrl+C pour copier.';
-  }
-}
-function injectCmServerScriptsDraft(){
-  const fb=document.getElementById('cm-scripts-feedback');
-  const cspInput=document.querySelector('#cm-server-result [data-cm-csp], #cm-server-result [data-cm-csp-draft]');
-  if(!cspInput){
-    if(fb)fb.textContent='Charge d’abord un préréglage via « Consulter » ci-dessus, ou copie directement le bloc dans csp_extra_options.ini.';
-    return;
-  }
-  const chosen=CM_SERVER_SCRIPTS.filter(s=>cmScriptsSelected[s.id]!==false);
-  if(!chosen.length){if(fb)fb.textContent='Sélectionne au moins un script à insérer.';return;}
-  const existing=String(cspInput.value||'').replace(/\r\n?/g,'\n');
-  // Découper en sections INI afin de retirer proprement nos anciens blocs catalogue
-  // sans jamais écraser un autre [SCRIPT_N] (ex. rolling_start.lua de Race Control)
-  // et renuméroter tous les [SCRIPT_1..N] de façon contiguë.
-  const rawBlocks=[];
-  let cur={header:null,name:'',lines:[]};
-  for(const line of existing.split('\n')){
-    const m=line.match(/^\s*\[([^\]]+)\]\s*$/);
-    if(m){
-      if(cur.header!==null||cur.lines.some(l=>l.trim()))rawBlocks.push(cur);
-      cur={header:line,name:m[1].trim(),lines:[]};
-    }else cur.lines.push(line);
-  }
-  if(cur.header!==null||cur.lines.some(l=>l.trim()))rawBlocks.push(cur);
-  const catalogRe=/\/csp\/(?:rollingstart|telemetry|cleanliness)\.lua\b/i;
-  let hasFullRaceControl=false;
-  const nonScriptBlocks=[],keptScriptBodies=[];
-  for(const b of rawBlocks){
-    if(/^SCRIPT_\d+$/i.test(b.name)){
-      const bodyText=b.lines.join('\n');
-      if(catalogRe.test(bodyText))continue;
-      if(/\/csp\/rolling_start\.lua\b/i.test(bodyText))hasFullRaceControl=true;
-      keptScriptBodies.push(bodyText.trim());
-    }else{
-      nonScriptBlocks.push((b.header?b.header+'\n':'')+b.lines.join('\n'));
-    }
-  }
-  const effectiveMap={...cmScriptsSelected};
-  let skippedRollingStart=false;
-  if(hasFullRaceControl&&effectiveMap.rollingstart!==false){
-    effectiveMap.rollingstart=false;
-    skippedRollingStart=true;
-  }
-  const generated=buildCmServerScriptsIni(effectiveMap,undefined,keptScriptBodies.length+1).trim();
-  const preservedScripts=keptScriptBodies.map((body,idx)=>`[SCRIPT_${idx+1}]\n${body}`).join('\n\n');
-  const nonScriptPrefix=nonScriptBlocks.map(s=>s.trim()).filter(Boolean).join('\n\n');
-  const parts=[nonScriptPrefix,preservedScripts,generated].filter(Boolean);
-  cspInput.value=parts.join('\n\n')+(parts.length?'\n':'');
-  const conflictNote=skippedRollingStart?' (rolling_start.lua Race Control déjà présent et conservé en [SCRIPT_1] sans doublon rollingstart.lua)':'';
-  if(fb)fb.textContent=(cspInput.hasAttribute('data-cm-csp-draft')?'Bloc préparé dans la zone CSP locale ci-dessus. Copie-le ensuite dans Content Manager : GDSP ne peut pas enregistrer ce fichier sur le serveur.':'Bloc inséré dans le brouillon Extra options CSP ci-dessus (non enregistré tant que tu ne confirmes pas).')+conflictNote;
-}
-function formatModBytes(bytes){
-  const n=Number(bytes)||0;
-  if(n<=0)return '—';
-  if(n<1024*1024)return (n/1024).toFixed(1)+' Ko';
-  return (n/(1024*1024)).toFixed(1)+' Mo';
-}
-let cmMissingContentState=null;
-function renderCmMissingContentPanel(){
-  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">03 / INSTALL MISSING CONTENT (CONTENT MANAGER)</span><h3>Téléchargement direct des mods par les pilotes</h3></summary><div class="cm-settings-content"><p>Permet aux pilotes qui rejoignent le serveur depuis Content Manager d’installer automatiquement la voiture et le circuit manquants (bouton <b>Install missing content</b> dans CM). Les contenus officiels Kunos/DLC sont automatiquement exclus.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary small" onclick="inspectCmMissingContent()">🔍 Vérifier les mods du serveur sélectionné</button><button type="button" class="btn small" onclick="publishCmMissingContent()">📦 Empaqueter &amp; publier les ZIP + <code>cm_content/content.json</code></button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('selected')">🗑 Vider les ZIP de ce serveur</button><button type="button" class="btn secondary small" onclick="clearCmMissingContent('all')">🗑 Vider tous les ZIP (CM 1 &amp; CM 2)</button><label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><input type="checkbox" id="cm-write-content-json" checked> Écrire / nettoyer automatiquement <code>cm_content/content.json</code> dans le préréglage CM (Content Manager fermé et serveur arrêté ; l’ancienne version est sauvegardée)</label></div><div id="cm-missing-content-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Vérifier » ou « Empaqueter &amp; publier ».</div></div></details>`;
-}
-// Sauvegardes du préréglage sélectionné : liste et restauration. La
-// restauration remet aussi le message CSP (options et scripts Lua) sauvegardé.
-function renderCmBackupsPanel(){
-  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">04 / SAUVEGARDES</span><h3>Restaurer un préréglage</h3></summary><div class="cm-settings-content"><p>Chaque enregistrement crée une sauvegarde de <code>server_cfg.ini</code>, <code>entry_list.ini</code> et, si les options CSP ont changé, du message d’accueil CM (scripts compris). La restauration sauvegarde d’abord l’état actuel : elle reste réversible. Content Manager doit être fermé et le serveur arrêté.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmBackups()">🗂 Lister les sauvegardes du serveur sélectionné</button></div><div id="cm-backups-out" class="note" style="margin-top:10px" role="status">Sélectionne Serveur CM 1 ou CM 2 ci-dessus puis clique sur « Lister ».</div></div></details>`;
-}
-async function loadCmBackups(){
-  const id=document.getElementById('cm-server-select')?.value||'local1';
-  const out=document.getElementById('cm-backups-out');if(!out)return;
-  out.textContent='Lecture des sauvegardes…';
-  try{
-    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/backups');
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Liste indisponible.');
-    if(!data.backups.length){out.textContent='Aucune sauvegarde pour ce serveur.';return;}
-    const rows=data.backups.map(b=>`<tr><td>${esc(new Date(b.createdAt).toLocaleString('fr-FR'))}</td><td>${b.withCsp?'INI + message CSP':'INI'}</td><td><button type="button" class="btn secondary small" data-cm-restore="${esc(b.name)}" ${data.writesEnabled?'':'disabled title="Écriture désactivée (GDSP_CM_WRITES_ENABLED)"'}>Restaurer</button></td></tr>`).join('');
-    out.innerHTML=`${data.writesEnabled?'':'<p class="note">Restauration désactivée : active <code>GDSP_CM_WRITES_ENABLED=1</code> sur le PC serveur.</p>'}<table style="width:100%"><thead><tr><th>Date</th><th>Contenu</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
-    for(const btn of out.querySelectorAll('[data-cm-restore]'))btn.addEventListener('click',()=>cmRestoreBackup(id,btn.getAttribute('data-cm-restore')));
-  }catch(e){out.textContent=e.message||'Liste indisponible.';}
-}
-async function cmRestoreBackup(id,name){
-  const out=document.getElementById('cm-backups-out');if(!out)return;
-  const label=id==='local1'?'Serveur CM 1':'Serveur CM 2';
-  if(!confirm(`Restaurer ${label} avec cette sauvegarde ? L’état actuel sera sauvegardé avant. Content Manager doit être fermé et le serveur arrêté.`))return;
-  if(document.getElementById('cm-server-select')?.value!==id){out.textContent='Sélection modifiée : restauration annulée.';return;}
-  out.textContent='Restauration en cours…';
-  try{
-    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/restore',{name,confirmation:id,cmClosed:true});
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Restauration refusée.');
-    out.innerHTML=`<p class="note" style="color:#3b6341"><b>✓ Préréglage restauré${data.withCsp?' (message CSP et scripts compris)':''}.</b> L’état précédent a été sauvegardé. Recharge le préréglage pour voir les valeurs.</p>`;
-  }catch(e){out.textContent='Erreur : '+(e.message||'Restauration refusée.');}
-}
-function renderCmModsPanel(){
-  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">05 / MODS</span><h3>Installer un mod (ZIP)</h3></summary><div class="cm-settings-content"><p>Dépose le <code>.zip</code> du mod dans le dossier d’imports du PC serveur, puis : <b>Extraire</b> (contrôle de l’archive, rien n’est installé), <b>Installer</b> dans le dossier <code>content</code>, ou <b>Remplacer</b> un mod déjà présent. Un remplacement sauvegarde d’abord l’ancienne version et s’annule depuis l’historique. Content Manager doit être fermé et les deux serveurs arrêtés pour installer.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmMods()">📦 Lister les imports</button></div><div id="cm-mods-out" class="note" style="margin-top:10px" role="status">Clique sur « Lister les imports ».</div></div></details>`;
-}
-let cmRace2Preview=null;
-function renderCmRace2Panel(){
-  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">07 / COURSE 2</span><h3>Course 2 au format différent</h3></summary><div class="cm-settings-content"><p>Pour deux courses de durées différentes (par exemple 15 puis 25 min). AC n’accepte qu’un format de course par configuration : après la course 1, <b>arrête le serveur et ferme Content Manager</b>, puis écris ici la course 2 : essais et qualifications coupés, nouveau format, grille tirée des résultats de la course 1 (chaque pilote se voit réserver sa place). Relance ensuite le serveur depuis CM : les pilotes doivent se reconnecter. Pour revenir au préréglage d’origine, restaure la sauvegarde créée (bloc 04). Une course 2 au même format, sans déconnexion, se règle plutôt avec la grille inversée native dans l’éditeur.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmRace2Results()">🏁 Lister les courses du serveur sélectionné</button></div><div id="cm-race2-form" style="margin-top:10px"></div><div id="cm-race2-out" class="note" style="margin-top:10px" role="status"></div><h4 style="margin-top:18px">Sans redémarrage (prototype à tester sur CM2)</h4><p>Préréglage habituel (essais, qualifs, course 1) avec la <b>grille inversée native</b> réglée dans l’éditeur. Quand la course 1 se termine, le site envoie à acServer, par le plugin UDP du live, la durée de la course 2 ; à la fin de la course 2 il remet la durée d’origine. Le serveur n’est pas redémarré. Rien ne garantit encore qu’AC applique ce changement à la course inversée : essaie d’abord en format court (2 puis 3 min) et regarde le chrono de la course 2. Réglage perdu au redémarrage du site.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label>Course 2 <select id="cm-race2udp-mode"><option value="time">minutes</option><option value="laps">tours</option></select></label><input id="cm-race2udp-value" type="number" min="1" max="1440" value="25" style="width:80px" aria-label="Durée ou tours de la course 2"><button type="button" class="btn secondary small" onclick="setCmRace2Udp(true)">Activer pour le serveur sélectionné</button><button type="button" class="btn secondary small" onclick="setCmRace2Udp(false)">Désactiver</button><button type="button" class="btn secondary small" onclick="setCmRace2Udp(null)">État</button></div><div id="cm-race2udp-out" class="note" style="margin-top:8px" role="status"></div></div></details>`;
-}
-async function setCmRace2Udp(enabled){
-  const id=document.getElementById('cm-server-select')?.value||'local1';
-  const out=document.getElementById('cm-race2udp-out');if(!out)return;
-  out.textContent='…';
-  try{
-    const url='/api/live/race2-length?source='+encodeURIComponent(id);
-    const r=enabled===null?await apiGet(url):await apiPost(url,{enabled,mode:document.getElementById('cm-race2udp-mode')?.value,value:Number(document.getElementById('cm-race2udp-value')?.value||0)});
-    const st=await r.json();if(!r.ok)throw Error(st.error||'Réglage refusé.');
-    const fmt=st.format?(st.format.mode==='laps'?st.format.value+' tours':st.format.value+' min'):'';
-    const race=st.race?` · course vue : ${esc(st.race.name||'Course')} (${st.race.laps>0?st.race.laps+' tours':st.race.timeMinutes+' min'})`:' · aucune course vue pour l’instant';
-    out.innerHTML=`<b>${id==='local1'?'CM 1':'CM 2'} :</b> ${st.enabled?'activé, course 2 en '+esc(fmt):'désactivé'}${race}${st.applied?' · <b>format course 2 envoyé</b>':''}${st.last?' · dernière action : '+esc(st.last.action)+(st.last.detail?' ('+esc(st.last.detail)+')':''):''}`;
-  }catch(e){out.textContent='Erreur : '+(e.message||'Réglage refusé.');}
-}
-async function loadCmRace2Results(){
-  const id=document.getElementById('cm-server-select')?.value||'local1';
-  const form=document.getElementById('cm-race2-form'),out=document.getElementById('cm-race2-out');if(!form||!out)return;
-  cmRace2Preview=null;out.textContent='Lecture des résultats…';form.innerHTML='';
-  try{
-    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/race-results');
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Résultats indisponibles.');
-    if(!data.results.length){out.textContent='Aucun résultat de course dans le dossier results du serveur.';return;}
-    const options=data.results.map(x=>`<option value="${esc(x.file)}">${esc(new Date(x.mtime).toLocaleString('fr-FR'))} · ${esc(x.track)}${x.layout?' / '+esc(x.layout):''} · ${x.drivers} pilote(s)</option>`).join('');
-    form.innerHTML=`<div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label>Course 1 <select id="cm-race2-file">${options}</select></label><label>Format <select id="cm-race2-mode"><option value="time">minutes</option><option value="laps">tours</option></select></label><input id="cm-race2-value" type="number" min="1" max="1440" value="25" style="width:80px" aria-label="Durée ou tours"><label>Grille <select id="cm-race2-reverse"><option value="0">ordre d’arrivée</option><option value="-1">arrivée inversée</option><option value="custom">inverser les N premiers</option></select></label><input id="cm-race2-n" type="number" min="1" max="200" value="8" style="width:70px" aria-label="Nombre de positions inversées"><label>Classement par <select id="cm-race2-sort"><option value="finish">arrivée</option><option value="bestlap">meilleur tour</option></select></label><button type="button" class="btn secondary small" id="cm-race2-preview-btn">Aperçu</button></div>`;
-    document.getElementById('cm-race2-preview-btn').addEventListener('click',()=>previewCmRace2(id));
-    out.textContent=data.writesEnabled?'Choisis la course 1 et le format, puis Aperçu.':'Aperçu possible ; écriture désactivée tant que GDSP_CM_WRITES_ENABLED n’est pas à 1 sur le PC serveur.';
-  }catch(e){out.textContent=e.message||'Résultats indisponibles.';}
-}
-function cmRace2Body(){
-  const rev=document.getElementById('cm-race2-reverse')?.value;
-  return {file:document.getElementById('cm-race2-file')?.value||'',raceMode:{mode:document.getElementById('cm-race2-mode')?.value||'time',value:String(document.getElementById('cm-race2-value')?.value||'')},reverse:rev==='custom'?Number(document.getElementById('cm-race2-n')?.value||0):Number(rev||0),sort:document.getElementById('cm-race2-sort')?.value||'finish'};
-}
-async function previewCmRace2(id){
-  const out=document.getElementById('cm-race2-out');if(!out)return;
-  const body=cmRace2Body();cmRace2Preview=null;out.textContent='Préparation de l’aperçu…';
-  try{
-    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/race2/preview',body);
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Aperçu impossible.');
-    cmRace2Preview={id,body,configRevision:data.configRevision,entryRevision:data.entryRevision};
-    const rows=data.grid.map(g=>`<tr><td>${g.position}</td><td>${esc(g.name||'—')}</td><td><code>${esc(g.model)}</code></td><td>${esc(g.status)}${g.reserved?' · place réservée':''}</td></tr>`).join('');
-    const fmt=data.raceMode.mode==='laps'?data.raceMode.value+' tours':data.raceMode.value+' min';
-    out.innerHTML=`<p><b>Course 2 :</b> ${esc(fmt)}${data.sessionsOff.length?' · séances coupées : '+data.sessionsOff.map(s=>s==='PRACTICE'?'essais':'qualifications').join(', '):''} · pas de course supplémentaire à grille inversée.</p><table style="width:100%"><thead><tr><th>Grille</th><th>Pilote</th><th>Voiture</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table><div class="cm-actions" style="margin-top:8px"><button type="button" class="btn small" id="cm-race2-save-btn" data-cm-needs="write">Écrire la course 2 sur ${id==='local1'?'Serveur CM 1':'Serveur CM 2'}</button></div>`;
-    document.getElementById('cm-race2-save-btn').addEventListener('click',()=>saveCmRace2());
-    applyCmCapabilities(out);
-  }catch(e){out.textContent='Erreur : '+(e.message||'Aperçu impossible.');}
-}
-async function saveCmRace2(){
-  const out=document.getElementById('cm-race2-out');if(!out||!cmRace2Preview)return;
-  const {id,body,configRevision,entryRevision}=cmRace2Preview;
-  if(document.getElementById('cm-server-select')?.value!==id){out.textContent='Sélection modifiée : relance l’aperçu.';return;}
-  if(JSON.stringify(cmRace2Body())!==JSON.stringify(body)){out.textContent='Réglages modifiés depuis l’aperçu : relance l’aperçu.';return;}
-  if(!confirm('Écrire la course 2 ? Le préréglage actuel est sauvegardé avant. Le serveur doit être arrêté et Content Manager fermé ; les pilotes devront se reconnecter.'))return;
-  out.textContent='Écriture de la course 2…';
-  try{
-    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/race2/save',{...body,configRevision,entryRevision,confirmation:id,cmClosed:true});
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Enregistrement refusé.');
-    cmRace2Preview=null;
-    out.innerHTML='<p class="note" style="color:#3b6341"><b>✓ Course 2 écrite.</b> Le préréglage d’origine est sauvegardé (bloc 04). Ouvre Content Manager, vérifie le préréglage, puis lance le serveur.</p>';
-  }catch(e){out.textContent='Erreur : '+(e.message||'Enregistrement refusé.');}
-}
-const CM_AUDIT_LABELS={save:'Enregistrement',race2:'Course 2',restore:'Restauration',start:'Démarrage',stop:'Arrêt',unblock:'Déblocage','mods-publish':'Publication des mods','content-json-clear':'Nettoyage content.json','mod-upload':'Envoi de mod','mod-extract':'Extraction de mod','mod-install':'Installation de mod','mod-rollback':'Annulation de mod'};
-function renderCmAuditPanel(){
-  return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">06 / JOURNAL</span><h3>Historique des opérations</h3></summary><div class="cm-settings-content"><p>Chaque enregistrement, restauration, démarrage, arrêt et opération sur les mods est noté, réussi ou refusé, dans <code>audit.jsonl</code> du dossier de sauvegarde privé.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmAudit()">🧾 Afficher les 100 dernières opérations</button></div><div id="cm-audit-out" class="note" style="margin-top:10px" role="status"></div></div></details>`;
-}
-function cmAuditDetail(d){
-  if(!d||typeof d!=='object')return '';
-  const parts=[];
-  for(const k of ['id','name','file','folder']){if(d[k])parts.push(esc(d[k]));}
-  if(d.replace)parts.push('remplacement');
-  if(d.format)parts.push(esc(d.format));
-  if(typeof d.changes==='number')parts.push(d.changes+' modif.'+(d.csp?' + CSP':''));
-  if(d.error)parts.push('<span style="color:#842029">'+esc(d.error)+'</span>');
-  return parts.join(' · ');
-}
-async function loadCmAudit(){
-  const out=document.getElementById('cm-audit-out');if(!out)return;
-  out.textContent='Lecture du journal…';
-  try{
-    const r=await apiGet('/api/server-manager/audit?limit=100');
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Journal indisponible.');
-    if(!data.configured){out.textContent='Dossier de sauvegarde non configuré : aucun journal.';return;}
-    if(!data.entries.length){out.textContent='Aucune opération enregistrée pour l’instant.';return;}
-    const rows=data.entries.map(e=>`<tr><td>${esc(new Date(e.at).toLocaleString('fr-FR'))}</td><td>${esc(CM_AUDIT_LABELS[e.action]||e.action)}</td><td>${e.server==='local1'?'CM 1':e.server==='local2'?'CM 2':'—'}</td><td>${e.result==='ok'?'<span class="tag live">OK</span>':'<span class="tag" style="background:#f8d7da;color:#842029">Refusé</span>'}</td><td>${cmAuditDetail(e.detail)}</td></tr>`).join('');
-    out.innerHTML=`<table style="width:100%"><thead><tr><th>Date</th><th>Opération</th><th>Serveur</th><th>Résultat</th><th>Détail</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }catch(e){out.textContent=e.message||'Journal indisponible.';}
-}
-function cmModsDisabledAttr(data){return data.writesEnabled?'':' disabled title="Écriture désactivée (GDSP_CM_WRITES_ENABLED)"';}
-async function loadCmMods(){
-  const out=document.getElementById('cm-mods-out');if(!out)return;
-  out.textContent='Lecture des imports…';
-  try{
-    const r=await apiGet('/api/server-manager/content/imports');
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Liste indisponible.');
-    const dis=cmModsDisabledAttr(data);
-    const parts=[];
-    parts.push(`<p class="note">Dossier d’imports : <code>${esc(data.importRoot||'non configuré')}</code>${data.importRootReady?'':' (introuvable : crée-le ou renseigne <code>GDSP_CM_IMPORT_ROOT</code>)'}</p>`);
-    if(!data.writesEnabled)parts.push('<p class="note">Installation désactivée : active <code>GDSP_CM_WRITES_ENABLED=1</code> sur le PC serveur.</p>');
-    const archives=Array.isArray(data.archives)?data.archives:[];
-    parts.push('<h4>Archives déposées</h4>'+(archives.length?`<table style="width:100%"><tbody>${archives.map(a=>`<tr><td><code>${esc(a.file)}</code></td><td>${esc(formatModBytes(a.size))}</td><td>${a.supported?`<button type="button" class="btn secondary small" data-cm-extract="${esc(a.file)}"${dis}>Extraire</button>`:`<span class="tag">${esc(a.reason||'Format non pris en charge : recompresse en .zip')}</span>`}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucune archive.</p>'));
-    const imports=Array.isArray(data.imports)?data.imports:[];
-    const rows=[];
-    for(const imp of imports){
-      if(imp.error){rows.push(`<tr><td><code>${esc(imp.folder)}</code></td><td colspan="3">${esc(imp.error)}</td></tr>`);continue;}
-      for(const it of imp.items||[]){
-        const kind=it.kind==='tracks'?'Circuit':'Voiture';
-        const attrs=`data-folder="${esc(imp.folder)}" data-kind="${esc(it.kind)}" data-id="${esc(it.id)}"`;
-        rows.push(`<tr><td><code>${esc(imp.folder)}</code></td><td>${kind} <code>${esc(it.id)}</code></td><td>${it.valid?'<span class="tag live">Complet</span>':'<span class="tag" style="background:#f8d7da;color:#842029">Incomplet</span>'}</td><td>${it.valid?`<button type="button" class="btn secondary small" data-cm-install ${attrs}${dis}>Installer</button> <button type="button" class="btn secondary small" data-cm-replace ${attrs}${dis}>Remplacer</button>`:''}</td></tr>`);
-      }
-    }
-    parts.push('<h4>Mods extraits</h4>'+(rows.length?`<table style="width:100%"><tbody>${rows.join('')}</tbody></table>`:'<p class="note">Aucun mod extrait.</p>'));
-    const history=Array.isArray(data.history)?data.history:[];
-    parts.push('<h4>Historique des remplacements</h4>'+(history.length?`<table style="width:100%"><tbody>${history.map(h=>`<tr><td>${esc(new Date(h.createdAt).toLocaleString('fr-FR'))}</td><td>${h.kind==='tracks'?'Circuit':'Voiture'} <code>${esc(h.modId)}</code></td><td>${esc(h.status)}</td><td>${h.canRollback?`<button type="button" class="btn secondary small" data-cm-rollback="${esc(h.id)}" data-id="${esc(h.modId)}"${dis}>Annuler</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucun remplacement.</p>'));
-    out.innerHTML=parts.join('');
-    for(const btn of out.querySelectorAll('[data-cm-extract]'))btn.addEventListener('click',()=>cmExtractMod(btn.getAttribute('data-cm-extract')));
-    for(const btn of out.querySelectorAll('[data-cm-install],[data-cm-replace]'))btn.addEventListener('click',()=>cmInstallMod(btn.dataset.folder,btn.dataset.kind,btn.dataset.id,btn.hasAttribute('data-cm-replace')));
-    for(const btn of out.querySelectorAll('[data-cm-rollback]'))btn.addEventListener('click',()=>cmRollbackMod(btn.getAttribute('data-cm-rollback'),btn.dataset.id));
-  }catch(e){out.textContent=e.message||'Liste indisponible.';}
-}
-async function cmModsPost(url,body,busy,done){
-  const out=document.getElementById('cm-mods-out');if(!out)return;
-  out.textContent=busy;
-  try{
-    const r=await apiPost(url,body);
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Opération refusée.');
-    await loadCmMods();
-    out.insertAdjacentHTML('afterbegin',`<p class="note" style="color:#3b6341"><b>✓ ${esc(done(data))}</b></p>`);
-  }catch(e){out.textContent='Erreur : '+(e.message||'Opération refusée.');}
-}
-function cmExtractMod(file){
-  if(!confirm(`Extraire ${file} ? L’archive est contrôlée puis décompressée dans le dossier d’imports ; rien n’est installé.`))return;
-  return cmModsPost('/api/server-manager/content/extract',{file,confirmation:file},'Extraction en cours…',d=>`Archive extraite dans « ${d.folder} » : ${(d.items||[]).map(i=>i.id).join(', ')}.`);
-}
-function cmInstallMod(folder,kind,id,replace){
-  const msg=replace?`Remplacer ${id} ? L’ancienne version sera sauvegardée avant, et le remplacement pourra être annulé.`:`Installer ${id} dans content ?`;
-  if(!confirm(msg+' Content Manager doit être fermé et les deux serveurs arrêtés.'))return;
-  return cmModsPost('/api/server-manager/content/install',{folder,kind,id,replace,confirmation:id,cmClosed:true},replace?'Remplacement en cours…':'Installation en cours…',d=>d.replaced?`${id} remplacé, ancienne version sauvegardée.`:`${id} installé. Pense à « Actualiser voitures & circuits ».`);
-}
-function cmRollbackMod(historyId,id){
-  if(!confirm(`Remettre l’ancienne version de ${id} ? La version actuelle sera sauvegardée avant. Content Manager doit être fermé et les deux serveurs arrêtés.`))return;
-  return cmModsPost('/api/server-manager/content/rollback',{historyId,confirmation:historyId,cmClosed:true},'Retour arrière en cours…',()=>`Ancienne version de ${id} remise en place.`);
-}
-function renderCmMissingContentDetails(data){
-  const items=Array.isArray(data?.items)?data.items:[];
-  if(!items.length)return '<p class="note">Aucun circuit ou voiture détecté dans ce préréglage.</p>';
-  const rows=items.map(it=>{
-    const kindLbl=it.kind==='track'?'Circuit':'Voiture';
-    let statusBadge='';
-    if(it.kunosOfficial||it.reason?.includes('Kunos'))statusBadge='<span class="tag" style="background:#efe6d0;color:#6d726c">Officiel Kunos (ignoré)</span>';
-    else if(it.published||it.downloadable)statusBadge=`<span class="tag live">ZIP publié (${esc(formatModBytes(it.sizeBytes))})</span>`;
-    else if(it.tooLarge)statusBadge=`<span class="tag" style="background:#fff3cd;color:#664d03">Non publié : ${esc(it.reason||'trop volumineux')} · fournis un lien externe</span>`;
-    else if(it.installed===false||it.reason==='non installé')statusBadge='<span class="tag" style="background:#f8d7da;color:#842029">Introuvable sur ce PC</span>';
-    else statusBadge='<span class="tag" style="background:#e7dec9;color:#102a32">Prêt à empaqueter</span>';
-    return `<tr><td>${kindLbl}</td><td><code>${esc(it.id)}</code>${it.layout?` <small class="muted">/ ${esc(it.layout)}</small>`:''}</td><td>${esc(it.version||'— (aucune)')}</td><td>${statusBadge}</td></tr>`;
-  }).join('');
-  const det=data?.cmDetails||{};
-  const jsonObj=data?.contentJson||{};
-  const urlList=[];
-  if(jsonObj.track?.url)urlList.push({label:'Circuit',id:items.find(x=>x.kind==='track')?.id||'track',url:jsonObj.track.url});
-  for(const [carId,entry] of Object.entries(jsonObj.cars||{})){
-    if(entry?.url)urlList.push({label:'Voiture',id:carId,url:entry.url});
-  }
-  let detailsBanner='';
-  if(urlList.length){
-    if(det.detailsActiveInServerName){
-      detailsBanner=`<div style="margin-top:10px;padding:10px 12px;background:#e5f2e7;border-left:4px solid #3b6341;font-size:12.5px"><b>✓ Partage des détails Content Manager actif sur ce préréglage</b> (${det.mode==='wrapper'?'mode Wrapper HTTP':'mode Via ID in name'}). Si tu viens de modifier les voitures ou le circuit, ouvre <b>Content Manager → SERVEUR → onglet Details</b> (raccourci <code>Ctrl+Alt+F7</code> si l’onglet est rogné à droite de <code>ADVANCED</code>), clique sur <b>Enregistrer / Save</b> puis relance le serveur pour actualiser l’identifiant partagé aux pilotes.</div>`;
-    }else{
-      detailsBanner=`<div style="margin-top:10px;padding:10px 12px;background:#fff4db;border-left:4px solid #c97a16;font-size:12.5px;line-height:1.55"><b>⚠ Pourquoi le bouton « Install missing content » reste inactif côté pilote (badge <code>Kunos</code>) :</b><br>Un serveur officiel Kunos (<code>acServer.exe</code>) ne transmet pas tout seul les liens de téléchargement aux joueurs avant la connexion (une section <code>[CONTENT]</code> dans les Extra options CSP n’est pas lue dans le navigateur de serveurs de CM).<br><b>Pour activer le bouton « Install missing content » en 3 clics dans Content Manager :</b><ol style="margin:6px 0 0 18px;padding:0"><li>Ferme le serveur s’il tourne, puis ouvre <b>Content Manager → SERVEUR → préréglages</b> et sélectionne ce préréglage (${data?.serverId==='local2'?'Serveur 2 / SERVER_01':'Serveur 1 / SERVER_00'}).</li><li>Ouvre le 7<sup>e</sup> onglet <b>Details</b> : <b>attention, sur écran large l’onglet <code>DETAILS</code> est souvent rogné hors du bord droit juste après <code>ADVANCED</code> ! Appuie directement sur <code>Ctrl+Alt+F7</code></b> dans Content Manager (ou réduis légèrement la fenêtre / passe en non-maximisé) pour l’ouvrir.</li><li>Coche <b>Provide extra details about the server…</b> et laisse sélectionné <b>Via ID in name (recommended)</b> : les URLs GDSP ci-dessous sont déjà pré-remplies automatiquement dans <code>cm_content/content.json</code> !</li><li>Clique sur <b>Enregistrer / Save</b> (ou <code>Ctrl+S</code>) dans Content Manager : CM publie alors la fiche <code>content.json</code> et ajoute un court suffixe <code>x:…</code> au nom du serveur, puis lance le serveur (depuis CM ou ici).</li></ol><small style="display:block;margin-top:4px;color:#5d5b56">Alternative AssettoServer : si tu utilises <code>AssettoServer</code>, active simplement <code>EnableServerDetails: true</code> dans <code>cfg/extra_cfg.yml</code> (le fichier <code>cm_content/content.json</code> est déjà prêt).</small></div>`;
-    }
-  }
-  const urlsHtml=urlList.length
-    ?`<div style="margin-top:10px"><label style="display:block;font-weight:bold;font-size:12px;margin-bottom:4px">Liens directs enregistrés dans <code>cm_content/content.json</code> ${det.cmContentJsonExists?'<span class="tag" style="background:#e5f2e7;color:#2b5430">Fichier écrit sur le PC</span>':''} :</label><div style="display:flex;flex-direction:column;gap:4px">${urlList.map(u=>`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#faf7ef;border:1px solid #d9cdb8;padding:5px 8px;font-size:12px"><b style="min-width:58px">${esc(u.label)}</b> <code>${esc(u.id)}</code> <input type="text" readonly class="admin-input" value="${esc(u.url)}" onclick="this.select()" style="flex:1;min-width:220px;font-family:monospace;font-size:11.5px;padding:3px 6px"></div>`).join('')}</div><details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;font-weight:bold">Voir le JSON généré (<code>cm_content/content.json</code>)</summary><textarea id="cm-missing-content-json" class="admin-input" rows="7" readonly style="margin-top:6px;font-family:monospace;font-size:12px">${esc(JSON.stringify(jsonObj,null,2))}</textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn secondary small" onclick="copyCmMissingContentJson()">📋 Copier content.json</button></div></details></div>`
-    :'<p class="note" style="margin-top:8px">Aucun mod tiers publié pour l’instant (ou uniquement du contenu officiel Kunos). Clique sur « Empaqueter &amp; publier les ZIP » pour générer les archives et écrire <code>cm_content/content.json</code>.</p>';
-  return `<table style="width:100%;margin-top:8px"><thead><tr><th>Type</th><th>Identifiant</th><th>Version</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table>${detailsBanner}${urlsHtml}`;
-}
-async function inspectCmMissingContent(){
-  const id=document.getElementById('cm-server-select')?.value||'local1';
-  const out=document.getElementById('cm-missing-content-out');if(!out)return;
-  out.textContent='Vérification des mods du serveur…';
-  try{
-    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/missing-content');
-    const data=await r.json();
-    if(!r.ok)throw Error(data.error||'Inspection indisponible.');
-    cmMissingContentState=data;
-    out.innerHTML=renderCmMissingContentDetails(data);
-  }catch(e){out.textContent=e.message||'Inspection indisponible.';}
-}
-async function publishCmMissingContent(){
-  const id=document.getElementById('cm-server-select')?.value||'local1';
-  const out=document.getElementById('cm-missing-content-out');if(!out)return;
-  const checkbox=document.getElementById('cm-write-content-json');
-  const writeJson=checkbox?!!checkbox.checked:true;
-  out.textContent='Empaquetage ZIP des mods en cours (peut prendre quelques secondes selon la taille du circuit/voiture)…';
-  try{
-    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/missing-content/publish',{writeCmContentJson:writeJson});
-    const data=await r.json();
-    if(!r.ok)throw Error(data.error||'Empaquetage impossible.');
-    cmMissingContentState=data;
-    const msg=data.cmContentWritten
-      ?'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP publiées et fichier <code>cm_content/content.json</code> écrit dans le préréglage CM'+(data.cmContentBackup?' (ancienne version sauvegardée)':'')+'.</b> Il ne te reste plus qu’à activer <i>Provide extra details about the server… (Via ID in name)</i> puis cliquer sur <b>Save</b> dans Content Manager (voir encadré ci-dessous).</p>'
-      :'<p class="note" style="color:#3b6341"><b>✓ Archives ZIP générées et publiées sur ton serveur GDSP.</b> (Active <code>GDSP_CM_WRITES_ENABLED=1</code> ou coche la case ci-dessus pour écrire automatiquement <code>cm_content/content.json</code> dans le préréglage.)</p>';
-    out.innerHTML=msg+renderCmMissingContentDetails(data);
-  }catch(e){out.textContent='Erreur : '+(e.message||'Empaquetage impossible.');}
-}
-async function clearCmMissingContent(scope){
-  const selectedId=document.getElementById('cm-server-select')?.value||'local1';
-  const targetId=scope==='all'?'all':selectedId;
-  const label=scope==='all'?'les deux serveurs (CM 1 & CM 2)':(selectedId==='local1'?'Serveur CM 1':'Serveur CM 2');
-  if(!confirm(`Supprimer toutes les archives ZIP de voitures et circuits enregistrées sur le serveur web pour ${label} ?\n(Tes dossiers d’installation Assetto Corsa content/cars et content/tracks restent évidemment intacts.)`))return;
-  const out=document.getElementById('cm-missing-content-out');if(!out)return;
-  const checkbox=document.getElementById('cm-write-content-json');
-  const removeCmJson=checkbox?!!checkbox.checked:true;
-  out.textContent='Suppression des archives ZIP publiées…';
-  try{
-    const url='/api/server-manager/presets/'+encodeURIComponent(targetId)+'/missing-content'+(removeCmJson?'?removeCmJson=1':'');
-    const r=await authFetch(url,{method:'DELETE'});
-    const data=await r.json().catch(()=>({}));
-    if(!r.ok)throw Error(data.error||'Suppression impossible.');
-    cmMissingContentState=null;
-    out.innerHTML=`<p class="note" style="color:#3b6341"><b>✓ Archives ZIP vidées pour ${esc(label)}</b> (${esc(formatModBytes(data.freedBytes||0))} libérés${data.cmJsonRemoved?`, ${data.cmJsonRemoved} fichier(s) cm_content/content.json nettoyé(s)`:''}). Aucun mod n’est plus proposé en téléchargement.</p>`;
-  }catch(e){out.textContent='Erreur : '+(e.message||'Suppression impossible.');}
-}
-async function copyCmMissingContentJson(){
-  const ta=document.getElementById('cm-missing-content-json');
-  if(!ta)return;
-  ta.focus();ta.select();
-  try{
-    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(ta.value);
-    else if(document.execCommand)document.execCommand('copy');
-  }catch(_){/* ignore */}
-}
-async function refreshCmInventoryButton(btn){
-  const statusEl=document.getElementById('cm-inventory-quick-status');
-  if(btn)btn.disabled=true;
-  if(statusEl)statusEl.textContent='Lecture des dossiers cars et tracks…';
-  try{
-    const r=await apiGet('/api/server-manager/inventory');
-    const data=await r.json();
-    if(!r.ok)throw Error(data.error||'Inventaire indisponible.');
-    // Si un brouillon est déjà ouvert, déclencher aussi son bouton interne pour rafraîchir ses menus sans perdre la saisie
-    const innerBtn=document.getElementById('cm-refresh-inventory-btn');
-    if(innerBtn)innerBtn.click();
-    if(statusEl)statusEl.textContent=`✓ Inventaire à jour : ${(data.cars||[]).length} voiture(s) et ${(data.tracks||[]).length} circuit(s) détectés.`;
-  }catch(e){
-    if(statusEl)statusEl.textContent=e.message||'Inventaire indisponible.';
-  }finally{if(btn)btn.disabled=false;}
-}
-function resetCmPresetView(){
-  cmPresetRequest++;
-  const res=document.getElementById('cm-server-result');
-  if(res)res.textContent='';
-  const slot=document.getElementById('cm-scripts-standalone-slot');
-  if(slot&&!document.getElementById('cm-scripts-section'))slot.innerHTML=renderCmScriptsCatalog();
-}
 let pcUpdateCandidate=null;
 function renderPcUpdateCard(){
   return `<section class="cm-card pc-update-card"><span class="cm-step">MISE À JOUR · PC SERVEUR</span><h3>Mettre à jour GDSP depuis le PC</h3><p>Vérifie la branche principale. La mise à jour du dépôt installe ensemble les fichiers PC et mobile ; une sauvegarde est créée avant le redémarrage.</p><button type="button" class="btn secondary" onclick="checkPcSiteUpdate(this)">Vérifier les mises à jour</button><div id="pc-site-update-status" class="note" role="status" aria-live="polite"></div></section>`;
@@ -1230,12 +794,10 @@ function renderReplaysAdmin(){
 // rouvre cet écran après connexion, sans passer par le menu.
 function adminToolDirectLink(tool){
   const origin=(typeof location!=='undefined'&&location&&location.origin&&location.origin!=='null')?String(location.origin):'';
-  const safe=ADMIN_LINK_TOOLS.includes(tool)?tool:'servers';
+  const safe=ADMIN_LINK_TOOLS.includes(tool)?tool:'race-control';
   return (origin||'')+'/admin?tool='+safe;
 }
-// Rétrocompatibilité : l'ancien nom servait uniquement à l'onglet Serveurs CM.
-function adminServersDirectLink(){return adminToolDirectLink('servers')}
-function renderAdminToolLinksCard(tool,{idPrefix='cm-servers',title='Lien vers cet écran',hint='',extra=''}={}){
+function renderAdminToolLinksCard(tool,{idPrefix='cm-race-control',title='Lien vers cet écran',hint='',extra=''}={}){
   const prefix=esc(idPrefix),link='/admin?tool='+esc(tool);
   return `<section class="cm-card cm-links-card"><span class="cm-step">ACCÈS DIRECT</span><h3>${esc(title)}</h3>`
     +`<p>Un raccourci pour rouvrir cette page après connexion : <code>${link}</code>. Le lien n’ouvre que cet onglet d’administration, aucune donnée ni commande serveur.</p>`
@@ -1243,11 +805,8 @@ function renderAdminToolLinksCard(tool,{idPrefix='cm-servers',title='Lien vers c
     +`<p class="note" style="margin-top:10px" role="status" id="${prefix}-direct-status"></p>`
     +`<p class="note" style="margin-top:10px">${esc(extra||'Aucun réglage n’est appliqué depuis ce lien : il ouvre l’écran, rien de plus.')}</p></section>`;
 }
-function renderServersLinksCard(){
-  return renderAdminToolLinksCard('servers',{idPrefix:'cm-servers',extra:'Le reste est ici : préréglages, état des serveurs, contenu manquant et scripts CSP. Aucune commande n’est lancée sans confirmation.'});
-}
 function renderRaceControlLinksCard(){
-  return renderAdminToolLinksCard('race-control',{idPrefix:'cm-race-control',extra:'Le configurateur ci-dessus s’ouvre dans un nouvel onglet. Teste toute modification hors course officielle.'});
+  return renderAdminToolLinksCard('race-control',{idPrefix:'cm-race-control',extra:'GDSP Race Control s’ouvre dans un nouvel onglet. Teste toute modification hors course officielle.'});
 }
 function copyAdminToolLink(tool,prefix,button){
   const link=adminToolDirectLink(tool),status=document.getElementById(prefix+'-direct-status'),shown=document.getElementById(prefix+'-direct-link');
@@ -1263,157 +822,6 @@ function copyAdminToolLink(tool,prefix,button){
     else done(false);
   }catch(_){done(false)}
 }
-// Réglages du PC serveur : les boutons d'écriture ou de commande sont grisés
-// d'avance, avec la raison, au lieu d'échouer après le clic. Le serveur garde
-// ses propres vérifications : ceci n'est qu'un affichage.
-let cmCaps=null,cmCapsRequest=null;
-function cmCapsReason(kind){
-  if(!cmCaps)return '';
-  if(!cmCaps.windows)return 'Disponible seulement sur le PC Windows qui héberge les serveurs.';
-  if(!cmCaps.serverRoot)return 'GDSP_AC_SERVER_ROOT n’est pas configuré sur le PC serveur.';
-  if(kind==='write'&&!cmCaps.writes)return 'Écriture désactivée : mets GDSP_CM_WRITES_ENABLED=1 dans le .env du PC serveur.';
-  if(kind==='write'&&!cmCaps.backupRoot)return 'Dossier de sauvegarde non configuré (GDSP_AC_BACKUP_ROOT).';
-  if(kind==='control'&&!cmCaps.control)return 'Commandes désactivées : mets GDSP_CM_CONTROL_ENABLED=1 dans le .env du PC serveur.';
-  return '';
-}
-function paintCmCapabilities(root=document){
-  if(!cmCaps)return;
-  const targets=[...root.querySelectorAll('[data-cm-needs]')];
-  const save=root.querySelector?.('#cm-save-btn');if(save&&!save.hasAttribute('data-cm-needs'))save.setAttribute('data-cm-needs','write'),targets.push(save);
-  for(const el of targets){
-    const reason=cmCapsReason(el.getAttribute('data-cm-needs'));
-    if(reason){el.disabled=true;el.title=reason;el.setAttribute('data-cm-blocked','1');}
-    else if(el.getAttribute('data-cm-blocked')==='1'){el.disabled=false;el.removeAttribute('title');el.removeAttribute('data-cm-blocked');}
-  }
-  const banner=document.getElementById('cm-caps-banner');
-  if(banner){
-    const w=cmCapsReason('write'),c=cmCapsReason('control');
-    banner.innerHTML=!w&&!c?'':`<b>Réglages du PC serveur :</b> ${w?esc(w):'écriture activée.'} ${c?esc(c):'commandes activées.'}`;
-  }
-}
-async function applyCmCapabilities(root=document){
-  if(!cmCaps){
-    cmCapsRequest=cmCapsRequest||apiGet('/api/server-manager/capabilities').then(r=>r.ok?r.json():null).catch(()=>null);
-    cmCaps=await cmCapsRequest;cmCapsRequest=null;
-    if(!cmCaps)return;
-  }
-  paintCmCapabilities(root);
-}
-function renderServersAdmin(){
-  if(typeof setTimeout==='function')setTimeout(()=>applyCmCapabilities(),0);
-  return `<div class="cm-dashboard"><div class="cm-intro"><div><span class="cm-kicker">GESTION LOCALE · ASSETTO CORSA</span><h2>Serveurs Content Manager</h2><p>Consulte les préréglages et prépare tes changements en brouillon.</p></div></div><div id="cm-caps-banner" class="note" role="status"></div><div class="cm-dashboard-grid"><section class="cm-card"><span class="cm-step">01 / CONFIGURATION</span><h3>Choisir un serveur</h3><p>Charge son préréglage pour modifier le circuit, les séances et les options.</p><div class="cm-actions" style="flex-wrap:wrap;gap:8px"><label for="cm-server-select" class="cm-sr-only">Serveur sélectionné</label><select id="cm-server-select" onchange="resetCmPresetView()"><option value="local1">Serveur CM 1</option><option value="local2">Serveur CM 2</option></select><button type="button" class="btn" onclick="loadCmPreset()">Consulter</button><button type="button" class="btn secondary" onclick="refreshCmInventoryButton(this)">⟳ Actualiser voitures &amp; circuits</button></div><div id="cm-inventory-quick-status" class="note" style="margin-top:8px" role="status"></div></section><section class="cm-card"><span class="cm-step">02 / CONTRÔLE</span><h3>État des serveurs</h3><p>Vérifie les deux instances avant toute commande.</p><button type="button" class="btn secondary" onclick="loadCmStatus()">Vérifier l’état des serveurs</button><div id="cm-server-status" class="cm-status" role="status">État non vérifié</div><button type="button" class="btn secondary" onclick="checkCmPreflight(this)">Vérifier la configuration avant démarrage</button><div id="cm-preflight" class="cm-preflight" role="status" aria-live="polite"></div><div class="cm-actions"><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmControl('start')">Démarrer le serveur sélectionné</button><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmControl('stop')">Arrêter le serveur sélectionné</button><button type="button" class="btn secondary" data-cm-needs="control" onclick="cmRecoverStopped()">Débloquer un lancement en attente (serveur arrêté)</button></div></section></div>${renderServersLinksCard()}${renderCmMissingContentPanel()}${renderCmBackupsPanel()}${renderCmModsPanel()}${renderCmAuditPanel()}${renderCmRace2Panel()}<div id="cm-scripts-standalone-slot">${renderCmScriptsCatalog()}</div><p class="cm-warning"><b>Prudence :</b> le lancement direct acServer peut différer d’un lancement depuis Content Manager et ne garantit pas le chargement de toutes ses options ou fonctions. L’arrêt cible le processus identifié. Vérifie l’état après chaque commande. Toute modification de préréglage nécessite une confirmation et une sauvegarde.</p><div id="cm-server-result"></div></div>`;
-}
-async function checkCmPreflight(button){
-  const id=document.getElementById('cm-server-select')?.value,target=document.getElementById('cm-preflight');
-  if(!['local1','local2'].includes(id)||!target)return;
-  const name=id==='local1'?'Serveur CM 1 · SERVER_00':'Serveur CM 2 · SERVER_01';
-  button.disabled=true;target.innerHTML='<p>Vérification de la racine, du préréglage et de l’état du serveur…</p>';
-  let presetOk=false,state=null,csp=null,error='';
-  try{
-    const [presetResponse,stateResponse,cspResponse]=await Promise.all([
-      apiGet('/api/server-manager/presets/'+id),apiGet('/api/server-manager/state'),apiGet('/api/server-manager/presets/'+id+'/csp')
-    ]);
-    const preset=await presetResponse.json().catch(()=>({}));state=await stateResponse.json().catch(()=>({}));csp=await cspResponse.json().catch(()=>({}));
-    presetOk=presetResponse.ok&&preset?.id===id;
-    if(!presetOk)error=preset.error||'Préréglage illisible.';
-    else if(!stateResponse.ok||!state.available)error=state.error||state.reason||'État du processus indisponible.';
-  }catch(e){error=e.message||'Vérification indisponible.';}
-  const processState=state?.servers?.[id],stateLabel=processState==='stopped'?'Arrêté':processState==='running'?'En cours':'Inconnu';
-  const lines=[
-    `<li class="${presetOk?'ok':'warn'}"><b>${presetOk?'✓':'!'} ${esc(name)}</b> · ${presetOk?'fichiers du préréglage lisibles':esc(error||'lecture impossible')}</li>`,
-    `<li class="${state?.available?'ok':'warn'}"><b>${state?.available?'✓':'!'} Racine GDSP ${state?.available?'configurée; chemin masqué':'indisponible ou non configurée'}</b>${state?.available?' · lecture du processus disponible':''}</li>`,
-    `<li class="${processState==='stopped'?'ok':'warn'}"><b>${processState==='stopped'?'✓':'!'} Serveur : ${esc(stateLabel)}</b>${processState==='running'?' · arrête-le avant toute modification du préréglage.':''}</li>`,
-    `<li class="${csp?.available?'ok':'warn'}"><b>${csp?.available?'✓':'!'} Options CSP d’accueil</b> · ${csp?.available?'fichier reconnu':'non confirmées par GDSP; vérifie dans Content Manager'}</li>`
-  ];
-  lines.push('<li class="manual"><b>Réglages CM à confirmer manuellement :</b> la capture montre « Update server’s data automatically before starting server » coché, « Copy server configuration to cfg folder before starting » décoché et « Search for missing content » sur « Original and ported ». GDSP ne lit pas ces cases : vérifie qu’elles correspondent au comportement voulu.</li>');
-  target.innerHTML=`<div class="cm-preflight-title">Contrôle préalable · ${esc(name)}</div><ul>${lines.join('')}</ul><p class="note">GDSP vérifie les fichiers lisibles et l’état du processus. Il ne peut pas lire les cases de réglage affichées dans Content Manager.</p>`;
-  button.disabled=false;
-}
-let cmStatusRequest=0;
-async function loadCmStatus(){
-  const el=document.getElementById('cm-server-status');if(!el)return;
-  const request=++cmStatusRequest;el.textContent='Vérification…';
-  try{
-    const r=await apiGet('/api/server-manager/state');const data=await r.json();
-    if(request!==cmStatusRequest||!document.getElementById('cm-server-status'))return;
-    const target=document.getElementById('cm-server-status');
-    if(!r.ok||!data.available){target.textContent=data.error||data.reason||'État indisponible.';return;}
-    const label=(id,s)=>{
-      const state=s==='running'?'en cours':s==='stopped'?'arrêté':'état inconnu';
-      return state+(data.pending?.[id]&&s==='stopped'?' · démarrage en attente : utiliser le déblocage après vérification':'');
-    };
-    target.textContent='Serveur CM 1 : '+label('local1',data.servers?.local1)+' · Serveur CM 2 : '+label('local2',data.servers?.local2);
-  }catch(e){if(request===cmStatusRequest&&document.getElementById('cm-server-status'))document.getElementById('cm-server-status').textContent='Vérification indisponible.';}
-}
-async function cmRecoverStopped(){
-  const id=document.getElementById('cm-server-select')?.value;
-  if(!['local1','local2'].includes(id))return;
-  const name=id==='local1'?'Serveur CM 1':'Serveur CM 2';
-  if(!confirm('Le site va revérifier '+name+' sur le PC. Le blocage ne sera retiré que si le serveur est identifié comme arrêté. Continuer ?'))return;
-  const el=document.getElementById('cm-server-status');if(el)el.textContent='Vérification et déblocage…';
-  try{
-    const r=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/reconcile-stopped',{confirmation:id});
-    const data=await r.json();if(!r.ok)throw Error(data.error||'Déblocage refusé.');
-    if(el)el.textContent=data.message;
-  }catch(e){if(el)el.textContent=e.message||'Déblocage refusé.';}
-}
-async function cmControl(action){
-  const id=document.getElementById('cm-server-select')?.value;
-  if(!['local1','local2'].includes(id)||!['start','stop'].includes(action))return;
-  const name=id==='local1'?'Serveur CM 1':'Serveur CM 2';
-  const warning=action==='start'?'Démarrer '+name+' directement avec acServer ? Ferme d’abord Content Manager. Ce démarrage peut omettre des options ou services CM.':'Arrêter '+name+' maintenant ?';
-  if(!confirm(warning))return;
-  const el=document.getElementById('cm-server-status');if(el)el.textContent='Commande en cours…';
-  try{
-    const endpoint='/api/server-manager/presets/'+encodeURIComponent(id)+'/'+action;
-    let r=await apiPost(endpoint,{confirmation:id,directLaunch:action==='start'});
-    let data=await r.json();
-    if(action==='start'&&data.code==='CM_PLUGIN_TEST_CONFIRM'){
-      if(!confirm('Essai exceptionnel pour '+name+' : le plugin interne Content Manager NE sera PAS lancé. Ses fonctions peuvent manquer. Les ports et les fichiers ne seront pas modifiés. Continuer pour ce lancement seulement ?')){if(el)el.textContent='Lancement annulé.';return;}
-      if(document.getElementById('cm-server-select')?.value!==id){if(el)el.textContent='Sélection modifiée : lancement annulé.';return;}
-      r=await apiPost(endpoint,{confirmation:id,directLaunch:true,withoutCmPlugin:true});data=await r.json();
-    }
-    if(!r.ok)throw Error(data.error||'Commande non confirmée.');
-    if(el)el.textContent=data.message;
-  }catch(e){if(el)el.textContent=e.message||'Commande non confirmée.';}
-}
-let cmPresetRequest=0;
-async function loadCmPreset(){
-  const select=document.getElementById('cm-server-select'),result=document.getElementById('cm-server-result');
-  if(!select||!result)return;
-  const id=select.value,request=++cmPresetRequest;result.textContent='Chargement…';
-  try{
-    const r=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id));
-    const data=await r.json();
-    if(!document.getElementById('cm-server-result')||request!==cmPresetRequest||document.getElementById('cm-server-select')?.value!==id)return;
-    if(!r.ok)throw Error(data.error||'Préréglage indisponible.');
-    let inventory=null;
-    try{const ir=await apiGet('/api/server-manager/inventory');if(ir.ok)inventory=await ir.json();}catch(e){/* brouillon possible sans inventaire */}
-    try{const cr=await apiGet('/api/server-manager/presets/'+encodeURIComponent(id)+'/csp');if(cr.ok)data.cspWelcome=await cr.json();}catch(e){/* indisponible */}
-    if(request!==cmPresetRequest||document.getElementById('cm-server-select')?.value!==id)return;
-    const target=document.getElementById('cm-server-result');if(!target)return;
-    if(!window.gdspServerEditor)throw Error('Interface indisponible. Recharge la page.');
-    target.innerHTML=window.gdspServerEditor.render(data,inventory,eventContext);
-    const cspPanel=[...target.querySelectorAll('details.cm-settings-panel')].find(panel=>panel.querySelector('summary')?.textContent.includes('Options CSP et scripts'));
-    const cspContent=cspPanel?.querySelector('.cm-settings-content');
-    if(cspContent){
-      const standaloneSlot=document.getElementById('cm-scripts-standalone-slot');
-      if(standaloneSlot)standaloneSlot.innerHTML='';
-      cspContent.insertAdjacentHTML('beforeend',renderCmScriptsCatalog());
-    }
-    window.gdspServerEditor.attach(target,inventory,data,async body=>{
-      const response=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/preview',body);
-      const result=await response.json();if(!response.ok)throw Error(result.error||'Vérification impossible.');return result;
-    },async body=>{
-      const response=await apiPost('/api/server-manager/presets/'+encodeURIComponent(id)+'/save',body);
-      const result=await response.json();if(!response.ok)throw Error(result.error||'Enregistrement impossible.');return result;
-    },id,eventContext,async()=>{
-      const ir=await apiGet('/api/server-manager/inventory');
-      const fresh=await ir.json();if(!ir.ok)throw Error(fresh.error||'Inventaire indisponible.');return fresh;
-    });
-    applyCmCapabilities(target);
-  }catch(e){if(request===cmPresetRequest&&document.getElementById('cm-server-select')?.value===id){const el=document.getElementById('cm-server-result');if(el)el.textContent=e.message;}}
-}
 // L'URL garde l'onglet ouvert quand il vient d'un lien direct (/admin?tool=…) :
 // un rechargement ou un favori retombe sur le même écran, sans toucher aux
 // liens vers un événement.
@@ -1423,10 +831,10 @@ function syncAdminToolUrl(tool){
   if(!['/admin','/mobile/admin'].includes(path))return;
   // Onglet hors lien direct : l'ancien ?tool= est retiré pour ne pas rouvrir
   // le mauvais écran au rechargement.
-  const linked=['servers','telemetry','race-control','general'].includes(tool);
+  const linked=['telemetry','race-control','general'].includes(tool);
   window.history.replaceState({},'',linked?path+'?tool='+encodeURIComponent(tool):path);
 }
-function adminTabs(x){if(x!==adminTab&&!confirmLeaveAdminEditor())return;cmPresetRequest++;cmStatusRequest++;adminTab=x;syncAdminToolUrl(x);render()}
+function adminTabs(x){if(x!==adminTab&&!confirmLeaveAdminEditor())return;adminTab=x;syncAdminToolUrl(x);render()}
 // Event creation (multi only)
 async function createEventPrompt(){
   const defaultScale='41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1';
@@ -3433,19 +2841,19 @@ async function chooseAdminEvent(slug){
   if(window.history&&window.location&&window.history.state)try{window.history.replaceState(window.history.state,'','/evenements/'+encodeURIComponent(slug))}catch(_){}
 }
 function adminWorkspace(){
-  const general=adminTab==='general'||adminGeneralTools.some(([id])=>id===adminTab),telemetry=adminTab==='telemetry',raceControl=adminTab==='race-control',servers=adminTab==='servers';
-  const current=servers?'servers':raceControl?'race-control':telemetry?'telemetry':general?'general':'desk';
+  const general=adminTab==='general'||adminGeneralTools.some(([id])=>id===adminTab),telemetry=adminTab==='telemetry',raceControl=adminTab==='race-control';
+  const current=raceControl?'race-control':telemetry?'telemetry':general?'general':'desk';
   const hasEvent=!!eventContext||!backendMulti;
   // Race Control figure dans le menu : l'écran existait mais n'était atteignable
   // par aucun bouton (seulement en tapant /admin?tool=race-control).
-  const nav=[['desk','Événement sélectionné'],...(backendMulti?[['general','Administration générale']]:[]),['telemetry','Télémétrie'],['race-control','Race Control'],['servers','Serveurs CM']];
+  const nav=[['desk','Événement sélectionné'],...(backendMulti?[['general','Administration générale']]:[]),['telemetry','Télémétrie'],['race-control','Serveurs & Race Control']];
   const buttons=(items,compact=false)=>`<div class="adm-actions ${compact?'compact':''}">${items.map(([id,title,desc],i)=>`<button type="button" aria-pressed="${adminTab===id}" onclick="adminOpenTool('${id}')"><small>${String(i+1).padStart(2,'0')} /</small><b>${title}</b><span>${desc}</span></button>`).join('')}</div>`;
   return `${head('paddock / administration','Direction de course','')}<div class="adm-user"><span>Connecté : <b>${esc(adminUser)}</b></span><button class="btn secondary small" onclick="adminLogout()">Déconnexion</button></div>`
-    +`<div class="adm-shell"><div class="adm-banner"><div><div class="eyebrow">${servers?'Serveurs CM / Consultation':raceControl?'Race Control / Configuration':telemetry?'Télémétrie / Station de mesure':adminTab==='replays'?'Replays .acreplay / Envoi':general?'Administration générale':'Événement sélectionné'}</div><h2>${servers?'Serveurs CM':raceControl?'Race Control':telemetry?'Mur des stands':adminTab==='replays'?'Replays .acreplay':general?'Gestion du paddock':esc(eventContext?.name||(hasEvent?'Championnat':'Choisir un événement'))}</h2></div>`
-    +(!general&&!telemetry&&!raceControl&&!servers&&backendMulti?`<div class="adm-banner-right"><label>Changer d’événement <select onchange="chooseAdminEvent(this.value)"><option value="">Choisir…</option>${events.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label></div>`:'')
+    +`<div class="adm-shell"><div class="adm-banner"><div><div class="eyebrow">${raceControl?'Serveurs CM1 et CM2':telemetry?'Télémétrie / Station de mesure':adminTab==='replays'?'Replays .acreplay / Envoi':general?'Administration générale':'Événement sélectionné'}</div><h2>${raceControl?'Race Control':telemetry?'Mur des stands':adminTab==='replays'?'Replays .acreplay':general?'Gestion du paddock':esc(eventContext?.name||(hasEvent?'Championnat':'Choisir un événement'))}</h2></div>`
+    +(!general&&!telemetry&&!raceControl&&backendMulti?`<div class="adm-banner-right"><label>Changer d’événement <select onchange="chooseAdminEvent(this.value)"><option value="">Choisir…</option>${events.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label></div>`:'')
     +`</div><nav class="adm-nav" aria-label="Espaces d’administration">${nav.map(([id,title])=>`<button class="${current===id?'active':''}" aria-pressed="${current===id}" onclick="adminTabs('${id}')">${title}</button>`).join('')}</nav></div>`
     +(general?renderPcUpdateCard():'')
-    +((telemetry||raceControl||servers)?'':general?`<div class="adm-group-title"><h3>Outils du paddock</h3></div>${buttons(adminGeneralTools)}`:hasEvent?`<div class="adm-group-title"><h3>Actions rapides</h3></div>${buttons(adminEventTools)}<div class="adm-group-title"><h3>Gestion de l’événement</h3></div>${buttons(adminManagement,true)}`:'');
+    +((telemetry||raceControl)?'':general?`<div class="adm-group-title"><h3>Outils du paddock</h3></div>${buttons(adminGeneralTools)}`:hasEvent?`<div class="adm-group-title"><h3>Actions rapides</h3></div>${buttons(adminEventTools)}<div class="adm-group-title"><h3>Gestion de l’événement</h3></div>${buttons(adminManagement,true)}`:'');
 }
 async function adminOpenTool(id){
   if(id!==adminTab&&!confirmLeaveAdminEditor())return;
@@ -3557,7 +2965,7 @@ function admin(){
   if(adminTab==='ah')adminTab='events';
   if(adminTab==='teams')adminTab='drivers';
   const workspace=adminWorkspace();
-  if(backendMulti&&!eventContext&&!['telemetry','race-control','servers','general','circuits',...adminGeneralTools.map(t=>t[0])].includes(adminTab))return workspace+'<p class="panel">Sélectionne un championnat ou un open pour gérer ses résultats.</p>';
+  if(backendMulti&&!eventContext&&!['telemetry','race-control','general','circuits',...adminGeneralTools.map(t=>t[0])].includes(adminTab))return workspace+'<p class="panel">Sélectionne un championnat ou un open pour gérer ses résultats.</p>';
   if(['desk','general'].includes(adminTab))return workspace;
   const rs=rounds();
   const allDrv=allDrivers();
@@ -3594,7 +3002,7 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(roundNameFor(r.date)||r.track)}${roundNameFor(r.date)?' <span class="muted" style="font-weight:400">('+esc(r.track)+')</span>':''}</b><div class="muted">${date(r.date)} · ${info}${roundFormatFor(r.date)?' · '+esc(roundFormatFor(r.date)):''}</div><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="setRoundFormat('${esc(String(r.date||'').slice(0,10))}')">Format</button><button class="btn secondary small" onclick="setRoundName('${esc(String(r.date||'').slice(0,10))}')">Nom</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>${(()=>{const orphans=orphanCircuitFiches();return orphans.length?`<h3 style="margin-top:22px">Fiches Circuit sans manche</h3><p class="note">Ces fiches apparaissent dans l’onglet Circuit de l’événement mais ne correspondent à aucune manche du calendrier (souvent la fiche créée avec l’événement).</p><div class="grid admin-grid">${orphans.map(({row,index})=>`<div class="admin-round" style="border-style:dashed"><b>${esc(row.label||('M'+(row.round||'?')))} · ${esc(row.name||row.trackId||'Circuit')}</b><div class="muted">${row.date?date(String(row.date).slice(0,10)):'Sans date'}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="removeCircuitFiche(${index})">Supprimer la fiche</button></div></div>`).join('')}</div>`:'';})()}`:adminTab==='adjust'?`<h2>Pénalités &amp; points</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements. Les réclamations et les décisions des commissaires se traitent dans le <a href="/commission?event=${encodeURIComponent(currentSlug||'')}">portail Commission</a>, qui reporte ses verdicts ici automatiquement.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderRaceControlPenaltiesPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'?adminRoster():adminTab==='refresh'?`<h2>Circuits</h2>`+renderEventSheetTools(false)+`<div class="adm-subpanel-light" style="margin-top:14px"><h3>Mod absent du PC serveur ?</h3><p class="note">Secours manuel : lire le circuit depuis un dossier Google Drive partagé, ou corriger une fiche à la main.</p><button type="button" class="btn secondary small" onclick="adminTabs('circuits')">Ouvrir le secours Drive →</button></div>`:adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='servers'?renderServersAdmin():adminTab==='race-control'?`<h2>Race Control</h2><div class="panel" style="margin:12px 0;border-left:4px solid #d7a347"><b>GDSP Race Control</b><p class="note" style="margin:4px 0 8px">Prépare tes événements serveur (circuit, voitures, séances, météo, règles, script), lance et arrête CM1 et CM2, et lis leur journal en direct.</p><a class="btn" href="/race-control/app.html" target="_blank" rel="noopener">Ouvrir GDSP Race Control →</a></div><p class="note">Ancienne page, en attendant l’étape 3 : configure le départ, les limites de piste et les pénalités en jeu.</p><p><a class="btn secondary" href="/race-control.html" target="_blank" rel="noopener">Ouvrir le configurateur Rolling Start →</a></p>${renderRaceControlLinksCard()}`
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>${(()=>{const orphans=orphanCircuitFiches();return orphans.length?`<h3 style="margin-top:22px">Fiches Circuit sans manche</h3><p class="note">Ces fiches apparaissent dans l’onglet Circuit de l’événement mais ne correspondent à aucune manche du calendrier (souvent la fiche créée avec l’événement).</p><div class="grid admin-grid">${orphans.map(({row,index})=>`<div class="admin-round" style="border-style:dashed"><b>${esc(row.label||('M'+(row.round||'?')))} · ${esc(row.name||row.trackId||'Circuit')}</b><div class="muted">${row.date?date(String(row.date).slice(0,10)):'Sans date'}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="removeCircuitFiche(${index})">Supprimer la fiche</button></div></div>`).join('')}</div>`:'';})()}`:adminTab==='adjust'?`<h2>Pénalités &amp; points</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements. Les réclamations et les décisions des commissaires se traitent dans le <a href="/commission?event=${encodeURIComponent(currentSlug||'')}">portail Commission</a>, qui reporte ses verdicts ici automatiquement.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderRaceControlPenaltiesPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'?adminRoster():adminTab==='refresh'?`<h2>Circuits</h2>`+renderEventSheetTools(false)+`<div class="adm-subpanel-light" style="margin-top:14px"><h3>Mod absent du PC serveur ?</h3><p class="note">Secours manuel : lire le circuit depuis un dossier Google Drive partagé, ou corriger une fiche à la main.</p><button type="button" class="btn secondary small" onclick="adminTabs('circuits')">Ouvrir le secours Drive →</button></div>`:adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='race-control'?`<h2>GDSP Race Control</h2><p class="note">Prépare tes événements serveur (circuit, voitures, séances, météo, règles, script de départ lancé), lance et arrête CM1 et CM2, installe et partage les mods, et lis les journaux.</p><p><a class="btn" href="/race-control/app.html" target="_blank" rel="noopener">Ouvrir GDSP Race Control →</a></p>${renderRaceControlLinksCard()}`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées dans la base PostgreSQL du PC serveur.</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="adminOpenTool('fullbackup')" title="Tous les événements : Administration générale → Sauvegarde complète">Tout le portail →</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
 let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],drivers:[],total:0,trackFilter:''};

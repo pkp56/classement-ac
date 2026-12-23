@@ -125,31 +125,6 @@ test('HTTP : le script envoie son état, la page le relit, aucun jeton dans le s
   const pens = await (await fetch(base + '/api/race-control/penalties')).json();
   assert.equal(pens.items.length, 1);
   assert.equal(pens.items[0].needsCommission, true);
-
-  const page = await (await fetch(base + '/race-control.html')).text();
-  assert.match(page, /id="rcStatusList"/);
-  assert.match(page, /race-control\/status-client\.js/);
-});
-
-test('Page « En place » : écarts et faits affichés à partir de l’état reçu', () => {
-  const elements = {};
-  const make = tag => ({ tag, children: [], style: {}, textContent: '', className: '',
-    appendChild(c) { this.children.push(c); return c; }, replaceChildren() { this.children = []; } });
-  elements.rcStatusList = make('div');
-  elements.rcStatusNote = make('span');
-  const document = { readyState: 'complete', getElementById: id => elements[id] || null,
-    createElement: make, createTextNode: text => ({ textContent: text }), addEventListener() {} };
-  const ctx = { window: {}, document, fetch: async () => ({ ok: true, json: async () => ({}) }), setInterval: () => 0, clearInterval() {}, console };
-  vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(root, 'race-control', 'status-client.js'), 'utf8'), ctx);
-  const diffs = ctx.window.rcStatusDiffs({ cfg: { paceKmh: 90, cutEnabled: 1 } }, { config: { paceKmh: 95, cutEnabled: 1, absent: 3 } });
-  assert.deepEqual(JSON.parse(JSON.stringify(diffs)), [{ key: 'paceKmh', saved: 95, applied: 90 }]);
-  const facts = ctx.window.rcStatusFacts({ cuts: false, jump: true, penaltyNative: 'absent',
-    cfg: { enabled: 1, formationMode: '2x2', startLength: 'full', formationLaps: 1, greenTrigger: 'auto', paceKmh: 90, jumpEnabled: 1, cutEnabled: 1, cutMaxBeforePenalty: 3, cutPenaltyType: 'drive_through', aiPaceMode: 'off' } });
-  const text = JSON.stringify(facts);
-  assert.match(text, /lancé 2x2, 1 tour\(s\) de formation, vert automatique, 90 km\/h/);
-  assert.match(text, /activés, pas comptés dans cette séance/);
-  assert.match(text, /NON appliquées par le jeu/);
 });
 
 test('Journal des pénalités : validé, dédoublonné, marqué « à reporter » pour la Commission', () => {

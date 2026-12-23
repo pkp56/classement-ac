@@ -65,8 +65,8 @@ ci-dessus sont conservées après enregistrement du préréglage.
 « Serveur CM 2 ». En UDP local, la page a tout : classement, écarts, tours,
 meilleurs tours, vitesses, positions en piste, stands et fil des événements.
 Les commandes admin (chat, kick, séance suivante, relancer la séance) et le
-prototype de course 2 à durée différente sans redémarrage (onglet Serveurs CM,
-bloc 07) passent aussi par ce canal.
+prototype de course 2 à durée différente sans redémarrage (éditeur de GDSP Race
+Control) passent aussi par ce canal.
 
 | Ce que tu vois | Cause | Correctif |
 | --- | --- | --- |

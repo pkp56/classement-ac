@@ -80,14 +80,10 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
   assert.match(b.content.innerHTML,/En direct · /);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[2].attrs['aria-current'],'page');
 });
-test('administration mobile : le panneau CM est intégré et aucun basculement vers /admin PC n’est proposé',()=>{
+test('administration mobile : GDSP Race Control en accès direct et aucun basculement vers /admin PC n’est proposé',()=>{
   const source=adminSource;
-  assert.match(source,/mobile-cm-editor/);
-  assert.match(source,/data-mobile-cm-load/);
-  assert.match(source,/api\/server-manager\/presets\/.*\/preview/);
-  assert.match(source,/data-mobile-add-scripts/);
-  assert.match(source,/data-mobile-cm-preflight/);
-  assert.match(source,/mobileCmPreflight\(button\)/);
+  assert.match(source,/tile\('\/race-control\/app\.html','Race Control'/);
+  assert.doesNotMatch(source,/mobile-cm-|server-manager|service=servers/,'ancien écran Serveurs retiré');
   assert.doesNotMatch(source,/Outils complets d’administration ne sont pas encore adaptés/);
   assert.doesNotMatch(source,/href="\/admin" target="_blank"/);
   const appSource=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
@@ -97,9 +93,6 @@ test('administration mobile : le panneau CM est intégré et aucun basculement v
   assert.match(siteSource,/\['\/admin','\/mobile\/admin'\]\.includes\(window\.location\.pathname\)/);
   assert.match(siteSource,/\+\(general\?renderPcUpdateCard\(\):''\)/);
   assert.match(siteSource,/MISE À JOUR · PC SERVEUR/);
-  assert.match(siteSource,/checkCmPreflight\(this\)/);
-  assert.match(siteSource,/Options CSP d’accueil/);
-  assert.match(siteSource,/Il ne peut pas lire les cases de réglage affichées dans Content Manager/);
 });
 test('global mobile : chargement de tous les événements et refus d’un classement partiel',async()=>{
   let fail=false;const events=[{slug:'one',name:'One',kind:'cup'},{slug:'two',name:'Two',kind:'archive'}];
@@ -170,20 +163,11 @@ test('mobile : confirmation explicite, clé jamais conservée dans la page aprè
   assert.deepEqual(JSON.parse(calls.find(([url])=>url==='/api/admin/mobile-update/apply')[1].body),{target,key});
   assert.doesNotMatch(b.output.textContent,new RegExp(key));
 });
-test('gestion serveur mobile : authentification, état des deux serveurs et commande ciblée',async()=>{
-  const calls=[];const b=browser(async url=>url==='/api/events'?reply({events:[]}):reply({}));await tick();
-  b.sandbox.window.gdspAuth={session:async()=>({authenticated:true}),fetch:async(url,options)=>{
-    calls.push([url,options]);
-    if(url==='/api/server-manager/state')return reply({available:true,servers:{local1:'running',local2:'stopped'},pending:{local1:false,local2:true}});
-    if(url==='/api/server-manager/presets/local2/reconcile-stopped')return reply({accepted:true,message:'Blocage retiré.'});
-    throw Error(url);
-  }};
+test('ancien écran Serveurs du mobile : les liens enregistrés mènent à GDSP Race Control',async()=>{
+  const b=browser(async url=>url==='/api/events'?reply({events:[]}):reply({}));await tick();
+  const visited=[];b.sandbox.location.replace=url=>visited.push(url);
   b.sandbox.location.hash='#service=servers';await b.listeners.hashchange();
-  assert.match(b.content.innerHTML,/Gestion des serveurs/);assert.match(b.content.innerHTML,/En cours/);assert.match(b.content.innerHTML,/Arrêté/);assert.match(b.content.innerHTML,/Démarrage en attente/);
-  const button={disabled:false,dataset:{serverId:'local2',serverAction:'reconcile'},closest(selector){return selector==='[data-server-action]'?this:null}};
-  await b.listeners['content:click']({target:button});
-  assert.ok(calls.some(([url,options])=>url==='/api/server-manager/presets/local2/reconcile-stopped'&&JSON.parse(options.body).confirmation==='local2'));
-  assert.match(b.output.textContent,/Blocage retiré/);
+  assert.deepEqual(visited,['/race-control/app.html']);
 });
 
 test('mobile : onglet Replay — une vidéo par course lue dans l’application, rien d’inventé sans vidéo',async()=>{

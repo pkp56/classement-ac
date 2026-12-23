@@ -14,7 +14,7 @@ test('liste blanche : fichiers privés et code serveur refusés',()=>{
 });
 
 test('liste blanche : chaque fichier local cité par une page ou le service worker reste servi',()=>{
-  const sources=['index.html','commission.html','live-timing.html','race-control.html','replays.html','telemetry.html','site.js','patches-v71.js',
+  const sources=['index.html','commission.html','live-timing.html','replays.html','telemetry.html','site.js','patches-v71.js',
     'mobile/index.html','mobile/sw.js','mobile/mobile.js','mobile/manifest.webmanifest','race-control/app.html','race-control/rc.webmanifest',
     ...fs.readdirSync(path.join(ROOT,'assets')).filter(f=>/\.(?:css|js)$/.test(f)).map(f=>'assets/'+f)]
     .filter(f=>fs.existsSync(path.join(ROOT,f)));

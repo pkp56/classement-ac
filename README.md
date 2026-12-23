@@ -41,41 +41,26 @@ Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installatio
 - **Application mobile** : barre de sections de l'événement → **🎬 Replay** (même lecteur, une vidéo par course, pastille « ▶ Replay » sur les manches disputées de la page événement). Seules les URLs locales `/api/videos/*.mp4` sont lues ; sans vidéo, la course est annoncée « à venir ».
 - Routes : `GET /api/videos` (liste publique), `GET /api/videos/:name` (flux, 206 avec `Range`), `GET /api/admin/videos`, `POST /api/admin/videos/upload` (multipart `video` + `eventSlug`, `round`, `course`), `DELETE /api/admin/videos/:name`.
 
-## Race Control : 4 préréglages servis par le site
+## GDSP Race Control
 
-Le configurateur `/race-control.html` enregistre jusqu'à **4 jeux de valeurs**,
-servis comme 4 scripts distincts que l'on choisit dans AssettoHosting :
+`/race-control/app.html` (Administration → **Serveurs & Race Control**, ou l'appli
+Windows `tools/race-control-app`) prépare les événements serveur, lance et arrête
+CM1 et CM2, installe et partage les mods, prépare la course 2 et les snippets
+AssettoHosting, et affiche les journaux. Détails : `tools/race-control-engine/README.md`.
 
-| Emplacement | URL à déclarer dans le snippet `[SCRIPT_n]` |
+Elle remplace l'ancien onglet Serveurs CM et le configurateur `/race-control.html`
+(redirigé). Les 4 anciens emplacements de script restent servis avec leurs dernières
+valeurs, pour les serveurs déjà configurés :
+
+| Emplacement | URL |
 | --- | --- |
-| 1 (défaut) | `https://gdsp.duckdns.org/csp/rolling_start.lua` |
-| 2 | `https://gdsp.duckdns.org/csp/rolling_start/p2.lua` |
-| 3 | `https://gdsp.duckdns.org/csp/rolling_start/p3.lua` |
-| 4 | `https://gdsp.duckdns.org/csp/rolling_start/p4.lua` |
+| 1 | `https://gdsp.duckdns.org/csp/rolling_start.lua` |
+| 2 à 4 | `https://gdsp.duckdns.org/csp/rolling_start/p2.lua` (p3, p4) |
 
-- Le fichier `csp/rolling_start.lua` n'est **jamais réécrit** : le site injecte
-  la table `QUERY_OVERRIDES` dans la copie qu'il envoie. Un emplacement vide
-  sert `QUERY_OVERRIDES = {}`, donc les valeurs par défaut du script.
-- Changer de préréglage sur un serveur = changer la ligne `SCRIPT=` du snippet
-  AssettoHosting et redémarrer ce serveur. Les autres serveurs ne bougent pas.
-- L'écriture demande une session administrateur sur le site ; la lecture des 4
-  emplacements est publique. Réglages dans `data/race-control-presets.json`
-  (hors Git, surchargeable par `RC_PRESETS_FILE`) ; les valeurs sont validées
-  côté serveur (énumérations, bornes) avant écriture, avec un `400` explicite
-  plutôt qu'un script qui casserait chez les pilotes.
-- Aucun secret dans ces fichiers : ils sont téléchargés par tous les pilotes.
-- **Blocs prêts à coller** : la page donne, pour chaque emplacement, le contenu
-  exact du champ **Section** (`[SCRIPT_n]` + `SCRIPT=…`), avec un bouton par
-  emplacement et un bouton « Copier les 4 blocs ». Aucune URL n'est recopiée à
-  la main : c'est la source des fautes de frappe (`…/rolling_start.lua.p1.lua`
-  renvoie 404).
-- **Snippet minimal** (mode par défaut de la page) : le bouton copie uniquement
-  le contenu du champ **Section** d'AssettoHosting, soit deux lignes,
-  `[SCRIPT_n]` et `SCRIPT=…`. Le nom du snippet est un autre champ du panneau, à
-  recopier à la main : il n'apparaît jamais dans le bloc copié. Les valeurs viennent du
-  site, donc modifier un emplacement dans `/race-control.html` s'applique à tous
-  les serveurs qui utilisent cette URL, sans retoucher AssettoHosting. Le mode
-  « Instantané » fige les valeurs pour qui préfère garder la main localement.
+- Ils ne se modifient plus depuis le site : l'éditeur d'événement peut reprendre
+  leurs réglages, et chaque événement a sa propre URL `/csp/rc/<événement>.lua`.
+- Le fichier `csp/rolling_start.lua` n'est jamais réécrit : le site injecte
+  `QUERY_OVERRIDES` dans la copie servie. Aucun secret : les pilotes la téléchargent.
 
 ## Replays Assetto Corsa (`.acreplay`)
 
