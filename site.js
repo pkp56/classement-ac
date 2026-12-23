@@ -723,6 +723,94 @@ function findSessionIdx(sess){const rs=rounds();for(let i=0;i<rs.length;i++){con
 function tabs(items,active,fn){return `<div class="tabs">${items.map(([id,label])=>`<button class="${id===active?'active':''}" onclick="${fn}('${id}')">${label}</button>`).join('')}</div>`}
 function showrank(x){ranktab=x;render()}function showevent(x){eventtab=x;render()}
 
+// ---------- Photos de l'accueil ----------
+// L'image du héros fait défiler les photos des galeries d'événements, dans un
+// ordre aléatoire. Sans photo (ou serveur injoignable) : image GDSP habituelle.
+const HOME_PHOTO_DELAY=7000,HOME_PHOTOS_TTL=300000;
+let homePhotos=null,homePhotosAt=0,homePhotosPending=null,homePhotoIndex=0,homePhotoTimer=null,homePhotoRequest=0;
+let homePhotoPaused=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function homePhotoUrl(p){return '/api/gallery-photos/'+encodeURIComponent(p.slug)+'/'+encodeURIComponent(p.key);}
+function homeHeroClass(){return 'hero hub-hero'+(backendError||(homePhotos&&!homePhotos.length)?' hub-hero-default':'');}
+function homePhotoSlide(){
+  const p=homePhotos&&homePhotos[homePhotoIndex];
+  return p?`<img class="hub-slide on" src="${homePhotoUrl(p)}" alt="" onerror="dropHomePhoto('${esc(p.key)}')">`:'';
+}
+function homePhotoBar(){
+  const p=homePhotos&&homePhotos[homePhotoIndex];
+  if(!p)return '';
+  const many=homePhotos.length>1;
+  return `<a class="hub-photo-link" href="/evenements/${encodeURIComponent(p.slug)}/galerie" title="Voir la galerie" onclick="if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();openHomePhotoGallery('${esc(p.slug)}')">📷 &nbsp;${esc(p.event)}${p.caption?' · '+esc(p.caption):''}</a>`
+    +(many?`<span class="hub-photo-ctl"><button type="button" aria-label="Photo précédente" onclick="stepHomePhoto(-1)">‹</button><button type="button" aria-label="${homePhotoPaused?'Reprendre le défilement':'Mettre le défilement en pause'}" onclick="toggleHomePhotos()">${homePhotoPaused?'▶':'❚❚'}</button><button type="button" aria-label="Photo suivante" onclick="stepHomePhoto(1)">›</button></span>`:'');
+}
+function updateHomePhotoBar(){const bar=document.getElementById('hub-photo-bar');if(bar)bar.innerHTML=homePhotoBar();}
+// Remise à jour du héros sans refaire la page (les règlements dépliés le restent).
+function paintHomePhotos(){
+  const hero=document.getElementById('hub-hero'),slides=document.getElementById('hub-slides');
+  if(!hero||!slides)return;
+  hero.className=homeHeroClass();slides.innerHTML=homePhotoSlide();
+  updateHomePhotoBar();
+}
+async function loadHomePhotos(){
+  if(homePhotosPending||Date.now()-homePhotosAt<HOME_PHOTOS_TTL)return;
+  homePhotosPending=(async()=>{
+    let list=null;
+    try{
+      const r=await apiGet('/api/gallery-photos');
+      if(r.ok){const body=await r.json();list=Array.isArray(body.photos)?body.photos:[];}
+    }catch(e){}
+    homePhotosPending=null;
+    if(!list){if(!homePhotos){homePhotos=[];paintHomePhotos();}return;}
+    homePhotosAt=Date.now();
+    list=list.filter(p=>p&&p.slug&&p.key&&!isEventMarkedDeleted({slug:p.slug,name:p.event}));
+    // Même contenu qu'avant : on garde l'ordre et la photo affichée.
+    const ids=a=>a.map(p=>p.slug+'/'+p.key).sort().join();
+    if(homePhotos&&ids(homePhotos)===ids(list))return;
+    for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
+    homePhotos=list;homePhotoIndex=0;homePhotoRequest++;
+    paintHomePhotos();scheduleHomePhoto();
+  })();
+  return homePhotosPending;
+}
+function startHomePhotos(){loadHomePhotos();scheduleHomePhoto();}
+function scheduleHomePhoto(){
+  clearTimeout(homePhotoTimer);homePhotoTimer=null;
+  if(homePhotoPaused||page!=='hub'&&page!=='accueil'||!homePhotos||homePhotos.length<2)return;
+  homePhotoTimer=setTimeout(()=>{if(document.hidden)scheduleHomePhoto();else stepHomePhoto(1);},HOME_PHOTO_DELAY);
+}
+function stepHomePhoto(delta){
+  clearTimeout(homePhotoTimer);
+  if(!homePhotos||homePhotos.length<2||page!=='hub'&&page!=='accueil')return;
+  const index=(homePhotoIndex+delta+homePhotos.length)%homePhotos.length,photo=homePhotos[index],request=++homePhotoRequest;
+  const img=document.createElement('img');
+  img.className='hub-slide';img.alt='';
+  // L'ancienne photo reste affichée tant que la suivante n'est pas chargée.
+  img.onload=()=>{
+    const slides=document.getElementById('hub-slides');
+    if(request!==homePhotoRequest||!slides)return;
+    homePhotoIndex=index;
+    const old=[...slides.children];
+    slides.appendChild(img);void img.offsetWidth;img.classList.add('on');
+    setTimeout(()=>old.forEach(x=>x.remove()),1300);
+    updateHomePhotoBar();scheduleHomePhoto();
+  };
+  img.onerror=()=>{if(request===homePhotoRequest)dropHomePhoto(photo.key);};
+  img.src=homePhotoUrl(photo);
+}
+// Photo retirée entre-temps ou illisible : on l'oublie.
+function dropHomePhoto(key){
+  const shown=homePhotos[homePhotoIndex];
+  homePhotos=homePhotos.filter(p=>p.key!==key);
+  if(shown&&shown.key!==key){homePhotoIndex=homePhotos.indexOf(shown);updateHomePhotoBar();}
+  else{homePhotoIndex=0;paintHomePhotos();}
+  scheduleHomePhoto();
+}
+function toggleHomePhotos(){homePhotoPaused=!homePhotoPaused;updateHomePhotoBar();scheduleHomePhoto();}
+async function openHomePhotoGallery(slug){
+  await loadEvent(slug);
+  round=0;sessionIndex=1;driverId='';page='galerie';
+  render();window.scrollTo(0,0);
+}
+
 // ---------- Pages ----------
 // Hub page (only shown in multi mode)
 function hub(){
@@ -807,7 +895,8 @@ function hub(){
   const ratedCount=events.some(e=>e.__loaded)?globalPerformanceRatings().length:0;
 
   return `
-  <div class="hero hub-hero">
+  <div class="${homeHeroClass()}" id="hub-hero">
+    <div class="hub-slides" id="hub-slides" aria-hidden="true">${homePhotoSlide()}</div>
     <div class="hero-text hub-hero-text">
       <div class="hero-masthead">GENTLEMEN &nbsp; DRIVERS &nbsp; PROJECT</div>
       <h1>La passion<br>en piste.<br><em>De belles courses, entre gentlemen.</em></h1>
@@ -815,6 +904,7 @@ function hub(){
       <p>Sur <b>Assetto Corsa</b>, nous donnons rendez-vous aux passionnés de voitures historiques et vintage pour des championnats, des cups, des courses d’endurance et des événements ouverts à tous.</p>
       <p>Que vous veniez chercher la compétition ou simplement une bonne soirée entre passionnés, une même règle nous rassemble : <b>rouler avec respect et prendre du plaisir ensemble.</b></p>
       <div class="hero-sign">— À bientôt sur la piste !</div>
+      <div class="hub-photo-bar" id="hub-photo-bar">${homePhotoBar()}</div>
     </div>
 
     <div class="hero-side hub-hero-side">
@@ -863,13 +953,26 @@ function hub(){
 
   <style>
     /* HERO LAYOUT — 65 / 35 ratio */
-    .hero.hub-hero{
+    .hero.hub-hero-default{
       background:#132d35 url('/hero-gdsp.jpg?v=2') center/cover!important;
       background:#132d35 image-set(url('/hero-gdsp.webp?v=3') type('image/webp'),url('/hero-gdsp.jpg?v=2') type('image/jpeg')) center/cover!important;
+    }
+    .hero.hub-hero{
       position:relative;min-height:560px;
       grid-template-columns:65% 35%!important;
       overflow:hidden;color:#f7ecd5;
     }
+    /* Photos des galeries, en fondu enchaîné sous les voiles */
+    .hub-slides{position:absolute;inset:0;z-index:0;overflow:hidden}
+    .hub-slide{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s ease}
+    .hub-slide.on{opacity:1}
+    @media (prefers-reduced-motion:reduce){.hub-slide{transition:none}}
+    .hub-photo-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:26px;min-height:30px;font-size:12px}
+    .hub-photo-link{color:#f7ecd5;text-decoration:none;background:rgba(14,34,40,.6);padding:7px 11px;border-radius:2px}
+    .hub-photo-link:hover{text-decoration:underline}
+    .hub-photo-ctl{display:flex;gap:4px}
+    .hub-photo-ctl button{width:30px;height:30px;padding:0;border:1px solid #d8a34780;background:rgba(14,34,40,.6);color:#f7ecd5;font-size:12px;line-height:1;cursor:pointer;border-radius:2px}
+    .hub-photo-ctl button:hover{background:#d8a34740}
     /* Overlay: diagonal darkening from left-deep to right-deep (photo visible center-left, readable panels both sides) */
     .hero.hub-hero::before{
       content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
@@ -895,6 +998,9 @@ function hub(){
     .hub-hero h1 em{font-family:'Playfair Display',serif;font-style:italic;font-weight:700;color:#d8a347;
       display:block;font-size:.42em;letter-spacing:1px;margin-top:10px;line-height:1.2}
     .hero-lede{font-size:15px;color:#e8dfc5;margin:22px 0 14px;max-width:540px;line-height:1.7;border-left:3px solid #d8a347;padding-left:14px}
+    /* Ombre : le texte reste lisible même sur une photo très claire */
+    .hub-hero-text p,.hero-lede{text-shadow:0 1px 3px #000a}
+    .hub-hero:not(.hub-hero-default) .hub-hero-text{background:linear-gradient(90deg,rgba(14,34,40,.74),rgba(14,34,40,.6) 60%,transparent)}
     .hub-hero-text p{line-height:1.65;color:#d1cbbd;max-width:540px;margin:8px 0;font-size:14px}
     .hero-sign{font-family:'Playfair Display',serif;font-style:italic;color:#d8a347;margin-top:18px;font-size:15px}
 
@@ -963,6 +1069,7 @@ function hub(){
       .hero.hub-hero{grid-template-columns:1fr!important}
       .hub-hero-side{padding:28px 26px;border-left:none!important;border-top:1px solid #d8a34740}
       .hub-hero-text{padding:34px 26px!important;background:rgba(14,34,40,.50)!important}
+      .hub-hero:not(.hub-hero-default) .hub-hero-text{background:rgba(14,34,40,.62)!important}
     }
   </style>
   <div id="hub-sections" style="margin-top:32px">
@@ -5122,9 +5229,9 @@ function renderView(){
     if(!anyLoaded){go('gpilote');return}
     app.innerHTML=globalDriverProfile();updateTableScrollHints();return;
   }
-  if(page==='hub'&&backendMulti){app.innerHTML=hub();updateTableScrollHints();return}
+  if(page==='hub'&&backendMulti){app.innerHTML=hub();updateTableScrollHints();startHomePhotos();return}
   // En mode multi, 'accueil' = LA PAGE D'ACCUEIL GDSP (hero 65/35, Règlements, Stats, Discord)
-  if(page==='accueil'&&backendMulti){app.innerHTML=hub();updateTableScrollHints();return}
+  if(page==='accueil'&&backendMulti){app.innerHTML=hub();updateTableScrollHints();startHomePhotos();return}
   if(isEventPage(page)){
     if((page==='event'||page==='circuit'||page==='voiture')&&!circuitsCache&&!circuitsError){
       const started=!circuitsPending;

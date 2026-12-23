@@ -7,6 +7,8 @@
  *
  *   POST   /api/admin/login          {username,password} → {token,expiresIn}
  *   GET    /api/events               → {events:[{slug,name,kind,points_config,updated_at}]}
+ *   GET    /api/gallery-photos       → {photos:[{slug,event,key,caption}]} (accueil)
+ *   GET    /api/gallery-photos/:slug/:key → l'image elle-même
  *   GET    /api/events/:slug         → {slug,name,kind,points_config,data,updated_at}
  *   POST   /api/events               création (admin)   — 409 si le slug existe
  *   PUT    /api/events/:slug         métadonnées (admin)
@@ -275,6 +277,44 @@ class EventStore {
     );
     return rows[0] || null;
   }
+  /**
+   * Photos des galeries de tous les événements, sans leur contenu : elles sont
+   * enregistrées en base64 dans `data`, trop lourdes pour être envoyées d'un bloc.
+   * `key` = empreinte du contenu, donc une adresse stable et cachable par photo.
+   * La liste n'est recalculée que si un événement a changé.
+   */
+  async galleryPhotos() {
+    const { rows: [state] } = await this.pool.query(
+      `SELECT COUNT(*) AS count, MAX(updated_at) AS updated_at FROM gdsp_events`
+    );
+    const version = `${state.count}|${state.updated_at ? new Date(state.updated_at).getTime() : 0}`;
+    if (this.galleryCache && this.galleryCache.version === version) return this.galleryCache.photos;
+    const { rows } = await this.pool.query(
+      `SELECT slug, name AS event, md5(photo->>'src') AS key, COALESCE(photo->>'caption', '') AS caption
+         FROM gdsp_events
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(data->'galleryImages') = 'array' THEN data->'galleryImages' ELSE '[]'::jsonb END
+        ) AS photo
+        WHERE photo->>'src' ~* '^data:image/(png|jpe?g|webp);base64,'
+          AND name <> '[DELETED]'
+          AND COALESCE(points_config->>'_deleted', data->>'_deleted', 'false') = 'false'`
+    );
+    this.galleryCache = { version, photos: rows };
+    return rows;
+  }
+  async galleryPhoto(slug, key) {
+    const { rows } = await this.pool.query(
+      `SELECT photo->>'src' AS src
+         FROM gdsp_events
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(data->'galleryImages') = 'array' THEN data->'galleryImages' ELSE '[]'::jsonb END
+        ) AS photo
+        WHERE slug = $1 AND md5(photo->>'src') = $2
+        LIMIT 1`,
+      [slug, key]
+    );
+    return rows[0] ? rows[0].src : null;
+  }
   async create({ slug, name, kind, pointsConfig, data, user }) {
     const { rows } = await this.pool.query(
       `INSERT INTO gdsp_events (slug, name, kind, points_config, data, updated_by)
@@ -440,6 +480,39 @@ function mountEventRoutes(app, deps) {
     } catch (e) {
       console.error('GET event:', e.message);
       return res.status(500).json({ error: "Impossible de lire l'événement." });
+    }
+  });
+
+  app.get('/api/gallery-photos', async (_req, res, next) => {
+    try {
+      const store = await storeOrDelegate(next,res);
+      if (!store) return undefined;
+      const photos = await store.galleryPhotos();
+      res.set('Cache-Control', PUBLIC_EVENT_CACHE);
+      return res.json({ photos });
+    } catch (e) {
+      console.error('GET gallery-photos:', e.message);
+      return res.status(500).json({ error: 'Impossible de lister les photos.' });
+    }
+  });
+
+  app.get('/api/gallery-photos/:slug/:key', async (req, res, next) => {
+    const { slug, key } = req.params;
+    if (!validSlug(slug) || !/^[0-9a-f]{32}$/.test(key)) return res.status(400).json({ error: 'Photo invalide.' });
+    try {
+      const store = await storeOrDelegate(next,res);
+      if (!store) return undefined;
+      // Formats matriciels uniquement : jamais de SVG servi depuis notre domaine.
+      const match = /^data:image\/(png|jpe?g|webp);base64,([\s\S]+)$/i.exec(await store.galleryPhoto(slug, key) || '');
+      if (!match) return res.status(404).json({ error: 'Photo introuvable.' });
+      const type = match[1].toLowerCase();
+      // L'adresse contient l'empreinte de l'image : son contenu ne change jamais.
+      res.set('Cache-Control', 'public, max-age=604800, immutable');
+      res.set('Content-Type', 'image/' + (type === 'jpg' ? 'jpeg' : type));
+      return res.send(Buffer.from(match[2], 'base64'));
+    } catch (e) {
+      console.error('GET gallery-photo:', e.message);
+      return res.status(500).json({ error: 'Impossible de lire la photo.' });
     }
   });
 

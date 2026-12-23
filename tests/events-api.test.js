@@ -12,6 +12,7 @@ const assert = require('node:assert');
 
 const {
   EventStore,
+  mountEventRoutes,
   openEventStore,
   adminUsers,
   checkCredentials,
@@ -683,4 +684,29 @@ test('PUT événement : barème et règlement sont enregistrés dans une seule m
   assert.equal(res.statusCode,200);assert.deepEqual(pool.rows[0].data,data);assert.deepEqual(pool.rows[0].points_config,pointsConfig);
   const writes=pool.calls.filter(c=>/^UPDATE gdsp_events/.test(c.sql.trim()));assert.equal(writes.length,1);
   assert.match(writes[0].sql,/points_config = \$\d+::jsonb/);assert.match(writes[0].sql,/data = \$\d+::jsonb/);
+});
+
+test('Photos des galeries : liste sans les images, puis image servie avec son type et un cache long',async()=>{
+  const key='a'.repeat(32),photos=[{slug:'cup',event:'Cup',key,caption:''}];
+  let version=1,lists=0,src='data:image/jpg;base64,'+Buffer.from('photo').toString('base64');
+  const pool={async query(sql,params){
+    if(/COUNT\(\*\)/.test(sql))return{rows:[{count:'1',updated_at:new Date(version)}]};
+    if(/LIMIT 1/.test(sql)){assert.deepEqual(params,['cup',key]);return{rows:src?[{src}]:[]};}
+    lists++;return{rows:photos};
+  }};
+  const store=new EventStore(pool),app=require('express')();
+  mountEventRoutes(app,{getStore:async()=>store});
+  const server=app.listen(0,'127.0.0.1');await require('node:events').once(server,'listening');
+  const get=p=>fetch(`http://127.0.0.1:${server.address().port}/api/gallery-photos${p}`);
+  try{
+    assert.deepEqual(await (await get('')).json(),{photos});
+    await get('');assert.equal(lists,1,'liste gardée tant qu’aucun événement ne change');
+    version=2;await get('');assert.equal(lists,2);
+    let res=await get('/cup/'+key);
+    assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'image/jpeg');
+    assert.match(res.headers.get('cache-control'),/immutable/);assert.equal(await res.text(),'photo');
+    src='data:image/svg+xml;base64,PHN2Zy8+';assert.equal((await get('/cup/'+key)).status,404);
+    src=null;assert.equal((await get('/cup/'+key)).status,404);
+    assert.equal((await get('/cup/nimporte')).status,400);
+  }finally{server.close();}
 });
