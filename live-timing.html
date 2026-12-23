@@ -82,7 +82,7 @@
   .diag{font-size:11.5px;padding:10px 14px;color:#43514f;line-height:1.6;border-top:1px solid var(--line);background:#efe6d1}
   .diag b{color:var(--ink)}
   .empty{padding:26px;text-align:center;color:var(--grey);font-size:13px}
-  @media(max-width:960px){.grid{grid-template-columns:1fr}}
+  @media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}}
   @media(max-width:620px){.page{padding:14px}}
   .column-menu{padding:8px 14px;border-bottom:1px solid var(--line);font-size:12px}.column-menu summary{cursor:pointer;font-weight:bold}.column-row{display:flex;align-items:center;gap:6px;padding:4px 0}.column-row label{min-width:150px}.column-row input[type=number]{width:65px}.column-row button{cursor:pointer}.column-row span{color:var(--grey)}
   #standings table{table-layout:fixed;width:max-content} #standings th,#standings td{overflow:hidden;text-overflow:ellipsis}
@@ -90,6 +90,9 @@
   #standings th.drag-source{opacity:.55} #standings th.drop-before{box-shadow:inset 4px 0 #e9b34d} #standings th.drop-after{box-shadow:inset -4px 0 #e9b34d}
   #standings .column-resize{position:absolute;right:0;top:0;bottom:0;width:12px;cursor:col-resize;touch-action:none;border-right:2px solid #b5ab94}
   #standings .column-resize:hover{border-color:#e9b34d}
+  /* Visiteurs par défaut : l'affichage technique n'apparaît que pour l'admin connecté. */
+  body:not(.is-admin) .admin-only{display:none!important}
+  body.is-admin .visitor-only{display:none!important}
 </style>
 </head>
 <body>
@@ -111,7 +114,7 @@
     <div id="bannerBody"></div>
     <div class="row">
       <button type="button" id="reload">Recharger</button>
-      <button type="button" class="ghost" id="copyCmd">Copier la config serveur</button>
+      <button type="button" class="ghost admin-only" id="copyCmd">Copier la config serveur</button>
     </div>
   </div>
 
@@ -127,14 +130,16 @@
     <div>
     <div class="panel" id="liveStandingsPanel">
       <h3>Classement en direct <span class="tag" id="rowCount">0 voiture</span></h3>
-      <div class="timing-hint" id="pitHint">Stands : détection expérimentale, en attente des données.</div>
-      <div class="timing-hint">Le potentiel = somme des meilleurs secteurs personnels (données CSP). Secteurs visibles après un tour bouclé et l'envoi du script de télémétrie.</div>
+      <div class="timing-hint visitor-only">Potentiel = somme des meilleurs secteurs du pilote. Les arrêts aux stands sont estimés.</div>
+      <div class="timing-hint admin-only" id="pitHint">Stands : détection expérimentale, en attente des données.</div>
+      <div class="timing-hint admin-only">Le potentiel = somme des meilleurs secteurs personnels (données CSP). Secteurs visibles après un tour bouclé et l'envoi du script de télémétrie.</div>
       <details class="column-menu"><summary>Personnaliser les colonnes</summary><p>Choisis les colonnes à afficher. Dans le tableau, fais glisser leur nom pour les déplacer ou tire leur bord droit pour les redimensionner. Les flèches et largeurs ci-dessous restent utilisables au clavier. Réglages conservés dans ce navigateur.</p><div id="columnSettings"></div><button type="button" id="resetColumns">Réinitialiser</button></details>
       <div id="standings"><div class="empty">En attente des données du serveur…</div></div>
     </div>
     <div class="panel" style="margin-top:18px">
       <h3>Temps conservés <span class="tag" id="storedCount">0 pilote</span></h3>
-      <div class="timing-hint">Pilotes déconnectés ayant bouclé un tour observé. La moyenne inclut les tours reçus, même avec coupures, depuis le démarrage du collecteur ; les données absentes ne sont pas inventées.</div>
+      <div class="timing-hint visitor-only">Pilotes qui ont quitté la piste après au moins un tour bouclé.</div>
+      <div class="timing-hint admin-only">Pilotes déconnectés ayant bouclé un tour observé. La moyenne inclut les tours reçus, même avec coupures, depuis le démarrage du collecteur ; les données absentes ne sont pas inventées.</div>
       <div id="storedStandings"><div class="empty">Aucun temps conservé pour le moment.</div></div>
     </div>
     </div>
@@ -148,7 +153,7 @@
         <h3>Fil du serveur</h3>
         <div class="feed" id="feed"><div class="empty">Aucun événement.</div></div>
       </div>
-      <div class="panel" style="margin-top:18px">
+      <div class="panel admin-only" style="margin-top:18px">
         <h3>Diagnostic</h3>
         <div class="diag" id="diag">—</div>
       </div>
@@ -156,17 +161,18 @@
   </div>
 
   <div class="panel" style="margin-top:18px" id="historyPanel">
-    <h3>Historique des séances <span class="tag">persistant</span></h3>
+    <h3>Historique des séances <span class="tag admin-only">persistant</span></h3>
     <div style="padding:10px 16px">
-      <p class="note" style="margin:0 0 10px">Choisis une séance observée : seules les données de temps conservés sont archivées, y compris celles des pilotes encore connectés à la fin. Ce ne sont pas des résultats officiels.</p>
+      <p class="note visitor-only" style="margin:0 0 10px">Choisis une séance passée pour revoir ses temps. Ce ne sont pas des résultats officiels.</p>
+      <p class="note admin-only" style="margin:0 0 10px">Choisis une séance observée : seules les données de temps conservés sont archivées, y compris celles des pilotes encore connectés à la fin. Ce ne sont pas des résultats officiels.</p>
       <div id="history"><div class="empty">Chargement…</div></div>
       <div id="historyBanner" style="display:none;margin-top:12px"></div>
-      <details style="margin-top:14px"><summary>Nettoyer les doublons probables (administrateur)</summary>
+      <details class="admin-only" style="margin-top:14px"><summary>Nettoyer les doublons probables (administrateur)</summary>
         <p class="note">Aperçu obligatoire : seules les archives closes très courtes, contiguës, de même source et avec les mêmes temps sont proposées. La plus ancienne est conservée. Une sauvegarde privée contient toutes les archives concernées, y compris celle conservée. Les autres cas restent intacts.</p>
         <button type="button" id="previewDuplicateArchives">Rechercher les doublons probables</button>
         <div id="duplicateArchivesResult" aria-live="polite"></div>
       </details>
-      <details style="margin-top:14px"><summary>Nettoyer les archives sans tour (administrateur)</summary>
+      <details class="admin-only" style="margin-top:14px"><summary>Nettoyer les archives sans tour (administrateur)</summary>
         <p class="note">Aperçu avant suppression. Les séances en cours, sans fin connue ou ambiguës sont conservées. Les archives supprimées sont sauvegardées dans le dossier privé du serveur.</p>
         <button type="button" id="previewEmptyArchives">Rechercher les archives sans tour</button>
         <div id="emptyArchivesResult" aria-live="polite"></div>
@@ -181,6 +187,7 @@
   var last = null;
   var socket = null;
   var siteConfig = null;
+  var isAdmin = false;
   var sectorRows = [];
   var sectorContext = '';
   var sectorLastFetchAt = 0;
@@ -221,6 +228,8 @@
       : stale ? (remote ? 'Serveur injoignable' : 'Instantané périmé')
       : http ? 'Serveur joignable (résumé)' : 'Hors ligne';
     if (viewingHistory) $('stateText').textContent = 'Archive · dernière photo observée';
+    if (!isAdmin && !viewingHistory) $('stateText').textContent = live ? (st.mode === 'demo' ? 'Démonstration' : 'Direct')
+      : mirror ? 'Relevé enregistré' : stale ? 'Direct interrompu' : http ? 'Serveur en ligne' : 'Hors ligne';
     $('clock').textContent = new Date(d.updatedAt).toLocaleTimeString('fr-FR');
 
     $('kServer').textContent = (d.server && d.server.name) || '—';
@@ -263,6 +272,11 @@
     var agoTxt = ago == null ? '' : ago < 60000 ? 'il y a ' + Math.round(ago / 1000) + ' s'
       : ago < 3600000 ? 'il y a ' + Math.round(ago / 60000) + ' min'
       : 'il y a ' + Math.round(ago / 3600000) + ' h';
+    if (!isAdmin) {
+      el.innerHTML = '<b>Relevé enregistré</b> le ' + esc(when) + (agoTxt ? ' (' + esc(agoTxt) + ')' : '') + '. Ce n\'est pas du direct.';
+      el.style.display = 'block';
+      return;
+    }
     el.innerHTML =
       '<b>Capture enregistrée</b> de <code>' + esc(st.sourceUrl || '') + '</code> — ' + esc(when) + ' (' + esc(agoTxt) + '). ' +
       'Ce n\'est pas du direct : l\'hébergeur du site ne peut pas joindre cette adresse. ' +
@@ -271,6 +285,12 @@
   }
 
   function renderBanner(d, st) {
+    if (!isAdmin) {
+      $('bannerTitle').textContent = 'Pas de direct pour le moment';
+      $('bannerBody').innerHTML = '<p>La page se mettra à jour toute seule dès que le serveur répondra. Les séances passées restent disponibles dans l\'historique, plus bas.</p>';
+      $('banner').style.display = 'block';
+      return;
+    }
     var cfg = siteConfig || {};
     if (st.mode === 'http-remote') {
       $('bannerTitle').textContent = 'Ce serveur public ne répond pas au site';
@@ -521,10 +541,11 @@
   }
 
   var mapContext = '', mapData = null, mapLoading = false;
+  function mapUnavailable(reason) { $('trackMap').textContent = isAdmin ? reason : 'Carte indisponible pour le moment.'; }
   function renderTrackMap(d) {
     if (viewingHistory) return;
     var server=d.server||{}, status=d.status||{};
-    if (status.mode !== 'acsp' || !server.track) { $('trackMap').textContent='Carte indisponible : positions locales non reçues.'; return; }
+    if (status.mode !== 'acsp' || !server.track) { mapUnavailable('Carte indisponible : positions locales non reçues.'); return; }
     var context=activeSource+'|'+server.track+'|'+(server.trackConfig||'');
     if(context!==mapContext){
       mapContext=context;mapData=null;mapLoading=true;
@@ -533,9 +554,9 @@
         .catch(function(){if(mapContext===context){mapData={available:false};mapLoading=false;if(last&&!viewingHistory)renderTrackMap(last);}});
     }
     if(mapLoading){$('trackMap').textContent='Chargement du tracé…';return;}
-    if(!mapData || !mapData.available){$('trackMap').textContent='Carte indisponible : géométrie de cette variante introuvable ou ambiguë.';return;}
+    if(!mapData || !mapData.available){mapUnavailable('Carte indisponible : géométrie de cette variante introuvable ou ambiguë.');return;}
     var p=mapData.projection;
-    if(!p || ![p.scale,p.originX,p.originY].every(Number.isFinite)){$('trackMap').textContent='Projection du circuit indisponible.';return;}
+    if(!p || ![p.scale,p.originX,p.originY].every(Number.isFinite)){mapUnavailable('Projection du circuit indisponible.');return;}
     var html='<svg role="img" aria-label="Carte du circuit et positions en direct" viewBox="0 0 1000 560" style="width:100%;display:block;background:#f6f1e5">'+
       '<path d="'+esc(mapData.path)+'" fill="none" stroke="#8b8f89" stroke-width="13" stroke-linejoin="round"/><path d="'+esc(mapData.path)+'" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>';
     (d.cars||[]).forEach(function(car){
@@ -544,7 +565,7 @@
       if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1000||y<0||y>560)return;
       html+='<g><circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="8" fill="#ac372e" stroke="#fff" stroke-width="3"/><text x="'+(x+10).toFixed(1)+'" y="'+(y-10).toFixed(1)+'" font-size="17" fill="#152a2d" paint-order="stroke" stroke="#fff" stroke-width="4">'+esc(car.name||'Pilote')+'</text></g>';
     });
-    $('trackMap').innerHTML=html+'</svg><div class="timing-hint">Position ACSP récente sur la ligne AI locale. Les positions non reçues ne sont pas affichées.</div>';
+    $('trackMap').innerHTML=html+'</svg><div class="timing-hint admin-only">Position ACSP récente sur la ligne AI locale. Les positions non reçues ne sont pas affichées.</div>';
   }
 
   function renderStored(d) {
@@ -592,8 +613,16 @@
     }).join('') + '</ol>';
   }
 
+  // Fil des visiteurs : la vie de la course, sans les messages techniques du
+  // collecteur ni le chemin du fichier de résultats en fin de session.
+  function feedEvents(events) {
+    if (isAdmin) return events;
+    return events.filter(function (e) { return e.kind !== 'info' && e.kind !== 'error'; }).map(function (e) {
+      return e.kind === 'session' && /^Fin de session/.test(e.text) ? Object.assign({}, e, { text: 'Fin de session' }) : e;
+    });
+  }
   function renderFeed(d) {
-    var ev = d.events || [];
+    var ev = feedEvents(d.events || []);
     if (!ev.length) { $('feed').innerHTML = '<div class="empty">Aucun événement.</div>'; return; }
     $('feed').innerHTML = '<ul>' + ev.map(function (e) {
       var t = new Date(e.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -641,7 +670,7 @@
     var remote = (cfg && cfg.httpSources) || [];
     var sel = $('sourceSelect');
     if (local.length < 2 && !remote.length) { sel.style.display = 'none'; return; }
-    var rows = [{id:'',name:'Source automatique'}].concat(local).concat(remote.map(function(s){return {id:String(s.index),name:s.name+' · '+s.url.replace(/^https?:\/\//,'')};}));
+    var rows = [{id:'',name:'Source automatique'}].concat(local).concat(remote.map(function(s){return {id:String(s.index),name:isAdmin?s.name+' · '+s.url.replace(/^https?:\/\//,''):s.name};}));
     sel.innerHTML=rows.map(function(s){return '<option value="'+esc(s.id)+'"'+(s.id===activeSource?' selected':'')+'>'+esc(s.name)+'</option>';}).join('');
     sel.style.display = '';
   }
@@ -672,7 +701,7 @@
       var label = fmtWhen(row.started_at) + ' · ' + sourceLabel + (row.server_name || 'Serveur inconnu') + ' · ' + (row.track || 'Circuit inconnu') + (row.track_config ? ' / ' + row.track_config : '') + ' · ' + (row.session_type || 'séance inconnue') + ' · ' + (models.length ? models.join(', ') : 'voitures non identifiées');
       html += '<option value="' + esc(row.id) + '">' + esc(label) + '</option>';
     });
-    html += '</select> <button type="button" class="hopen" style="font:inherit;padding:8px;cursor:pointer">Ouvrir</button> <button type="button" class="hrefresh" style="font:inherit;padding:8px;cursor:pointer">Actualiser la liste</button><button type="button" class="hprev" ' + (historyOffset ? '' : 'disabled') + '>← Plus récentes</button> <button type="button" class="hnext" ' + (list.length < historyPageSize ? 'disabled' : '') + '>Plus anciennes →</button><p class="note">Une interruption peut laisser la fin d’une séance inconnue.</p>';
+    html += '</select> <button type="button" class="hopen" style="font:inherit;padding:8px;cursor:pointer">Ouvrir</button> <button type="button" class="hrefresh" style="font:inherit;padding:8px;cursor:pointer">Actualiser la liste</button><button type="button" class="hprev" ' + (historyOffset ? '' : 'disabled') + '>← Plus récentes</button> <button type="button" class="hnext" ' + (list.length < historyPageSize ? 'disabled' : '') + '>Plus anciennes →</button><p class="note admin-only">Une interruption peut laisser la fin d’une séance inconnue.</p>';
     $('history').innerHTML = html;
   }
   var duplicateCandidates=[];
@@ -817,6 +846,15 @@
     setTimeout(function () { btn.textContent = 'Copier la config serveur'; }, 1600);
   });
 
+  // Session admin : même cookie que le reste du site. Sans réponse, la page
+  // garde l'affichage visiteur ; les routes d'administration restent protégées.
+  if (window.gdspAuth) window.gdspAuth.session().then(function (s) {
+    if (!s || s.authenticated !== true) return;
+    isAdmin = true;
+    document.body.classList.add('is-admin');
+    if (siteConfig) renderSources(siteConfig);
+    if (last) render(last);
+  }).catch(function () {});
   fetch('/api/live/config').then(function (r) { return r.json(); }).then(function (c) {
     siteConfig = c;
     renderSources(c);
