@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.8.0'
+local VERSION = 'GDSP-RS 1.8.1'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1295,9 +1295,15 @@ local function onStateEvent(sender, d)
     resync.from, resync.at = from, uiTime
     return
   end
-  if d.seq < S.seq or (d.seq == S.seq and from >= S.from) then return end
+  if d.seq < S.seq or (d.seq == S.seq and from >= S.from) then
+    if d.phase ~= S.phase then
+      safeLog(string.format('etat ignore : seq=%d from=%d phase=%d (ici seq=%d from=%d phase=%d)', d.seq, from, d.phase, S.seq, S.from, S.phase))
+    end
+    return
+  end
   if d.tStart > clock() + 4000 then
     stats.stale = stats.stale + 1
+    safeLog(string.format('etat refuse : horloge en avance (seq=%d from=%d phase=%d tStart=%d clock=%d)', d.seq, from, d.phase, d.tStart, math.floor(clock())))
     return
   end
   local order = {}
@@ -1665,6 +1671,18 @@ local function commitState(phase, reason, tStart, s0, flags, order)
     order = order or {},
   })
   outboxStateDirty = true
+  resync.n, resync.stateAt = 0, uiTime
+end
+
+-- Un message d'etat peut se perdre (sur un serveur AC d'origine, il passe par le chat).
+-- Son auteur le renvoie quelques fois ; ceux qui l'ont deja recu ignorent le doublon.
+resync.delays = { 1, 2, 4, 8, 15, 30 }
+function resync.tick()
+  local wait = resync.stateAt and resync.delays[resync.n + 1]
+  if not wait or uiTime - resync.stateAt < wait then return end
+  resync.n = resync.n + 1
+  local me = ac.getCar(0)
+  if me and S.seq > 0 and S.from == me.sessionID then outboxStateDirty = true end
 end
 
 local function broadcastCfg(newCfg)
@@ -1744,8 +1762,19 @@ local function triggerGreen(reason, why)
   commitState(PHASE_GREEN, reason or REASON_NONE, clock(), S.s0, 0, S.order)
 end
 
+-- Vert vu ici (le leader a passe la ligne) mais jamais recu : applique seulement chez ce
+-- pilote, sans changer le numero d'etat, pour que tout message suivant reste accepte.
+function resync.localGreen(at)
+  safeLog('GREEN local : le leader a passe la ligne, message du vert non recu')
+  local new = {}
+  for k, v in pairs(S) do new[k] = v end
+  new.phase, new.reason, new.tStart, new.flags = PHASE_GREEN, REASON_NONE, math.floor(at), 0
+  adoptState(new)
+end
+
 local function resetAll()
   S = freshState()
+  resync.stateAt, resync.crossAt = nil, nil
   startWatch = {}
   standingWatch = {
     armed = false, anchorPos = nil, anchorSpline = 0,
@@ -3152,8 +3181,18 @@ local function controlFormation(cars, rank)
       local _, leadId = activeLeader(cars)
       local lt = leadId and carTrackDist[leadId]
       local lapsDoneM = cfg.formationLaps * trackLen()
-      if lt and lt.crossedNow and lt.distM >= lapsDoneM and due('full_green', rank) then
-        triggerGreen(REASON_NONE, string.format('leader ligne, dist=%.0fm / %.0fm', lt.distM, lapsDoneM))
+      if lt and lt.crossedNow and lt.distM >= lapsDoneM then
+        if rank == 0 then
+          triggerGreen(REASON_NONE, string.format('leader ligne, dist=%.0fm / %.0fm', lt.distM, lapsDoneM))
+          return
+        end
+        -- Le premier de la liste donne le vert a tous ; les autres retiennent le passage.
+        resync.crossAt, resync.crossClock, resync.crossStart = uiTime, clock(), S.tStart
+      end
+      if resync.crossAt and resync.crossStart == S.tStart and uiTime - resync.crossAt >= 1 then
+        local at = resync.crossClock
+        resync.crossAt = nil
+        resync.localGreen(at)
         return
       end
     end
@@ -3797,6 +3836,7 @@ function script.update(dt)
       end
     end
 
+    resync.tick()
     flushOutbox()
     processBridgeCommands()
     pcall(G_ST.tick)

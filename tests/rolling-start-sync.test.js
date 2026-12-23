@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.8.0');
+  assert.equal(body.v, 'GDSP-RS 1.8.1');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -653,4 +653,104 @@ test('Pace car fantôme : modèle absent chez le pilote → flèche seule et sig
   const body = JSON.parse(luaGlobalString(L, 'STATUS_BODY'));
   assert.equal(body.ghostPace, 'absent');
   assert.equal(body.cfg.aiPaceMode, 'ghost');
+});
+
+// Deux pilotes dans la même course, chacun avec son script et un réseau simulé.
+// lose(n, d) dit si le énième message d'état envoyé par le pilote 0 se perd.
+function twoDrivers({ lose = 'false', trigger = 'auto' }, assertions) {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  for (const [name, text] of [['PRELUDE_SRC', PRELUDE], ['SCRIPT_SRC', fs.readFileSync(SCRIPT, 'utf8') + '\nfunction STATE() return S end']]) {
+    lua.lua_pushstring(L, to_luastring(text));
+    lua.lua_setglobal(L, to_luastring(name));
+  }
+  const src = `
+    local sent = 0
+    local function lose(n, d) return ${lose} end
+    local function client(sid)
+      local env = setmetatable({}, { __index = _G })
+      env._G = env
+      assert(load(PRELUDE_SRC, 'prelude', 't', env))()
+      env.SIM.carsCount, env.SIM.timeToSessionStart, env.SIM.currentSessionTime = 2, 5000, 0
+      env.CARS[2] = nil
+      for i = 0, 1 do env.CARS[i].splinePosition = 0.999 - i * 0.003 end
+      -- Dans le jeu, la voiture 0 est toujours la sienne.
+      if sid == 1 then
+        env.CARS[0], env.CARS[1] = env.CARS[1], env.CARS[0]
+        env.CARS[0].index, env.CARS[1].index = 0, 1
+      end
+      env.CFG_OVERRIDES = { startLength = 'full', formationLaps = 1, greenTrigger = '${trigger}', bunchM = 100, autoFormation = 0 }
+      assert(load(SCRIPT_SRC, 'script', 't', env))()
+      return env
+    end
+    A, B = client(0), client(1)
+    local function deliver(from, to, sid)
+      for _, p in ipairs(from.OUTBOX) do
+        local skip = false
+        if sid == 0 and p.key == 'gdspRsS2' and p.data.seq > 0 then sent = sent + 1 skip = lose(sent, p.data) end
+        if not skip then to.HANDLERS[p.key]({ sessionID = sid }, p.data) end
+        from.HANDLERS[p.key]({ sessionID = sid }, p.data)
+      end
+      from.OUTBOX = {}
+    end
+    function RUN(seconds, kmh)
+      for _ = 1, math.floor(seconds / 0.05 + 0.5) do
+        for _, e in ipairs({ A, B }) do
+          for i = 0, 1 do
+            local c = e.CARS[i]
+            c.speedKmh = kmh
+            c.splinePosition = (c.splinePosition + kmh / 3.6 * 0.05 / 4000) % 1
+          end
+          e.SIM.timeToSessionStart = e.SIM.timeToSessionStart - 50
+          e.TICK(0.05)
+        end
+        deliver(A, B, 0) deliver(B, A, 1)
+      end
+    end
+    function LOGGED(e, text) return table.concat(e.LOGS, '|'):find(text, 1, true) ~= nil end
+    function FAIL(m) error(m .. ' | A: ' .. table.concat(A.LOGS, ' / ') .. ' | B: ' .. table.concat(B.LOGS, ' / '), 0) end
+    RUN(6, 0)
+    if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('formation non lancée') end
+    -- 4 km à 144 km/h : le leader passe la ligne après un peu plus de 100 s.
+    RUN(99, 144)
+    if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert trop tôt') end
+    ${assertions}`;
+  if (lauxlib.luaL_loadbuffer(L, to_luastring(src), null, to_luastring('@deux-pilotes')) !== lua.LUA_OK || lua.lua_pcall(L, 0, 0, 0) !== lua.LUA_OK) {
+    throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  }
+}
+
+test('Vert : reçu normalement, le deuxième pilote part avec le premier, sans vert local', () => {
+  twoDrivers({}, `
+    RUN(2.3, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert non donné') end
+    RUN(5, 144)
+    if LOGGED(B, 'GREEN local') then FAIL('vert local inutile') end
+  `);
+});
+
+test('Vert : message perdu, le deuxième pilote passe quand même au vert', () => {
+  // Tous les messages du vert perdus : le script du deuxième pilote a vu le leader passer la ligne.
+  twoDrivers({ lose: 'd.phase == 3' }, `
+    RUN(4, 144)
+    if A.STATE().phase ~= 3 then FAIL('vert non donné') end
+    if B.STATE().phase ~= 3 or not LOGGED(B, 'GREEN local') then FAIL('deuxième pilote bloqué en formation') end
+    -- Une neutralisation décidée ensuite est bien reçue, et rien n'est renvoyé au premier pilote.
+    local d = {}
+    for k, v in pairs(A.PACKETS.gdspRsS2) do d[k] = v end
+    d.seq, d.phase, d.tStart, d.n = 2, 4, A.SIM.currentSessionTime, 2
+    B.HANDLERS.gdspRsS2({ sessionID = 0 }, d)
+    if B.STATE().phase ~= 4 then FAIL('message suivant ignoré') end
+    if A.STATE().from ~= 0 then FAIL('le vert local a été diffusé') end
+  `);
+  // Le vert est renvoyé : perdu deux fois, le message officiel finit par arriver.
+  twoDrivers({ lose: 'd.phase == 3 and not (function() GREENS = (GREENS or 0) + 1 return GREENS > 2 end)()' }, `
+    RUN(8, 144)
+    if B.STATE().phase ~= 3 or B.STATE().seq ~= A.STATE().seq then FAIL('vert officiel jamais reçu') end
+  `);
+  // Vert donné à la main par la direction : le passage du leader ne donne rien.
+  twoDrivers({ trigger: 'manual' }, `
+    RUN(4, 144)
+    if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert donné tout seul en mode manuel') end
+  `);
 });
