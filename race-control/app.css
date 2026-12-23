@@ -112,3 +112,6 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 #cutMap.zones #cutZones { display: inline; }
 #cutMap.zones .cut-road { display: none; }
 #cutMap text { user-select: none; -webkit-user-select: none; }
+.upload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 10px 0; }
+.upload-state { display: flex; flex: 1 1 260px; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: .88rem; }
+.upload-state progress { flex: 1 1 160px; height: 14px; accent-color: var(--green); }

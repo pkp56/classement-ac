@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=12" />
+  <link rel="stylesheet" href="/race-control/app.css?v=13" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -249,7 +249,16 @@
     <section id="tab-mods" class="tab" hidden>
       <div class="card">
         <div class="row-between"><h2>Installer un circuit ou une voiture</h2><button class="btn btn-sm" type="button" id="modRefresh">Actualiser</button></div>
-        <p class="hint">1. Dépose le <code>.zip</code> du mod dans le dossier d’imports, avec un nom sans espace ni accent. 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
+        <p class="hint">1. Envoie le <code>.zip</code> du mod depuis ce PC ou ce téléphone (3 Go au maximum). 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
+        <div class="upload">
+          <input type="file" id="modFile" accept=".zip,application/zip" hidden>
+          <button class="btn btn-gold" type="button" id="modSend">Envoyer un .zip</button>
+          <div id="modProgress" class="upload-state" hidden>
+            <progress id="modBar" max="100" value="0" aria-label="Envoi du mod"></progress>
+            <span id="modRate"></span>
+            <button class="btn btn-sm" type="button" id="modStop">Arrêter</button>
+          </div>
+        </div>
         <p class="hint" id="modRoot"></p>
         <p class="flash err" id="modWarn" hidden></p>
         <p class="flash" id="modStatus" role="status" hidden></p>
@@ -318,7 +327,7 @@
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=3"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
-  <script src="/race-control/rc-mods.js?v=1"></script>
-  <script src="/race-control/rc-console.js?v=13"></script>
+  <script src="/race-control/rc-mods.js?v=2"></script>
+  <script src="/race-control/rc-console.js?v=14"></script>
 </body>
 </html>

@@ -39,7 +39,7 @@
     finally { if (timer) clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) { showLogin(); throw new Error('Connexion administrateur requise.'); }
-    if (!res.ok) throw new Error(data.error || (res.status === 404 ? 'Page introuvable sur le site (404) : le site a-t-il bien redémarré après la mise à jour ?' : 'Erreur ' + res.status));
+    if (!res.ok) throw Object.assign(new Error(data.error || (res.status === 404 ? 'Page introuvable sur le site (404) : le site a-t-il bien redémarré après la mise à jour ?' : 'Erreur ' + res.status)), { status: res.status });
     return data;
   }
   const post = (url, body, method, timeoutMs) => json(url, { timeoutMs, method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });

@@ -76,6 +76,13 @@ test('La consultation des préréglages exige un admin et sépare les deux serve
   assert.equal((await fetch(base+'/api/server-manager/content/'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})).status,401,route);
   assert.equal((await fetch(base+'/api/server-manager/content/'+route,{method:'POST',headers:jsonHeaders,body:JSON.stringify(body)})).status,503,route);
  }
+ // Envoi d'un .zip : même barrière, et rien n'est écrit.
+ const envoi=base+'/api/server-manager/content/upload?name=x.zip&size=100&offset=0';
+ for(const [h,code] of [[{},401],[headers,503]]){
+  assert.equal((await fetch(envoi,{headers:h})).status,code);
+  assert.equal((await fetch(envoi,{method:'PUT',headers:{...h,'content-type':'application/octet-stream'},body:Buffer.alloc(100)})).status,code);
+  assert.equal((await fetch(base+'/api/server-manager/content/upload/finish',{method:'POST',headers:{...h,'content-type':'application/json'},body:'{"name":"x.zip","size":100}'})).status,code);
+ }
  assert.deepEqual((await fs.readdir(path.join(dir,'imports'))).sort(),['autre.7z','mon-mod.zip']);
  // Journal : les écritures refusées sont notées, pas les requêtes sans connexion ni les aperçus.
  assert.equal((await fetch(base+'/api/server-manager/audit')).status,401);
