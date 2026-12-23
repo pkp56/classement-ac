@@ -37,13 +37,13 @@ validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
-## Vert perdu en réseau (GDSP-RS 1.8.1)
+## Vert donné à tous en même temps (GDSP-RS 1.8.2)
 
-- Le pilote au plus petit identifiant donne le vert au passage du leader et l'envoie
-  aux autres. Ce message est renvoyé après 1, 2, 4, 8, 15 et 30 s ; un doublon est ignoré.
-- Chaque pilote surveille aussi le passage du leader (départ sur un tour complet, vert
-  automatique). Sans message au bout d'une seconde, il passe au vert chez lui seulement.
-- Journal CSP (`Documents\Assetto Corsa\logs\custom_shaders_patch.log`) : « GREEN local »,
+- Vert automatique : le script de chaque pilote surveille le leader et passe au vert à
+  l'instant où celui-ci franchit la ligne, sans attendre de message.
+- Le pilote au plus petit identifiant l'annonce aussi aux autres. Ce message est renvoyé
+  après 1, 2, 4, 8, 15 et 30 s ; un doublon est ignoré. Le vert manuel passe par lui seul.
+- Journal CSP (`Documents\Assetto Corsa\logs\custom_shaders_patch.log`) : « GREEN vu ici »,
   « etat ignore » ou « etat refuse » disent pourquoi le message officiel n'a pas servi.
 
 ## Pace car fantôme (GDSP-RS 1.5.0)

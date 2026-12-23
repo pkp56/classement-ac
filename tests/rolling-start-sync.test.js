@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.8.1');
+  assert.equal(body.v, 'GDSP-RS 1.8.2');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -720,12 +720,19 @@ function twoDrivers({ lose = 'false', trigger = 'auto' }, assertions) {
   }
 }
 
-test('Vert : reçu normalement, le deuxième pilote part avec le premier, sans vert local', () => {
-  twoDrivers({}, `
-    RUN(2.3, 144)
-    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert non donné') end
+test('Vert : tous les pilotes le reçoivent à l’instant où le leader passe la ligne', () => {
+  // Messages perdus : le vert ne dépend pas du réseau.
+  for (const lose of ['false', 'd.phase == 3']) twoDrivers({ lose }, `
+    for _ = 1, 100 do
+      RUN(0.05, 144)
+      if A.STATE().phase ~= B.STATE().phase then FAIL('un pilote au vert avant l’autre') end
+      if A.STATE().phase == 3 then break end
+    end
+    if A.STATE().phase ~= 3 then FAIL('vert non donné') end
+    if A.CARS[0].splinePosition > 0.001 then FAIL('vert après la ligne : ' .. A.CARS[0].splinePosition) end
+    if A.STATE().tStart ~= B.STATE().tStart then FAIL('heures du vert différentes') end
     RUN(5, 144)
-    if LOGGED(B, 'GREEN local') then FAIL('vert local inutile') end
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert repris') end
   `);
 });
 
@@ -734,7 +741,7 @@ test('Vert : message perdu, le deuxième pilote passe quand même au vert', () =
   twoDrivers({ lose: 'd.phase == 3' }, `
     RUN(4, 144)
     if A.STATE().phase ~= 3 then FAIL('vert non donné') end
-    if B.STATE().phase ~= 3 or not LOGGED(B, 'GREEN local') then FAIL('deuxième pilote bloqué en formation') end
+    if B.STATE().phase ~= 3 or not LOGGED(B, 'GREEN vu ici') then FAIL('deuxième pilote bloqué en formation') end
     -- Une neutralisation décidée ensuite est bien reçue, et rien n'est renvoyé au premier pilote.
     local d = {}
     for k, v in pairs(A.PACKETS.gdspRsS2) do d[k] = v end
