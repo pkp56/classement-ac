@@ -75,6 +75,8 @@ test('Routes : lignes gardées par variante et envoyées au script de l’évén
     assert.equal(other.lines.length, 0);
     assert.ok(other.map.line.length > 100);
     assert.equal((await get('inconnu')).map, null);
+    assert.ok(!('base' in other.map), 'dossier du PC jamais envoyé');
+    assert.deepEqual(await fetch(base + '/api/rc/cut-surfaces?track=glen&layout=long').then(r => r.json()), { surfaces: null });
     assert.equal((await get('..')).error, 'Circuit ou variante non reconnu.');
     assert.equal((await send('/api/rc/cut-lines', 'PUT', { track: 'glen', layout: 'long', lines: [withLast(900)] })).status, 400);
     const ev = layout => ({ name: 'Glen ' + layout, track: 'glen', layout, cars: [{ model: 'lola_t290', count: 2 }], sessions: { race: { enabled: 1 } }, raceControl: { mode: 'event' } });
@@ -87,7 +89,7 @@ test('Routes : lignes gardées par variante et envoyées au script de l’évén
     assert.notEqual((await send('/api/rc/cut-lines', 'PUT', { track: 'glen', layout: 'long', lines: [] })).status, 200);
     assert.equal(fs.readFileSync(path.join(dataDir, 'cut-lines.json'), 'utf8'), '{abîmé');
     admin = false;
-    assert.equal((await fetch(base + '/api/rc/cut-lines?track=glen')).status, 401);
+    for (const u of ['cut-lines', 'cut-surfaces']) assert.equal((await fetch(base + '/api/rc/' + u + '?track=glen')).status, 401);
   } finally { srv.close(); }
 });
 

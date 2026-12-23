@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=10" />
+  <link rel="stylesheet" href="/race-control/app.css?v=11" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -282,6 +282,7 @@
         <button class="btn btn-sm btn-gold" type="button" id="cutAdd">Ajouter une ligne</button>
         <button class="btn btn-sm" type="button" id="cutUndo" hidden>Effacer le dernier point</button>
       </div>
+      <div class="actions cut-tools"><label class="check"><input type="checkbox" id="cutZonesOn" checked /> Zones de cut du jeu</label><span id="cutZonesNote" class="hint" role="status"></span></div>
       <svg id="cutMap" role="img" aria-label="Plan du circuit"></svg>
     </div>
     <p id="cutNoMap" class="flash err" hidden>Plan introuvable : ce tracé n’a pas de fichier fast_lane.ai dans les dossiers content du site.</p>
@@ -299,7 +300,7 @@
   <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=3"></script>
-  <script src="/race-control/rc-cuts.js?v=2"></script>
+  <script src="/race-control/rc-cuts.js?v=3"></script>
   <script src="/race-control/rc-console.js?v=12"></script>
 </body>
 </html>

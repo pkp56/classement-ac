@@ -7,6 +7,7 @@ const { SERVERS, createProfileStore, profileFromPreset, publicProfile } = requir
 const { createRunner } = require('./runner');
 const build = require('./build');
 const cuts = require('./cut-lines');
+const { loadSurfaces } = require('./cut-surfaces');
 
 const SAFE = /^(Serveur inconnu\.|.*tourne déjà.*|.*ne tourne pas\.|Contenu introuvable.*|Un acServer inconnu.*|Impossible de lire.*|Lancement possible uniquement.*|Ports déjà utilisés.*|Une opération serveur est déjà en cours\.|Identité du processus indisponible\.|Arrêt non confirmé\.)$/;
 
@@ -119,7 +120,15 @@ function mountRaceControlEngine(app, deps) {
   app.get('/api/rc/cut-lines', guard(async (req, res) => {
     const track = String(req.query.track || ''), layout = String(req.query.layout || '');
     const lines = await cutLines.get(track, layout);
-    res.json({ track, layout, lines, map: await cuts.loadCutMap(sourceRoots(), track, layout) });
+    const found = await cuts.loadCutMap(sourceRoots(), track, layout), { base, ...map } = found || {};
+    res.json({ track, layout, lines, map: found && map });
+  }));
+  // Zones de cut du jeu (surfaces valables ou interdites), demandées après le plan.
+  app.get('/api/rc/cut-surfaces', guard(async (req, res) => {
+    const track = String(req.query.track || ''), layout = String(req.query.layout || '');
+    const map = await cuts.loadCutMap(sourceRoots(), track, layout);
+    const surfaces = map && await loadSurfaces({ base: map.base, track, layout, line: map.line, cacheDir: path.join(dataDir, 'cut-surfaces') });
+    res.json({ surfaces: surfaces || null });
   }));
   app.put('/api/rc/cut-lines', guard(async (req, res) => {
     const { track, layout, lines } = req.body || {};
