@@ -58,7 +58,7 @@
 
   // ── Dessin ─────────────────────────────────────────────────────────────────
   function drawMap() {
-    const m = st.map, kids = [];
+    const m = st.map, kids = [svg('g', { id: 'cutZones' })];
     if (m.left.length > 2 && m.right.length > 2) {
       kids.push(svg('path', { class: 'cut-road', d: path(m.left, true) + path(m.right, true), 'fill-rule': 'evenodd' }),
         svg('path', { class: 'cut-edge', d: path(m.left, true) }), svg('path', { class: 'cut-edge', d: path(m.right, true) }));
@@ -68,6 +68,23 @@
     kids.push(svg('g', { id: 'cutLayer' }));
     $('cutMap').replaceChildren(...kids);
   }
+  // Surfaces du jeu : gris = valable, rouge = interdit. Chargées après le plan.
+  async function loadZones() {
+    const mine = st, note = $('cutZonesNote');
+    $('cutZonesOn').disabled = true;
+    note.textContent = 'Lecture des surfaces du circuit…';
+    let z = null, error = '';
+    try { z = (await deps.json('/api/rc/cut-surfaces?' + new URLSearchParams({ track: st.track, layout: st.layout }))).surfaces; }
+    catch (e) { error = e.message; }
+    if (st !== mine) return;
+    if (!z) { note.textContent = error || 'Surfaces illisibles sur ce circuit (fichier 3D absent ou protégé).'; return; }
+    note.textContent = z.hasInvalid ? 'Gris : valable. Rouge : interdit, le jeu y compte les roues hors piste.' : 'Ce circuit n’a aucune surface interdite : seules tes lignes peuvent compter un cut.';
+    $('cutZonesOn').disabled = false;
+    $('cutZones').replaceChildren(svg('image', { x: z.x, y: z.z, width: z.width, height: z.height, preserveAspectRatio: 'none', href: 'data:image/png;base64,' + z.png }));
+    st.zones = true;
+    showZones();
+  }
+  const showZones = () => $('cutMap').classList.toggle('zones', !!st.zones && $('cutZonesOn').checked);
   function drawLines() {
     const kids = [];
     st.lines.forEach((l, i) => kids.push(
@@ -161,7 +178,8 @@
     if (data.map) {
       $('cutCorner').replaceChildren(deps.el('option', { value: '' }, 'Tout le circuit'), ...data.map.corners.map((c, i) => deps.el('option', { value: i }, c.name)));
       $('cutCorner').hidden = !data.map.corners.length;
-      drawMap(); fit(data.map.line, 30); st.full = st.view.w;
+      drawMap(); showZones(); fit(data.map.line, 30); st.full = st.view.w;
+      loadZones();
     }
     refresh();
   }
@@ -195,6 +213,7 @@
     $('cutDialog').addEventListener('cancel', e => { e.preventDefault(); close(); });
     $('cutZoomIn').addEventListener('click', () => zoomCenter(1 / 1.5));
     $('cutZoomOut').addEventListener('click', () => zoomCenter(1.5));
+    $('cutZonesOn').addEventListener('change', showZones);
     $('cutCorner').addEventListener('change', e => {
       const c = e.target.value === '' ? null : st.map.corners[Number(e.target.value)];
       if (c) fit([[c.x, c.z]], 110); else fit(st.map.line, 30);

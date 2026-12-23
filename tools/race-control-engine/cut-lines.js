@@ -135,7 +135,7 @@ async function readFirst(files, encoding) {
   return null;
 }
 
-/** Plan du circuit dans la première racine qui l'a, sinon null. */
+/** Plan du circuit dans la première racine qui l'a, sinon null. `base` = son dossier, à ne pas envoyer. */
 async function loadCutMap(roots, track, layout) {
   trackKey(track, layout);
   for (const root of roots || []) {
@@ -147,7 +147,7 @@ async function loadCutMap(roots, track, layout) {
     let map;
     try { map = buildCutMap(buf); } catch (_) { continue; }
     const ini = await readFirst([path.join(base, layout || '', 'data', 'sections.ini')], 'utf8');
-    return { ...map, corners: ini ? readCorners(ini, map) : [] };
+    return { base, ...map, corners: ini ? readCorners(ini, map) : [] };
   }
   return null;
 }
