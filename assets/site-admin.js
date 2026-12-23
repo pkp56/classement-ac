@@ -613,8 +613,11 @@ function removeCircuitFromPlannedRound(dateKey,trackIndex){
   if(!customCalendar||!dateKey||!customCalendar[dateKey])return;
   const list=calendarRoundTracks(customCalendar[dateKey]);
   if(list.length<=1){removePlannedRound(dateKey);return;}
-  list.splice(trackIndex,1);
+  const [gone]=list.splice(trackIndex,1);
   customCalendar[dateKey]=mergeCalendarRoundTracks(null,list);
+  // La fiche Circuit du circuit retiré part avec lui.
+  const d=String(dateKey).slice(0,10),tid=String(gone?.trackId||'').toLowerCase();
+  if(tid&&Array.isArray(eventContext?.data?.circuitRounds))eventContext.data.circuitRounds=eventContext.data.circuitRounds.filter(r=>!(r&&String(r.date||'').slice(0,10)===d&&String(r.localTrackId||r.trackId||r.driverFolder||'').toLowerCase()===tid));
   saveState();render();
 }
 // Fiches Circuit (data.circuitRounds) sans manche au calendrier : souvent la
@@ -626,7 +629,7 @@ function orphanCircuitFiches(){
   return rows.map((row,index)=>({row,index})).filter(({row})=>{
     if(!row||typeof row!=='object')return false;
     const d=String(row.date||'').slice(0,10);
-    if(/^\d{4}-\d{2}-\d{2}$/.test(d))return !dates.has(d);
+    if(/^\d{4}-\d{2}-\d{2}$/.test(d))return !dates.has(d)||staleCircuitFiche(row,eventContext.data);
     const n=Number(row.round);return !(Number.isInteger(n)&&n>0&&n<=total);
   });
 }
@@ -2779,7 +2782,7 @@ async function openEventSheetTab(tab){
   render();
 }
 function adminSheetRounds(data){
-  const merged=mergeCircuitRounds(isLolaEvent()?(adminCircuitBase||[]):[],data.circuitRounds||[]);
+  const merged=mergeCircuitRounds(isLolaEvent()?(adminCircuitBase||[]):[],(data.circuitRounds||[]).filter(r=>!staleCircuitFiche(r,data)));
   return merged.concat(eventCircuitPlaceholders(merged,data));
 }
 function renderEventSheetTools(showNav=true){
