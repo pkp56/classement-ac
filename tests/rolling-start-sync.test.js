@@ -763,11 +763,23 @@ test('Vert : message perdu, le deuxième pilote passe quand même au vert', () =
   `);
 });
 
-test('Départ lancé : groupe trop étiré, un tour de plus et aucun départ anticipé', () => {
-  twoDrivers({ gap: 0.05 }, `
-    RUN(20, 144)
-    if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert donné à un groupe étiré') end
+test('Départ lancé : vert au premier passage du leader, même si un pilote n’a pas recollé', () => {
+  twoDrivers({ gap: 0.1 }, `
+    RUN(2, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert retardé par un pilote décroché') end
     if LOGGED(A, 'jump-start') or LOGGED(B, 'jump-start') then FAIL('départ anticipé compté à tort') end
+  `);
+});
+
+test('Départ lancé : la pole décroche, le suivant mène et prend le vert sans pénalité', () => {
+  // À 60 s, la pole (pilote 0) se retrouve 400 m derrière.
+  twoDrivers({ before: `
+    RUN(60, 144)
+    for _, c in ipairs({ A.CARS[0], B.CARS[1] }) do c.splinePosition = c.splinePosition - 0.1 end
+    RUN(39, 144)`, gap: 0 }, `
+    RUN(2, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert suspendu à la pole décrochée') end
+    if LOGGED(B, 'jump-start') then FAIL('nouveau leader pénalisé') end
   `);
 });
 

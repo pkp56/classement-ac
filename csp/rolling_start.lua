@@ -89,7 +89,7 @@ local CFG_DEFAULTS = {
   fastKmh = 160,      -- phase 1 : vitesse max (km/h)
   fastPct = 75,       -- phase 1 : longueur en % du tour
   slowKmh = 80,       -- phase 2 : vitesse de regroupement (km/h)
-  bunchM = 80,        -- ecart max leader -> dernier pour considerer le groupe regroupe (m)
+  bunchM = 300,       -- ecart max leader -> dernier pour considerer le groupe regroupe (m)
   speedTolKmh = 6,
   targetGapM = 16,
   rowAlignTolM = 8,
@@ -272,7 +272,7 @@ local function sanitizeCfg(cfg)
   cfg.fastKmh = math.floor(clamp(tonumber(cfg.fastKmh) or 160, 40, 200) + 0.5)
   cfg.fastPct = math.floor(clamp(tonumber(cfg.fastPct) or 75, 25, 100) + 0.5)
   cfg.slowKmh = math.floor(clamp(tonumber(cfg.slowKmh) or 80, 30, 150) + 0.5)
-  cfg.bunchM = math.floor(clamp(tonumber(cfg.bunchM) or 80, 20, 300) + 0.5)
+  cfg.bunchM = math.floor(clamp(tonumber(cfg.bunchM) or 300, 20, 300) + 0.5)
   cfg.speedTolKmh = math.floor(clamp(tonumber(cfg.speedTolKmh) or 6, 1, 30) + 0.5)
   cfg.targetGapM = math.floor(clamp(tonumber(cfg.targetGapM) or 16, 6, 60) + 0.5)
   cfg.rowAlignTolM = math.floor(clamp(tonumber(cfg.rowAlignTolM) or 8, 2, 25) + 0.5)
@@ -938,7 +938,7 @@ local function writeCfgToBridge(c)
   bridge.fastKmh = c.fastKmh
   bridge.fastPct = c.fastPct
   bridge.slowKmh = c.slowKmh
-  bridge.bunchM = c.bunchM
+  bridge.bunchM = math.min(255, c.bunchM) -- champ sur un octet
   bridge.speedTolKmh = c.speedTolKmh
   bridge.targetGapM = c.targetGapM
   bridge.rowAlignTolM = c.rowAlignTolM
@@ -2223,21 +2223,39 @@ end
 
 -- Depart lance (startLength = full) :
 --   1) 3/4 de tour a cfg.fastKmh, 2) cfg.slowKmh jusqu'au regroupement du groupe,
---   3) drapeau vert au passage de la ligne par le leader apres formationLaps passages.
+--   3) drapeau vert au passage de la ligne par le leader apres formationLaps passages,
+--      meme si des pilotes n'ont pas recolle au groupe.
 -- (table unique : limite Lua de 200 variables locales au niveau principal)
 local RS = {
   BUNCH_TIMEOUT_MS = 90000,  -- repli : passe en attente si le regroupement tarde
   stage = { tStart = nil, stage = 'fast', slowT = nil },
 }
 
+-- Leader = premier de la grille encore devant. S'il a decroche (au moins la moitie des
+-- autres 25 m devant lui), le suivant prend sa place, sinon le vert l'attendrait. Il ne la
+-- retrouve qu'une fois revenu a hauteur du premier.
 local function activeLeader(cars)
+  local first, firstId = nil, nil
   for _, id in ipairs(S.order) do
     local c = cars[id]
     if c and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
-      return c, id
+      if not first then first, firstId = c, id end
+      local tr, others, ahead, near = carTrackDist[id], 0, 0, 0
+      for oid, o in pairs(cars) do
+        local ot = carTrackDist[oid]
+        if tr and ot and oid ~= id and not o.isInPitlane and not o.isRetired and not G_AI.isOurCar(oid) then
+          others = others + 1
+          if ot.distM - tr.distM >= 25 then ahead = ahead + 1 end
+          if ot.distM - tr.distM > 8 then near = near + 1 end
+        end
+      end
+      if tr then
+        if near == 0 then tr.fell = nil elseif ahead * 2 >= others then tr.fell = true end
+      end
+      if not (tr and tr.fell) then return c, id end
     end
   end
-  return nil, nil
+  return first, firstId
 end
 
 -- Distance (m depuis s0) d'une voiture vue pour la premiere fois. En cours de formation,
@@ -3025,11 +3043,26 @@ local function updateLocalFormation(cars, dt)
   localState.prevSlotSpline = slotSpline
   localState.slotDeltaM = localState.relBuf
 
+  -- Un pilote arrete ou decroche a perdu sa place : le doubler n'est pas une faute, meme
+  -- s'il recolle ensuite derriere. Il la retrouve s'il repasse devant.
+  if localState.lostT ~= S.tStart then localState.lostT, localState.lost = S.tStart, {} end
+  local function lostPlace(c)
+    local mine, his = carTrackDist[me.sessionID], carTrackDist[c.sessionID]
+    if not mine or not his then return false end
+    local gap = his.distM - mine.distM
+    if gap > 2.5 then
+      localState.lost[c.sessionID] = nil
+    elseif gap < -40 or (gap < 0 and c.speedKmh < 30 and me.speedKmh > 60) then
+      localState.lost[c.sessionID] = true
+    end
+    return localState.lost[c.sessionID] == true
+  end
+
   local aheadCar, aheadId = nil, -1
   if cfg.formationMode == '2x2' then
     for j = idx - 2, 1, -2 do
       local c = cars[S.order[j]]
-      if c and not c.isInPitlane and not c.isRetired then
+      if c and not c.isInPitlane and not c.isRetired and not lostPlace(c) then
         aheadCar, aheadId = c, S.order[j]
         break
       end
@@ -3038,7 +3071,7 @@ local function updateLocalFormation(cars, dt)
       local fallbackIdx = (idx % 2 == 1) and (idx - 1) or (idx - 3)
       if fallbackIdx >= 1 then
         local c = cars[S.order[fallbackIdx]]
-        if c and not c.isInPitlane and not c.isRetired then
+        if c and not c.isInPitlane and not c.isRetired and not lostPlace(c) then
           aheadCar, aheadId = c, S.order[fallbackIdx]
         end
       end
@@ -3046,7 +3079,7 @@ local function updateLocalFormation(cars, dt)
   else
     for j = idx - 1, 1, -1 do
       local c = cars[S.order[j]]
-      if c and not c.isInPitlane and not c.isRetired then
+      if c and not c.isInPitlane and not c.isRetired and not lostPlace(c) then
         aheadCar, aheadId = c, S.order[j]
         break
       end
@@ -3135,7 +3168,7 @@ local function updateLocalFormation(cars, dt)
   local graceActive = elapsedSec < cfg.launchGraceSec or (uiTime - lastContact < 3)
   local speeding = me.speedKmh > allowed + cfg.speedTolKmh
   local passingAhead = aheadCar and aheadGapM < -2.5
-  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and partnerDeltaM < -math.min(4, cfg.rowAlignTolM))
+  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and not lostPlace(partnerCar) and partnerDeltaM < -math.min(4, cfg.rowAlignTolM))
   local passing = passingAhead or passingPole
   local lagging = (aheadCar and aheadGapM > cfg.targetGapM * 2.4 and me.speedKmh < cfg.paceKmh - 15) or (localState.slotDeltaM > 45 and me.speedKmh < cfg.paceKmh - 12)
   local wrongLane = (cfg.formationMode == '2x2') and (math.abs(localState.lateralNorm - targetNormX) > (0.34 + cfg.laneTolNorm))
@@ -3155,7 +3188,7 @@ local function updateLocalFormation(cars, dt)
     local targetDist = computeTargetDistanceM(S.s0, cfg, len)
     if cfg.startLength == 'full' then
       -- Faute = passer la ligne du vert avant le leader. Si le leader l'a passee sans vert
-      -- (groupe trop etire, vert manuel), tout le monde repart pour un tour, sans penalite.
+      -- (vert donne a la main), tout le monde repart pour un tour, sans penalite.
       local _, leadId = activeLeader(cars)
       local leadDist = leadId and carTrackDist[leadId] and carTrackDist[leadId].distM or 0
       targetDist = G_AI.greenDist()
@@ -3239,11 +3272,12 @@ local function controlFormation(cars, rank)
     local stage = fullFormationStage(cars)
     localState.inAccelZone = (stage == 'wait')
     localState.distRemainingM = 0
-    if cfg.greenTrigger ~= 'manual' and stage == 'wait' then
+    -- Jamais de tour en plus : le vert n'attend pas le regroupement.
+    if cfg.greenTrigger ~= 'manual' then
       local _, leadId = activeLeader(cars)
       local lt = leadId and carTrackDist[leadId]
       local lapsDoneM = G_AI.greenDist()
-      if lt and lt.crossedNow and lt.distM >= lapsDoneM - 20 then
+      if lt and lt.distM >= lapsDoneM then
         resync.green(rank, string.format('leader ligne, dist=%.0fm / %.0fm', lt.distM, lapsDoneM))
         return
       end

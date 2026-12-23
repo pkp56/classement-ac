@@ -35,7 +35,7 @@
       ['fastKmh', 'Phase 1 : vitesse maxi (km/h)', 'num', { min: 40, max: 200, step: 1 }],
       ['fastPct', 'Phase 1 : longueur (% du tour)', 'num', { min: 25, max: 100, step: 1 }],
       ['slowKmh', 'Phase 2 : vitesse de regroupement (km/h)', 'num', { min: 30, max: 150, step: 1 }],
-      ['bunchM', 'Seuil de regroupement (m)', 'num', { min: 20, max: 300, step: 1 }],
+      ['bunchM', 'Groupe considéré comme regroupé (m)', 'num', { min: 20, max: 300, step: 1 }],
       ['targetGapM', 'Écart entre voitures (m)', 'num', { min: 6, max: 60, step: 1 }],
       ['speedTolKmh', 'Tolérance de vitesse (km/h)', 'num', { min: 1, max: 30, step: 1 }],
       ['rowAlignTolM', 'Tolérance d’alignement des rangées (m)', 'num', { min: 2, max: 25, step: 1 }],

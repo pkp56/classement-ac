@@ -48,10 +48,11 @@ validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
 
 ### Cas particuliers (GDSP-RS 1.8.3)
 
-- Groupe trop étiré quand le leader passe la ligne : un tour de formation de plus, sans pénalité.
-  Seul un pilote qui passe la ligne du vert avant le leader est en départ anticipé.
-- Les écarts du regroupement se mesurent en piste, sans compter les tours : une voiture partie des
-  stands et revenue dans le groupe ne retarde pas le vert.
+- Pas de tour en plus : le vert tombe au premier passage du leader, même si des pilotes n'ont pas
+  recollé. `bunchM` (300 m par défaut) ne sert plus qu'à l'affichage et à la zone d'accélération.
+- Seul un pilote qui passe la ligne du vert avant le leader est en départ anticipé.
+- La pole décroche (au moins la moitié des autres 25 m devant elle) : le suivant devient leader, tant qu’elle n’est pas revenue à sa hauteur.
+- Doubler un pilote arrêté ou décroché n'est pas une faute, même s'il recolle ensuite derrière.
 - Pole placée juste après la ligne : le premier passage compte comme un tour.
 - Script (re)lancé en pleine formation : ce pilote attend l'annonce du vert. Si c'est lui qui devait
   l'annoncer, le pilote suivant le fait (`GREEN relaye` dans le journal CSP).
