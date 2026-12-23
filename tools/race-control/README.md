@@ -46,6 +46,16 @@ validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
 - Journal CSP (`Documents\Assetto Corsa\logs\custom_shaders_patch.log`) : « GREEN vu ici »,
   « etat ignore » ou « etat refuse » disent pourquoi le message officiel n'a pas servi.
 
+### Cas particuliers (GDSP-RS 1.8.3)
+
+- Groupe trop étiré quand le leader passe la ligne : un tour de formation de plus, sans pénalité.
+  Seul un pilote qui passe la ligne du vert avant le leader est en départ anticipé.
+- Les écarts du regroupement se mesurent en piste, sans compter les tours : une voiture partie des
+  stands et revenue dans le groupe ne retarde pas le vert.
+- Pole placée juste après la ligne : le premier passage compte comme un tour.
+- Script (re)lancé en pleine formation : ce pilote attend l'annonce du vert. Si c'est lui qui devait
+  l'annoncer, le pilote suivant le fait (`GREEN relaye` dans le journal CSP).
+
 ## Pace car fantôme (GDSP-RS 1.5.0)
 
 - Dans les réglages du script de l'événement, choisis **Voiture fantôme** et le modèle dans la liste

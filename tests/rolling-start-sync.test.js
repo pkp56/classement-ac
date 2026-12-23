@@ -27,7 +27,7 @@ const PRELUDE = `
   CARS = {}
   for i = 0, 2 do
     CARS[i] = { index = i, sessionID = i, isConnected = true, isActive = true, splinePosition = 0.5 - i * 0.01,
-      speedKmh = 0, racePosition = i + 1, isInPitlane = false, isRetired = false, gas = 0, lapCount = 0 }
+      speedKmh = 0, racePosition = i + 1, isInPitlane = false, isRetired = false, gas = 0, brake = 0, lapCount = 0 }
   end
   CFG_OVERRIDES = {}
   ac = catchAll({
@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.8.2');
+  assert.equal(body.v, 'GDSP-RS 1.8.3');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -657,7 +657,8 @@ test('Pace car fantôme : modèle absent chez le pilote → flèche seule et sig
 
 // Deux pilotes dans la même course, chacun avec son script et un réseau simulé.
 // lose(n, d) dit si le énième message d'état envoyé par le pilote 0 se perd.
-function twoDrivers({ lose = 'false', trigger = 'auto' }, assertions) {
+// start : place du leader sur le tour ; gap : retard du second (part de tour).
+function twoDrivers({ lose = 'false', trigger = 'auto', start = 0.999, gap = 0.003, before = 'RUN(99, 144)' }, assertions) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   for (const [name, text] of [['PRELUDE_SRC', PRELUDE], ['SCRIPT_SRC', fs.readFileSync(SCRIPT, 'utf8') + '\nfunction STATE() return S end']]) {
@@ -667,13 +668,13 @@ function twoDrivers({ lose = 'false', trigger = 'auto' }, assertions) {
   const src = `
     local sent = 0
     local function lose(n, d) return ${lose} end
-    local function client(sid)
+    function client(sid)
       local env = setmetatable({}, { __index = _G })
       env._G = env
       assert(load(PRELUDE_SRC, 'prelude', 't', env))()
       env.SIM.carsCount, env.SIM.timeToSessionStart, env.SIM.currentSessionTime = 2, 5000, 0
       env.CARS[2] = nil
-      for i = 0, 1 do env.CARS[i].splinePosition = 0.999 - i * 0.003 end
+      for i = 0, 1 do env.CARS[i].splinePosition = (${start} - i * ${gap}) % 1 end
       -- Dans le jeu, la voiture 0 est toujours la sienne.
       if sid == 1 then
         env.CARS[0], env.CARS[1] = env.CARS[1], env.CARS[0]
@@ -712,7 +713,7 @@ function twoDrivers({ lose = 'false', trigger = 'auto' }, assertions) {
     RUN(6, 0)
     if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('formation non lancée') end
     -- 4 km à 144 km/h : le leader passe la ligne après un peu plus de 100 s.
-    RUN(99, 144)
+    ${before}
     if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert trop tôt') end
     ${assertions}`;
   if (lauxlib.luaL_loadbuffer(L, to_luastring(src), null, to_luastring('@deux-pilotes')) !== lua.LUA_OK || lua.lua_pcall(L, 0, 0, 0) !== lua.LUA_OK) {
@@ -759,5 +760,41 @@ test('Vert : message perdu, le deuxième pilote passe quand même au vert', () =
   twoDrivers({ trigger: 'manual' }, `
     RUN(4, 144)
     if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert donné tout seul en mode manuel') end
+  `);
+});
+
+test('Départ lancé : groupe trop étiré, un tour de plus et aucun départ anticipé', () => {
+  twoDrivers({ gap: 0.05 }, `
+    RUN(20, 144)
+    if A.STATE().phase ~= 1 or B.STATE().phase ~= 1 then FAIL('vert donné à un groupe étiré') end
+    if LOGGED(A, 'jump-start') or LOGGED(B, 'jump-start') then FAIL('départ anticipé compté à tort') end
+  `);
+});
+
+test('Départ lancé : pole placée juste après la ligne, vert au premier passage', () => {
+  twoDrivers({ start: 0.004 }, `
+    RUN(3, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert un tour trop tard') end
+    if LOGGED(A, 'jump-start') or LOGGED(B, 'jump-start') then FAIL('départ anticipé compté à tort') end
+  `);
+});
+
+test('Départ lancé : un pilote (re)connecté en pleine formation ne retarde pas le vert', () => {
+  // sid = pilote dont le script redémarre. S'il est le premier de la liste, le vert est relayé par l'autre.
+  const restart = (name, sid) => `
+    RUN(60, 144)
+    do
+      local old = ${name}
+      ${name} = client(${sid})
+      for i = 0, 1 do ${name}.CARS[i].splinePosition = old.CARS[i].splinePosition end
+      ${name}.SIM.timeToSessionStart, ${name}.SIM.currentSessionTime = old.SIM.timeToSessionStart, old.SIM.currentSessionTime
+      ${name}.CARS[0].speedKmh, ${name}.CARS[1].speedKmh = 144, 144
+    end
+    RUN(39, 144)`;
+  for (const [name, sid] of [['B', 1], ['A', 0]]) twoDrivers({ before: restart(name, sid) }, `
+    RUN(4, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert non reçu') end
+    if A.STATE().seq ~= B.STATE().seq then FAIL('états différents') end
+    if LOGGED(A, 'jump-start') or LOGGED(B, 'jump-start') then FAIL('départ anticipé compté à tort') end
   `);
 });

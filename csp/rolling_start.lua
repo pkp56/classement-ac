@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.8.2'
+local VERSION = 'GDSP-RS 1.8.3'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -1263,7 +1263,14 @@ local function adoptState(new)
       localState.limiterActive = false
     end
     if new.phase == PHASE_FORMATION or new.phase == PHASE_CAUTION then
-      carTrackDist = {}
+      -- Meme formation annoncee par un autre pilote (message arrive tard) : les distances
+      -- deja parcourues restent valables.
+      if new.phase == S.phase and math.abs(new.tStart - S.tStart) < 5000 and math.abs(new.s0 - S.s0) < 0.01 then
+        for _, tr in pairs(carTrackDist) do tr.crossT = new.tStart end
+      else
+        carTrackDist = {}
+        resync.late, resync.lateAt = nil, nil
+      end
       localState.relBuf = nil
       localState.prevSlotSpline = nil
       localState.speedT, localState.passT = 0, 0
@@ -1277,6 +1284,7 @@ local function adoptState(new)
     safeLog(string.format('state seq=%d from=%d phase=%d reason=%d cars=%d clock=%d',
       new.seq, new.from, new.phase, new.reason, #new.order, math.floor(clock())))
   end
+  resync.localAt = nil
   S = new
 end
 
@@ -1766,17 +1774,37 @@ end
 -- ligne, donc tous en meme temps, sans attendre le reseau. Seul le premier de la liste
 -- l'annonce ; chez les autres le numero d'etat ne change pas, et son message reste accepte.
 function resync.green(rank, why)
+  -- Arrive en cours de formation, sa distance est une estimation : il attend l'annonce
+  -- d'un autre pilote et ne decide que si personne ne l'a faite.
+  if resync.late then
+    resync.lateAt, resync.why = resync.lateAt or uiTime, why
+    return
+  end
   if rank == 0 then triggerGreen(REASON_NONE, why) return end
   safeLog('GREEN vu ici : ' .. why)
   local new = {}
   for k, v in pairs(S) do new[k] = v end
   new.phase, new.reason, new.tStart, new.flags = PHASE_GREEN, REASON_NONE, math.floor(clock()), 0
   adoptState(new)
+  resync.localAt = uiTime
+end
+
+-- Le vert vu ici mais jamais annonce (premier de la liste arrive en retard ou fige) est
+-- annonce par le suivant, pour que personne ne reste en formation.
+function resync.relay(rank)
+  if resync.localAt and uiTime - resync.localAt >= 0.3 + rank * 0.35 then
+    resync.localAt = nil
+    safeLog('GREEN relaye')
+    commitState(PHASE_GREEN, REASON_NONE, S.tStart, S.s0, 0, S.order)
+  elseif resync.lateAt and S.phase ~= PHASE_GREEN and uiTime - resync.lateAt >= 3 + rank * 0.35 then
+    resync.lateAt = nil
+    triggerGreen(REASON_NONE, 'arrive en cours de formation, ' .. tostring(resync.why))
+  end
 end
 
 local function resetAll()
   S = freshState()
-  resync.stateAt = nil
+  resync.stateAt, resync.localAt, resync.late, resync.lateAt = nil, nil, nil, nil
   startWatch = {}
   standingWatch = {
     armed = false, anchorPos = nil, anchorSpline = 0,
@@ -1974,8 +2002,9 @@ end
 function G_AI.greenDist()
   local len = trackLen()
   if cfg.startLength ~= 'full' then return computeTargetDistanceM(S.s0, cfg, len) end
+  -- Pole juste apres la ligne : le tour fait un peu moins qu'un tour complet, il compte.
   local d = frac(1 - S.s0) * len
-  while d < cfg.formationLaps * len do d = d + len end
+  while d < (cfg.formationLaps - 0.15) * len do d = d + len end
   return d
 end
 
@@ -2201,13 +2230,43 @@ local RS = {
   stage = { tStart = nil, stage = 'fast', slowT = nil },
 }
 
+local function activeLeader(cars)
+  for _, id in ipairs(S.order) do
+    local c = cars[id]
+    if c and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
+      return c, id
+    end
+  end
+  return nil, nil
+end
+
+-- Distance (m depuis s0) d'une voiture vue pour la premiere fois. En cours de formation,
+-- elle est placee par rapport au leader, sinon elle serait comptee un tour derriere.
+function resync.firstDist(c, cars, len)
+  local lead, leadId = activeLeader(cars)
+  local ref = leadId and leadId ~= c.sessionID and carTrackDist[leadId]
+  if ref and clock() - S.tStart > 10000 then
+    return ref.distM + wrapSigned(c.splinePosition - ref.lastS) * len
+  end
+  local d = wrapSigned(c.splinePosition - S.s0) * len
+  -- Script lance en pleine formation : le tour en cours est estime a l'allure du pace car.
+  if resync.late then d = d + math.floor((paceDistM() - d) / len + 0.5) * len end
+  return d
+end
+
 local function updateCarDistances(cars)
   local len = trackLen()
+  if next(carTrackDist) == nil and clock() - S.tStart > 10000 then
+    resync.late = true
+    local c, id = activeLeader(cars)
+    if c then
+      carTrackDist[id] = { lastS = c.splinePosition, distM = resync.firstDist(c, cars, len), cross = 0, crossT = S.tStart, crossedNow = false }
+    end
+  end
   for id, c in pairs(cars) do
     local tr = carTrackDist[id]
     if not tr then
-      local initD = wrapSigned(c.splinePosition - S.s0) * len
-      carTrackDist[id] = { lastS = c.splinePosition, distM = initD, cross = 0, crossT = S.tStart, crossedNow = false }
+      carTrackDist[id] = { lastS = c.splinePosition, distM = resync.firstDist(c, cars, len), cross = 0, crossT = S.tStart, crossedNow = false }
     else
       -- nouvelle formation : distance re-ancree sur la grille (sinon le tour precedent comptait deja)
       if tr.crossT ~= S.tStart then
@@ -2226,16 +2285,6 @@ local function updateCarDistances(cars)
       tr.lastS = c.splinePosition
     end
   end
-end
-
-local function activeLeader(cars)
-  for _, id in ipairs(S.order) do
-    local c = cars[id]
-    if c and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
-      return c, id
-    end
-  end
-  return nil, nil
 end
 
 -- Vitesse de consigne du pace car IA.
@@ -2388,13 +2437,16 @@ local function fullFormationStage(cars)
     end
   end
   if RS.stage.stage == 'slow' then
+    -- Ecarts en piste, sans compter les tours : une voiture partie des stands et
+    -- revenue dans le groupe ne doit pas retarder le vert.
     local minD, maxD, n = nil, nil, 0
+    local lead = activeLeader(cars)
     for id, c in pairs(cars) do
-      local tr = carTrackDist[id]
-      if tr and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
+      if lead and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
+        local d = wrapSigned(c.splinePosition - lead.splinePosition) * trackLen()
         n = n + 1
-        if not minD or tr.distM < minD then minD = tr.distM end
-        if not maxD or tr.distM > maxD then maxD = tr.distM end
+        if not minD or d < minD then minD = d end
+        if not maxD or d > maxD then maxD = d end
       end
     end
     local bunched = n >= 1 and (maxD - minD) <= cfg.bunchM
@@ -3101,6 +3153,14 @@ local function updateLocalFormation(cars, dt)
   if isJumpSessionActive() and cfg.jumpRollingCatch == 1 and not graceActive and not standingWatch.triggered and cfg.jumpPenaltyType ~= 'off' then
     local myDist = carTrackDist[me.sessionID] and carTrackDist[me.sessionID].distM or 0
     local targetDist = computeTargetDistanceM(S.s0, cfg, len)
+    if cfg.startLength == 'full' then
+      -- Faute = passer la ligne du vert avant le leader. Si le leader l'a passee sans vert
+      -- (groupe trop etire, vert manuel), tout le monde repart pour un tour, sans penalite.
+      local _, leadId = activeLeader(cars)
+      local leadDist = leadId and carTrackDist[leadId] and carTrackDist[leadId].distM or 0
+      targetDist = G_AI.greenDist()
+      while targetDist <= leadDist do targetDist = targetDist + len end
+    end
     local jumpedLine = (S.phase == PHASE_READY or S.phase == PHASE_FORMATION) and (myDist > targetDist + 8)
     local jumpingPack = (S.phase == PHASE_READY or localState.inAccelZone) and (passing or (cfg.limiterMode == 'off' and me.speedKmh > allowed + cfg.speedTolKmh + 10))
     if jumpedLine or jumpingPack then
@@ -3182,8 +3242,8 @@ local function controlFormation(cars, rank)
     if cfg.greenTrigger ~= 'manual' and stage == 'wait' then
       local _, leadId = activeLeader(cars)
       local lt = leadId and carTrackDist[leadId]
-      local lapsDoneM = cfg.formationLaps * trackLen()
-      if lt and lt.crossedNow and lt.distM >= lapsDoneM then
+      local lapsDoneM = G_AI.greenDist()
+      if lt and lt.crossedNow and lt.distM >= lapsDoneM - 20 then
         resync.green(rank, string.format('leader ligne, dist=%.0fm / %.0fm', lt.distM, lapsDoneM))
         return
       end
@@ -3875,6 +3935,7 @@ function script.update(dt)
         checkLightsOut(cars, now)
       end
       controlFormation(cars, rank)
+      resync.relay(rank)
       G_AI.update(cars)
       updateLocalFormation(cars, dt)
     else
