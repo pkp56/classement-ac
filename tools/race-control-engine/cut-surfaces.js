@@ -3,7 +3,9 @@
 // Assetto Corsa n'a pas de lignes de cut. Il invalide le tour quand trop de roues
 // touchent une surface IS_VALID_TRACK=0 (surfaces.ini). La forme des surfaces est
 // dans les .kn5 du circuit : maillages physiques nommés « 1ROAD… », « 1GRASS… ».
-// Le résultat est une image PNG (gris = valable, rouge = interdit) calculée dans un
+// La vraie piste est la bande entre les bords de la ligne AI (fast_lane.ai) : au-delà,
+// une surface valable est un raccourci toléré par le jeu.
+// Le résultat est une image PNG (gris = piste, vert = toléré, rouge = non toléré) calculée dans un
 // fil séparé, pour ne pas bloquer le site, puis gardée sur disque.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,9 +14,9 @@ const crypto = require('node:crypto');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { readSurfaces } = require('../lib/drive-circuits');
 
-const VERSION = 1, MARGIN_M = 40, MAX_PIXELS = 10e6, MIN_STEP_M = 0.25;
+const VERSION = 2, MARGIN_M = 40, MAX_PIXELS = 10e6, MIN_STEP_M = 0.25;
 const KN5_NAME = /^[A-Za-z0-9 _.()+-]{1,120}\.kn5$/i;
-const VALID = 1, INVALID = 2;
+const VALID = 1, INVALID = 2, TRACK = 3;
 // Surfaces d'origine du jeu, quand surfaces.ini du circuit ne les redéfinit pas.
 const DEFAULTS = { ROAD: true, KERB: true, PIT: true, CONCRETE: true, GRASS: false, SAND: false };
 
@@ -100,8 +102,11 @@ function readKn5(file, matrix, wanted, onMesh) {
 }
 
 // ── Surfaces ─────────────────────────────────────────────────────────────────
-/** « 1ROAD_12 » → VALID, INVALID, ou 0 (mur, décor, surface inconnue). */
-function surfaceClassifier(iniText) {
+/**
+ * « 1ROAD_12 » → VALID, INVALID, ou 0 (mur, décor, surface inconnue).
+ * Sans bords connus (roadIsTrack), la surface ROAD tient lieu de piste.
+ */
+function surfaceClassifier(iniText, roadIsTrack = false) {
   const keys = new Map(Object.entries(DEFAULTS));
   for (const s of iniText ? readSurfaces(iniText) : []) keys.set(s.key, s.valid);
   const sorted = [...keys].sort((a, b) => b[0].length - a[0].length);
@@ -109,7 +114,8 @@ function surfaceClassifier(iniText) {
     const m = /^\d+(.+)$/.exec(name);
     if (!m) return 0;
     const hit = sorted.find(([k]) => m[1].toUpperCase().startsWith(k));
-    return hit ? (hit[1] ? VALID : INVALID) : 0;
+    if (!hit) return 0;
+    return !hit[1] ? INVALID : roadIsTrack && hit[0] === 'ROAD' ? TRACK : VALID;
   };
 }
 
@@ -130,6 +136,19 @@ function listModels(base, track, layout) {
   return out;
 }
 
+/** Appelle hit(indice, u, v) pour chaque point de l'image dans le triangle abc. */
+function fillTriangle({ w, h }, ax, az, bx, bz, cx, cz, hit) {
+  const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+  if (!det || !Number.isFinite(det)) return;
+  const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
+  const z0 = Math.max(0, Math.ceil(Math.min(az, bz, cz) - 0.5)), z1 = Math.min(h - 1, Math.floor(Math.max(az, bz, cz) - 0.5));
+  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    const px = x + 0.5 - ax, pz = z + 0.5 - az;
+    const u = (px * (cz - az) - (cx - ax) * pz) / det, v = ((bx - ax) * pz - px * (bz - az)) / det;
+    if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9) hit(z * w + x, u, v);
+  }
+}
+
 /** Vue du dessus : la surface la plus haute gagne, comme sous une roue. */
 function rasterize(bounds, eachMesh) {
   const width = bounds.x1 - bounds.x0, height = bounds.z1 - bounds.z0;
@@ -143,20 +162,23 @@ function rasterize(bounds, eachMesh) {
       const ax = (pos[a] - bounds.x0) / step, az = (pos[a + 2] - bounds.z0) / step;
       const bx = (pos[b] - bounds.x0) / step, bz = (pos[b + 2] - bounds.z0) / step;
       const cx = (pos[c] - bounds.x0) / step, cz = (pos[c + 2] - bounds.z0) / step;
-      const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
-      if (!det || !Number.isFinite(det)) continue;
-      const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
-      const z0 = Math.max(0, Math.ceil(Math.min(az, bz, cz) - 0.5)), z1 = Math.min(h - 1, Math.floor(Math.max(az, bz, cz) - 0.5));
-      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-        const px = x + 0.5 - ax, pz = z + 0.5 - az;
-        const u = (px * (cz - az) - (cx - ax) * pz) / det, v = ((bx - ax) * pz - px * (bz - az)) / det;
-        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
-        const y = pos[a + 1] + u * (pos[b + 1] - pos[a + 1]) + v * (pos[c + 1] - pos[a + 1]), i = z * w + x;
+      fillTriangle({ w, h }, ax, az, bx, bz, cx, cz, (i, u, v) => {
+        const y = pos[a + 1] + u * (pos[b + 1] - pos[a + 1]) + v * (pos[c + 1] - pos[a + 1]);
         if (y > top[i]) { if (!cls[i]) count++; top[i] = y; cls[i] = kind; }
-      }
+      });
     }
   });
   return { x: bounds.x0, z: bounds.z0, w, h, step, cls, count };
+}
+
+/** Surface valable entre les deux bords de piste = vraie piste. */
+function markTrack(img, left, right) {
+  const p = q => [(q[0] - img.x) / img.step, (q[1] - img.z) / img.step];
+  const mark = i => { if (img.cls[i] === VALID) img.cls[i] = TRACK; };
+  for (let i = 0; i < left.length; i++) {
+    const j = (i + 1) % left.length, a = p(left[i]), b = p(right[i]), c = p(left[j]), d = p(right[j]);
+    fillTriangle(img, ...a, ...b, ...c, mark); fillTriangle(img, ...b, ...d, ...c, mark);
+  }
 }
 
 // ── PNG à palette ────────────────────────────────────────────────────────────
@@ -169,18 +191,19 @@ function chunk(type, data) {
   return out;
 }
 function encodePng({ w, h, cls }) {
-  // 2 bits par point : 0 transparent, 1 valable (gris), 2 interdit (rouge clair).
+  // 2 bits par point : 0 transparent, 1 toléré (vert), 2 non toléré (rouge clair), 3 piste (gris).
   const row = Math.ceil(w / 4) + 1, raw = Buffer.alloc(row * h);
   for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) raw[z * row + 1 + (x >> 2)] |= cls[z * w + x] << (6 - 2 * (x & 3));
   const head = Buffer.alloc(13);
   head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 2; head[9] = 3;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head),
-    chunk('PLTE', Buffer.from([0, 0, 0, 150, 147, 140, 236, 160, 146])), chunk('tRNS', Buffer.from([0, 255, 255])),
+    chunk('PLTE', Buffer.from([0, 0, 0, 104, 178, 92, 236, 160, 146, 150, 147, 140])), chunk('tRNS', Buffer.from([0, 255, 255, 255])),
     chunk('IDAT', zlib.deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-function buildSurfaces({ models, surfacesText, bounds }) {
-  const classify = surfaceClassifier(surfacesText);
+function buildSurfaces({ models, surfacesText, bounds, left = [], right = [] }) {
+  const edges = left.length > 2 && left.length === right.length;
+  const classify = surfaceClassifier(surfacesText, !edges);
   const seen = new Set();
   const img = rasterize(bounds, draw => {
     for (const { file, matrix } of models) {
@@ -189,8 +212,9 @@ function buildSurfaces({ models, surfacesText, bounds }) {
       catch (_) { /* fichier suivant */ }
     }
   });
-  // Sans les deux sortes de surface, l'image n'apprendrait rien de fiable.
-  if (!img.count || !seen.has(VALID)) return null;
+  // Sans surface valable, l'image n'apprendrait rien de fiable.
+  if (!img.count || !(seen.has(VALID) || seen.has(TRACK))) return null;
+  if (edges) markTrack(img, left, right);
   return { x: img.x, z: img.z, width: img.w * img.step, height: img.h * img.step, step: img.step, hasInvalid: seen.has(INVALID), png: encodePng(img) };
 }
 
@@ -206,9 +230,9 @@ function inWorker(data) {
 
 /**
  * Image des surfaces d'un tracé, ou null si ses fichiers 3D ne le permettent pas.
- * `base` = dossier du circuit et `line` = ligne AI, trouvés par loadCutMap.
+ * `base` = dossier du circuit, `line` = ligne AI, `left` et `right` = bords, trouvés par loadCutMap.
  */
-async function loadSurfaces({ base, track, layout, line, cacheDir }) {
+async function loadSurfaces({ base, track, layout, line, left = [], right = [], cacheDir }) {
   const models = listModels(base, track, layout);
   if (!models.length) return null;
   const surfacesFile = [path.join(base, layout || '', 'data', 'surfaces.ini'), path.join(base, 'data', 'surfaces.ini')].find(f => fs.existsSync(f));
@@ -217,12 +241,12 @@ async function loadSurfaces({ base, track, layout, line, cacheDir }) {
   const bounds = { x0: Math.floor(Math.min(...xs) - MARGIN_M), x1: Math.ceil(Math.max(...xs) + MARGIN_M), z0: Math.floor(Math.min(...zs) - MARGIN_M), z1: Math.ceil(Math.max(...zs) + MARGIN_M) };
   // Un fichier 3D ou des surfaces changés donnent une autre empreinte, donc un nouveau calcul.
   const stamp = models.map(m => { const st = fs.statSync(m.file); return [m.file, st.size, st.mtimeMs, m.matrix]; });
-  const key = crypto.createHash('sha256').update(JSON.stringify([VERSION, stamp, surfacesText, bounds])).digest('hex').slice(0, 24);
+  const key = crypto.createHash('sha256').update(JSON.stringify([VERSION, stamp, surfacesText, bounds, left, right])).digest('hex').slice(0, 24);
   const file = path.join(cacheDir, key + '.json');
   try { return JSON.parse(await fs.promises.readFile(file, 'utf8')).surfaces; } catch (_) { /* pas encore calculé */ }
   if (!running.has(key)) {
     running.set(key, (async () => {
-      const out = await inWorker({ models, surfacesText, bounds });
+      const out = await inWorker({ models, surfacesText, bounds, left, right });
       const surfaces = out && { ...out, png: Buffer.from(out.png).toString('base64') };
       await fs.promises.mkdir(cacheDir, { recursive: true });
       const tmp = file + '.' + crypto.randomUUID() + '.tmp';
