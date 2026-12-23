@@ -334,7 +334,7 @@ function sanitizeConfig(input = {}) {
   // Track cuts
   c.cutEnabled = toInt01(c.cutEnabled, 1);
   c.cutEverySession = toInt01(c.cutEverySession, 0);
-  c.cutWheelsMin = clamp(Math.round(numOr(c.cutWheelsMin, 4)), 2, 4);
+  c.cutWheelsMin = clamp(Math.round(numOr(c.cutWheelsMin, 4)), 2, 5);
   c.cutUseKunosInvalid = toInt01(c.cutUseKunosInvalid, 0);
   c.cutMinDurationSec = Number(clamp(numOr(c.cutMinDurationSec, 0.35), 0.1, 2.0).toFixed(2));
   c.cutMinSpeedKmh = clamp(Math.round(numOr(c.cutMinSpeedKmh, 45)), 10, 120);

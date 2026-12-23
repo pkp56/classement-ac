@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.7.0');
+  assert.equal(body.v, 'GDSP-RS 1.8.0');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -335,9 +335,9 @@ test('Pénalités : retour aux stands impossible dans le jeu → temps ajouté e
   assert.match(ev[0].why, /retour aux stands indisponible/);
 });
 
-// Ligne de cut de x=0 à x=20 à z=100 ; la voiture la franchit en roulant selon z.
+// Ligne de cut en trois points, de x=0 à x=20 à z=100 puis en biais vers x=40 ; la voiture la franchit en roulant selon z.
 const CUT_LINE_SETUP = CUT_SETUP + `
-  __GDSP_RS_SERVED__.cutLines = '0.00,100.00,20.00,100.00,3.00'
+  __GDSP_RS_SERVED__.cutLines = '0.00,100.00,3.00,20.00,100.00,3.00,40.00,120.00,3.00'
   CFG_OVERRIDES = { cutMaxBeforePenalty = 0, cutPenaltyType = 'drive_through', cutEverySession = 1 }
   SIM.raceSessionType = 2
   CARS[0].wheelsOutside, CARS[0].speedKmh = 0, 120
@@ -352,13 +352,29 @@ const CUT_LINE_SETUP = CUT_SETUP + `
 test('Lignes de cut : franchies = un cut, sans quitter la piste ; à côté ou téléporté = rien', () => {
   runLua(CUT_LINE_SETUP, `
     TICK(5.0)
-    DRIVE(25, 80, 120)
+    DRIVE(45, 80, 140)
     if #PENALTY_POSTS() ~= 0 then FAIL('cut compté à côté de la ligne') end
     CARS[0].position = { x = 10, y = 3, z = 0 } TICK(0.05)
     CARS[0].position = { x = 10, y = 3, z = 300 } TICK(1.0)
     if #PENALTY_POSTS() ~= 0 then FAIL('téléportation comptée') end
     DRIVE(10, 80, 120)
     if #PENALTY_POSTS() ~= 1 then FAIL('ligne franchie non comptée : ' .. #PENALTY_POSTS()) end
+  `);
+  // Deuxième morceau de la ligne ; revenir en piste par la même ligne ne compte pas.
+  runLua(CUT_LINE_SETUP + 'CFG_OVERRIDES.cutMaxBeforePenalty = 5', `
+    TICK(5.0) DRIVE(30, 90, 130)
+    if pen.cuts ~= 1 then FAIL('second morceau ignoré : ' .. pen.cuts) end
+    TICK(6.0) DRIVE(30, 130, 90, -2)
+    if pen.cuts ~= 1 then FAIL('retour en piste compté') end
+    TICK(6.0) DRIVE(30, 90, 130)
+    if pen.cuts ~= 2 then FAIL('sortie suivante non comptée') end
+  `);
+  // « Seulement mes lignes » : les roues dehors ne comptent plus, la ligne oui.
+  runLua(CUT_LINE_SETUP + 'CFG_OVERRIDES.cutMaxBeforePenalty, CFG_OVERRIDES.cutWheelsMin = 5, 5', `
+    TICK(5.0) CUT_ONCE() if pen.cuts ~= 0 then FAIL('roues comptées') end
+    CARS[0].speedKmh = 120 DRIVE(10, 80, 120)
+    if pen.cuts ~= 1 then FAIL('ligne ignorée') end
+    if unpackCfgFlags2(packCfgFlags2(cfg), cfg).cutWheelsMin ~= 5 then FAIL('réglage perdu en réseau') end
   `);
   // Trop lent (tête-à-queue) : pas de cut, comme pour les roues hors piste.
   runLua(CUT_LINE_SETUP + 'CARS[0].speedKmh = 20', `
@@ -376,10 +392,11 @@ test('Lignes de cut : franchies = un cut, sans quitter la piste ; à côté ou t
     TICK(1.0) HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1))
     DRIVE(10, 80, 120)
     if pen.cuts ~= 0 then FAIL('cut compté en formation') end
+    if not table.concat(MESSAGES, '|'):find('LIGNE DE CUT 1', 1, true) then FAIL('pilote non prévenu') end
   `);
 });
 
-test('Lignes de cut : dessinées au sol en essais libres seulement', () => {
+test('Lignes de cut : dessinées au sol en essais libres et en formation, pas en course ni cuts éteints', () => {
   const draw = session => CUT_LINE_SETUP + `
     SIM.raceSessionType = ${session}
     CARS[0].position = { x = 10, y = 3, z = 0 }
@@ -393,7 +410,7 @@ test('Lignes de cut : dessinées au sol en essais libres seulement', () => {
   `;
   runLua(draw(1), `
     TICK(1.0) script.draw3D()
-    if TEXTS[1] ~= 'CUT 1' or #LINES ~= 20 then FAIL('dessin : ' .. #LINES) end
+    if TEXTS[1] ~= 'CUT 1' or #LINES ~= 39 then FAIL('dessin : ' .. #LINES) end
     if math.abs(LINES[1][1].y - 2.1) > 0.001 then FAIL('pas posée au sol') end
     CARS[0].position = { x = 10, y = 3, z = 900 } LINES = {} script.draw3D()
     if #LINES ~= 0 then FAIL('ligne lointaine dessinée') end
@@ -401,6 +418,12 @@ test('Lignes de cut : dessinées au sol en essais libres seulement', () => {
   runLua(draw(3), `
     TICK(1.0) script.draw3D()
     if #LINES ~= 0 then FAIL('dessinée en course') end
+    HANDLERS.gdspRsS2({ sessionID = 2 }, STATE_PACKET(3, 1)) script.draw3D()
+    if #LINES ~= 39 then FAIL('absente en formation') end
+  `);
+  runLua(draw(1) + 'CFG_OVERRIDES.cutEnabled = 0', `
+    TICK(1.0) script.draw3D()
+    if #LINES ~= 0 then FAIL('dessinée cuts éteints') end
   `);
 });
 

@@ -297,8 +297,8 @@ test('Réglages du script : la page couvre toutes les clés validées par le ser
   const ctx = { window: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'rc-settings.js'), 'utf8'), ctx);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'encoder.js'), 'utf8'), ctx);
-  const { KEY, ADVANCED } = ctx.window.GDSPRcSettings;
-  const fields = KEY.concat(...ADVANCED.map(g => g[1]));
+  const { KEY, CUTS, CUTS_FINE, ADVANCED } = ctx.window.GDSPRcSettings;
+  const fields = KEY.concat([['cutEnabled', 'bouton Cuts', 'bool']], CUTS, CUTS_FINE, ...ADVANCED.map(g => g[1]));
   const keys = fields.map(f => f[0]);
   assert.equal(new Set(keys).size, keys.length, 'pas de doublon');
   const known = new Set([...presets.INT01, ...Object.keys(presets.ENUMS), ...Object.keys(presets.RANGES), ...Object.keys(presets.STRING_MAX)]);

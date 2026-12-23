@@ -245,6 +245,8 @@
   function buildRcForm() {
     if ($('rcKey').childElementCount) return;
     $('rcKey').append(...RCS.KEY.map(rcField));
+    $('rcCuts').append(...RCS.CUTS.map(f => { const n = rcField(f); if (f[4]) n.dataset.penalty = f[4]; return n; }));
+    $('rcCutsFineBody').append(...RCS.CUTS_FINE.map(rcField));
     $('rcAdvancedBody').append(...RCS.ADVANCED.map(([title, fields]) => el('div', {}, el('h3', {}, title), el('div', { class: 'grid' }, ...fields.map(rcField)))));
     const cars = el('datalist', { id: 'rcCarList' }, ...((S.inventory && S.inventory.cars) || []).map(c => el('option', { value: c.id })));
     $('rcEventBox').append(cars);
@@ -309,8 +311,12 @@
     for (const node of document.querySelectorAll('[data-rc]')) {
       const changed = String(cur[node.dataset.rc]) !== String(ENC.CFG_DEFAULTS[node.dataset.rc]);
       node.closest('label').classList.toggle('rc-changed', changed);
-      if (changed && !RCS.KEY.some(f => f[0] === node.dataset.rc)) n++;
+      if (changed && $('rcAdvancedBody').contains(node)) n++;
     }
+    // Cuts : bouton marche/arrêt, et seulement la durée de la pénalité choisie.
+    $('cutSwitchText').textContent = $('cutSwitch').checked ? 'Cuts activés' : 'Cuts désactivés';
+    $('rcCutsBox').hidden = !$('cutSwitch').checked;
+    for (const node of $('rcCuts').querySelectorAll('[data-penalty]')) node.hidden = node.dataset.penalty !== cur.cutPenaltyType;
     $('rcAdvanced').querySelector('summary').textContent = 'Avancé' + (n ? ' (' + n + ' réglage' + (n > 1 ? 's' : '') + ' modifié' + (n > 1 ? 's' : '') + ')' : '');
   }
   function syncRcMode() {
@@ -477,6 +483,7 @@
     return el('div', { class: 'inplace ' + kind },
       el('b', {}, 'Script en place : '), (r.version || 'GDSP-RS') + (r.label ? ' « ' + r.label + ' »' : '') + ' · ' + age + ' · ' + (r.cars || 0) + ' voiture(s)',
       el('br'), 'Départ lancé ' + (r.rolling ? 'oui' : 'non') + ' · faux départs ' + (r.jump ? 'oui' : 'non') + ' · cuts ' + (r.cuts ? 'oui' : 'non')
+        + (Number.isFinite(r.cutLines) ? ' · ' + r.cutLines + ' ligne(s) de cut' : '')
         + (r.penaltyNative ? ' · pénalités du jeu ' + (r.penaltyNative === 'ok' ? 'disponibles' : 'absentes (repli en temps)') : '')
         + (r.ghostPace ? ' · pace car fantôme ' + (r.ghostPace === 'ok' ? 'chargé' : 'modèle absent') : ''),
       upToDate === null ? null : el('br'),

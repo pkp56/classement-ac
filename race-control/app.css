@@ -94,9 +94,16 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 .cut-ideal { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 5 5; }
 .cut-corner { fill: var(--ink); font-weight: 600; pointer-events: none; }
 .cut-line { stroke: #d3200f; stroke-width: 4; stroke-linecap: round; }
+.cut-line { fill: none; stroke-linejoin: round; }
+.cut-line.draft { stroke-dasharray: 8 6; }
 .cut-num { fill: #a31507; font-weight: 700; pointer-events: none; }
 .cut-first { fill: #d3200f; }
 .cut-tools { margin-bottom: 8px; }
 .cut-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; margin: 8px 0; }
 #cutStatus.err { color: var(--red); font-weight: 700; }
 @media (max-width: 640px) { .cut-row { grid-template-columns: auto minmax(0, 1fr) auto; } }
+.switch { flex-direction: row; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; font-weight: 700; }
+.switch:has(input:checked) { background: var(--green); border-color: var(--green); color: var(--cream); }
+.switch input { accent-color: var(--gold); }
+#rcCutsFine { margin-top: 10px; }
+#rcCutsFine summary { cursor: pointer; font-weight: 700; padding: 6px 0; }

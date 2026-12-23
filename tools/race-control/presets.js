@@ -89,7 +89,7 @@ const RANGES = {
   jumpServeLaps: [1, 10],
   jumpEscStopGoSec: [3, 60],
   jumpTimePenaltySec: [5, 180],
-  cutWheelsMin: [2, 4],
+  cutWheelsMin: [2, 5],
   cutMinDurationSec: [0.1, 2],
   cutMinSpeedKmh: [10, 120],
   cutCooldownSec: [1, 15],
@@ -357,8 +357,8 @@ function servedTrailer(meta = {}) {
     info.pitAt = Number(meta.pit.pitAt);
     info.pitPath = String(meta.pit.pitPath);
   }
-  // Lignes de cut du circuit : « x1,z1,x2,z2,y;… » en mètres.
-  if (/^[-0-9.,;]{1,3000}$/.test(String(meta.cutLines || ''))) info.cutLines = String(meta.cutLines);
+  // Lignes de cut du circuit : « x,z,y,x,z,y,…;… » en mètres, une suite de points par ligne.
+  if (/^[-0-9.,;]{1,16000}$/.test(String(meta.cutLines || ''))) info.cutLines = String(meta.cutLines);
   return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
 }
 

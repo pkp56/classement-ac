@@ -68,6 +68,7 @@ function normalizeReport(raw, now = Date.now()) {
     rolling: raw.rolling === true,
     jump: raw.jump === true,
     cuts: raw.cuts === true,
+    cutLines: cleanNumber(raw.cutLines),
     penaltyNative,
     ghostPace,
     cfg: cleanConfig(raw.cfg),

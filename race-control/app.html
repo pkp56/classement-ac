@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=9" />
+  <link rel="stylesheet" href="/race-control/app.css?v=10" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -69,7 +69,6 @@
             <label>Variante <select name="layout"><option value="">— aucune —</option></select></label>
           </div>
           <p class="hint" id="inventoryHint"></p>
-          <div class="actions"><button class="btn btn-sm" type="button" id="cutLinesBtn">Lignes de cut du circuit</button></div>
           <h3>État de la piste</h3>
           <div class="grid">
             <label>Gomme au départ <select name="gripPreset">
@@ -169,6 +168,13 @@
             </div>
             <h3>Réglages clés</h3>
             <div class="grid" id="rcKey"></div>
+            <div class="row-between"><h3>Cuts</h3>
+              <label class="switch"><input type="checkbox" data-rc="cutEnabled" id="cutSwitch" /><span id="cutSwitchText"></span></label></div>
+            <div id="rcCutsBox">
+              <div class="grid" id="rcCuts"></div>
+              <div class="actions"><button class="btn btn-sm" type="button" id="cutLinesBtn">Lignes de cut du circuit</button></div>
+              <details id="rcCutsFine"><summary>Réglages fins des cuts</summary><div class="grid" id="rcCutsFineBody"></div></details>
+            </div>
             <details id="rcAdvanced"><summary>Avancé</summary><div id="rcAdvancedBody"></div></details>
           </div>
         </div>
@@ -267,20 +273,21 @@
 
   <dialog id="cutDialog">
     <div class="row-between"><h2>Lignes de cut</h2><button class="btn btn-sm" type="button" id="cutClose">Fermer</button></div>
-    <p class="hint"><b id="cutTitle"></b> : une voiture qui franchit une ligne prend un cut. Les lignes sont communes à tous les événements sur ce tracé.</p>
+    <p class="hint"><b id="cutTitle"></b> : touche plusieurs points à la suite pour épouser le circuit. Une voiture qui franchit la ligne prend un cut ; revenir en piste par la même ligne n’en ajoute pas. Les lignes sont communes à tous les événements sur ce tracé.</p>
     <div id="cutMapBox">
       <div class="actions cut-tools">
         <select id="cutCorner" aria-label="Aller au virage"></select>
         <button class="btn btn-sm" type="button" id="cutZoomIn" aria-label="Zoomer">+</button>
         <button class="btn btn-sm" type="button" id="cutZoomOut" aria-label="Dézoomer">−</button>
         <button class="btn btn-sm btn-gold" type="button" id="cutAdd">Ajouter une ligne</button>
+        <button class="btn btn-sm" type="button" id="cutUndo" hidden>Effacer le dernier point</button>
       </div>
       <svg id="cutMap" role="img" aria-label="Plan du circuit"></svg>
     </div>
     <p id="cutNoMap" class="flash err" hidden>Plan introuvable : ce tracé n’a pas de fichier fast_lane.ai dans les dossiers content du site.</p>
     <div id="cutList"></div>
     <div class="actions"><button class="btn btn-gold" type="button" id="cutSave">Enregistrer les lignes</button><span id="cutStatus" class="hint" role="status"></span></div>
-    <p class="hint">Les lignes marchent avec « Script GDSP réglé ici » et les pénalités de cut activées. En essais libres, elles s’affichent en rouge sur la piste.</p>
+    <p class="hint">Les lignes marchent avec « Script GDSP réglé ici » et le bouton Cuts activé. Elles s’affichent en rouge sur la piste en essais libres et pendant le tour de formation, où elles ne comptent pas.</p>
   </dialog>
 
   <dialog id="previewDialog">
@@ -291,8 +298,8 @@
 
   <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js"></script>
-  <script src="/race-control/rc-settings.js?v=2"></script>
-  <script src="/race-control/rc-cuts.js?v=1"></script>
-  <script src="/race-control/rc-console.js?v=11"></script>
+  <script src="/race-control/rc-settings.js?v=3"></script>
+  <script src="/race-control/rc-cuts.js?v=2"></script>
+  <script src="/race-control/rc-console.js?v=12"></script>
 </body>
 </html>
