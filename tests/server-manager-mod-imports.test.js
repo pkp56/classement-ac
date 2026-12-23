@@ -173,3 +173,15 @@ test('un identifiant de mod avec des points est accepté, pas un dossier d’imp
   await assert.rejects(() => content.inspectImport(importRoot, 'pack.v2'), /invalide/);
   for (const bad of ['..', '.cache', 'a..b', 'fin.']) assert.equal(content.VALID_ID.test(bad), false, bad);
 });
+
+test('un élément déjà présent dans content/ est signalé avant de proposer Installer', async () => {
+  const world = await makeWorld();
+  const importRoot = path.join(world.dataRoot, 'imports'), contentRoot = path.join(world.dataRoot, 'content-test');
+  await makeCar(path.join(importRoot, 'pack'), 'deja_la');
+  await makeCar(path.join(importRoot, 'pack'), 'nouvelle');
+  await makeCar(contentRoot, 'deja_la');
+  const [pack] = await content.markInstalled(await content.listImports(importRoot), contentRoot);
+  assert.deepEqual(pack.items.map(i => [i.id, i.installed]), [['deja_la', true], ['nouvelle', false]]);
+  const [sans] = await content.markInstalled(await content.listImports(importRoot), '');
+  assert.ok(sans.items.every(i => i.installed === false));
+});

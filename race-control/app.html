@@ -24,6 +24,7 @@
       <button type="button" data-tab="events" class="active">Événements</button>
       <button type="button" data-tab="editor">Éditeur</button>
       <button type="button" data-tab="servers">Serveurs</button>
+      <button type="button" data-tab="mods">Mods</button>
       <button type="button" data-tab="journal">Journal</button>
       <button type="button" id="installBtn" class="install" hidden>Installer l’appli</button>
     </nav>
@@ -245,6 +246,22 @@
       </div>
     </section>
 
+    <section id="tab-mods" class="tab" hidden>
+      <div class="card">
+        <div class="row-between"><h2>Installer un circuit ou une voiture</h2><button class="btn btn-sm" type="button" id="modRefresh">Actualiser</button></div>
+        <p class="hint">1. Dépose le <code>.zip</code> du mod dans le dossier d’imports, avec un nom sans espace ni accent. 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
+        <p class="hint" id="modRoot"></p>
+        <p class="flash err" id="modWarn" hidden></p>
+        <p class="flash" id="modStatus" role="status" hidden></p>
+        <h3>Archives déposées</h3>
+        <div id="modArchives" class="list"><p class="hint">Chargement…</p></div>
+        <h3>Mods extraits</h3>
+        <div id="modImports" class="list"></div>
+        <h3>Remplacements</h3>
+        <div id="modHistory" class="list"></div>
+      </div>
+    </section>
+
     <section id="tab-journal" class="tab" hidden>
       <div class="card">
         <h2>Pénalités en jeu</h2>
@@ -301,6 +318,7 @@
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=3"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
-  <script src="/race-control/rc-console.js?v=12"></script>
+  <script src="/race-control/rc-mods.js?v=1"></script>
+  <script src="/race-control/rc-console.js?v=13"></script>
 </body>
 </html>
