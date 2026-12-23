@@ -1206,57 +1206,14 @@ function liveRace2For(source){
   liveRace2[source]=new Race2Length(collector,{log:msg=>broadcastLive('log',{at:new Date().toISOString(),kind:'session',message:'Course 2 : '+msg},source)});
   return liveRace2[source];
 }
-async function liveRace2Guard(req,res){
-  res.set('Cache-Control','no-store');
-  if(!liveTimingEnabled()){res.status(503).json({error:'Live timing désactivé.'});return null;}
-  if(!(await verifyAdmin(req))){res.status(401).json({error:'Connexion administrateur requise.'});return null;}
-  const source=String(req.query.source||req.body&&req.body.source||'');
-  if(source!=='local1'&&source!=='local2'){res.status(400).json({error:'Serveur inconnu.'});return null;}
-  if(getLivePush().current()||getLiveMirror()||liveSourceUrls().length){res.status(409).json({error:'Source distante : réglage possible seulement depuis le PC qui héberge acServer.'});return null;}
-  const controller=liveRace2For(source);
-  if(!controller){res.status(409).json({error:'Serveur sélectionné indisponible pour le live.'});return null;}
-  return controller;
-}
-app.get('/api/live/race2-length',async(req,res)=>{
-  const controller=await liveRace2Guard(req,res);if(!controller)return;
-  res.json(controller.state());
-});
-app.post('/api/live/race2-length',async(req,res)=>{
-  const controller=await liveRace2Guard(req,res);if(!controller)return;
-  const body=req.body||{};
-  try{res.json(controller.configure(body.enabled===true?{mode:body.mode,value:body.value}:null));}
-  catch(e){res.status(400).json({error:/^(Format de la course 2|Envoi UDP|Séance|Valeur de séance)/.test(e.message)?e.message:'Réglage refusé.'});}
-});
 app.get('/live-timing',(req,res)=>res.sendFile(path.join(ROOT,'live-timing.html')));
 app.get('/live-timing.html',(req,res)=>res.redirect(301,'/live-timing'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
 
-// Gestion des deux serveurs CM : lecture, aperçu, contrôle de processus et
-// écriture ciblée des préréglages. Toutes les actions sont réservées à l'admin;
-// le contrôle et l'écriture exigent chacun leur activation explicite sous Windows.
-app.get('/api/server-manager/presets/:id/csp',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée.'});
-  try{
-    const files=await require('./tools/server-manager/presets').readFiles(root,id);
-    const welcome=await require('./tools/server-manager/welcome-store').readWelcome(root,id,files.config);
-    res.json({available:true,config:welcome.decoded.config||'',revision:welcome.revision});
-  }catch(e){res.json({available:false,reason:'Message CSP non disponible ou chemins non pris en charge. Vérifie les options dans Content Manager.'});}
-});
 // Dossiers de contenu : une seule source (tools/lib/content-roots.js) pour
-// l'inventaire, l'aperçu, l'enregistrement, les mods manquants et le live.
+// l'inventaire, les mods et le live.
 const cmContent=()=>require('./tools/lib/content-roots').contentRoots();
 function cmOptionalContentRoots(){return cmContent().optional;}
 function cmExtraContentRoots(){return cmContent().extra.join(';');}
-// Messages métier non sensibles (aucun chemin disque, secret, port ou GUID)
-// renvoyés lisiblement à l'administrateur lors d'un aperçu ou d'un enregistrement.
-function isSafeServerManagerError(msg){
-  if(typeof msg!=='string'||!msg||msg.length>300)return false;
-  if(/[\\/]|\b[A-Za-z]:/.test(msg))return false;
-  return /^(Confirmation du serveur nécessaire\.|Ferme Content Manager et arrête le serveur avant toute modification\.|Les fichiers ont changé : recharge avant de modifier\.|La configuration a changé : recharge avant de modifier\.|Le message CSP a changé : recharge avant de modifier|Les messages CM et serveur diffèrent : vérifier dans CM|Message CM non configuré|Message CM indisponible ou non sûr|Message CM invalide|Chemin du message CM non pris en charge|Message CSP trop long|Configuration CSP invalide|Configuration CSP illisible|Séparateur CSP ambigu|Message d’accueil invalide ou trop long|Une opération est en cours ou nécessite une restauration manuelle\.|Un lancement précédent n’a pas encore été vérifié\.|Aucune modification effective\.|Aucune modification à préparer|Chemins non configurés\.?|Dossier de sauvegarde non sûr\.?|Inventaire du contenu indisponible|Circuit introuvable dans le contenu installé|Configuration de circuit introuvable|Voiture introuvable dans le contenu installé|Skin introuvable pour cette voiture|Une voiture des places .*|Le nombre de places .*|Liste des voitures du serveur indisponible.*|Voiture autorisée introuvable dans le contenu installé|Circuit avec configuration CSP.*|Nom géré par Content Manager : modification non prise en charge|Météo WeatherFX : changement du type non pris en charge|Durée inactive pour une course en tours : utiliser Content Manager|Changement de mode de course : utiliser Content Manager|Mode de course ambigu|Modifications de course contradictoires|Annule les modifications de la météo à supprimer|Paramètre non autorisé|Paramètre absent.*|Paramètre demandé plusieurs fois|Valeur invalide|Valeur booléenne invalide|Valeur entière attendue|Valeur météo invalide|Identifiant météo invalide|Grille inversée invalide|État de session invalide|Identifiant invalide|Liste de voitures invalide|Valeur numérique invalide|Place absente ou dupliquée|Nouvelle place invalide|Identifiant de voiture ou skin invalide|Place contenant des données à conserver.*|Seules les dernières places peuvent être supprimées|Numérotation des places non continue|Numérotation de nouvelle place invalide|Options CSP de place ambiguës|Voiture avec options CSP : changement non pris en charge)/.test(msg);
-}
 // Journal des opérations CM (repris du GDSP Race Manager) : chaque écriture ou
 // commande authentifiée est notée dans <dossier de sauvegarde>/audit.jsonl,
 // réussie ou refusée, avec le message d'erreur. Les aperçus et lectures ne le
@@ -1273,7 +1230,7 @@ app.use(['/api/server-manager','/api/rc'],(req,res,next)=>{
   const {actionFor,detailFor}=require('./tools/server-manager/audit');
   const action=['POST','PUT','DELETE'].includes(req.method)?actionFor(req.method,req.path):null;
   if(!action)return next();
-  const server=(String(req.path).match(/^\/(?:presets|servers)\/(local1|local2)\//)||[])[1]||null;
+  const server=(String(req.path).match(/^\/servers\/(local1|local2)\//)||[])[1]||null;
   const send=res.json.bind(res);let responseBody=null;
   res.json=body=>{responseBody=body;return send(body);};
   res.on('finish',()=>{
@@ -1291,35 +1248,10 @@ app.get('/api/server-manager/audit',async(req,res)=>{
   try{res.json({entries:await audit.read({limit:req.query.limit||100}),configured:true});}
   catch(_){res.status(503).json({error:'Journal indisponible.'});}
 });
-app.post('/api/server-manager/presets/:id/preview',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  if(!['local1','local2'].includes(req.params.id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  const content=cmContent().primary;
-  if(!path.isAbsolute(root)||!path.isAbsolute(content))return res.status(503).json({error:'Lecture des serveurs non configurée.'});
-  try{
-    const files=await require('./tools/server-manager/presets').readFiles(root,req.params.id);
-    const inventory=await require('./tools/server-manager/inventory').inventory(content,cmExtraContentRoots(),cmOptionalContentRoots());
-    const body=req.body||{},hasCsp=body.cspConfig!==undefined;
-    const welcome=hasCsp?await require('./tools/server-manager/welcome-store').readWelcome(root,req.params.id,files.config):null;
-    const next=hasCsp?require('./tools/server-manager/welcome-store').prepareWelcome(welcome,body.welcomeRevision,body.cspConfig):null;
-    const result=require('./tools/server-manager/plan').prepare({...files,inventory,configRevision:body.configRevision,entryRevision:body.entryRevision,configChanges:body.configChanges,entryChanges:body.entryChanges,weatherChanges:body.weatherChanges,raceMode:body.raceMode,hasCsp});
-    result.cspChanged=hasCsp&&next!==welcome.local;
-    res.json(result);
-  }catch(e){
-    const msg=String(e&&e.message||'');
-    res.status(400).json({error:isSafeServerManagerError(msg)?msg:'Aperçu impossible : paramètres invalides ou fichiers indisponibles. Aucun fichier modifié.'});
-  }
-});
-let cmOperationBusy=false,cmController=null;
+let cmOperationBusy=false;
 async function cmExclusive(fn){
   if(cmOperationBusy)throw Error('Une opération serveur est déjà en cours.');
   cmOperationBusy=true;try{return await fn();}finally{cmOperationBusy=false;}
-}
-function getCmController(root,backupRoot){
-  if(!cmController)cmController=new (require('./tools/server-manager/controller').ServerController)(root,require('./tools/server-manager/windows-adapter').createWindowsAdapter(),require('./tools/server-manager/pending-store').store(backupRoot));
-  return cmController;
 }
 // --- GDSP Race Control : événements serveur, lancement/arrêt de CM1-CM2 avec journal ---
 require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
@@ -1345,138 +1277,7 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
     try{return (await require('./tools/server-manager/presets').readFiles(root,id)).config;}catch(_){return null;}
   }
 });
-app.post('/api/server-manager/presets/:id/reconcile-stopped',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const {id}=req.params;
-  if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  if(process.env.GDSP_CM_CONTROL_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Contrôle désactivé : essais Windows requis.'});
-  if(req.body?.confirmation!==id)return res.status(400).json({error:'Confirmation du serveur nécessaire.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
-  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
-  if(!path.isAbsolute(root)||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Configuration du contrôle incomplète.'});
-  try{
-    const result=await cmExclusive(()=>getCmController(root,backupRoot).clearStoppedPending(id,id));
-    res.json(result);
-  }catch(e){
-    const safeMessages=['Une opération serveur est déjà en cours.','Ce serveur est déjà en marche.','Identification ambiguë : aucune action autorisée.'];
-    res.status(409).json({error:safeMessages.includes(e.message)?e.message:'Déblocage refusé. Vérifie l’état du serveur avant toute action.'});
-  }
-});
-app.post('/api/server-manager/presets/:id/:action(start|stop)',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const {id,action}=req.params;
-  if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  if(process.env.GDSP_CM_CONTROL_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Contrôle désactivé : essais Windows requis.'});
-  if(req.body?.confirmation!==id)return res.status(400).json({error:'Confirmation du serveur nécessaire.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
-  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
-  if(!path.isAbsolute(root)||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Configuration du contrôle incomplète.'});
-  try{
-    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
-    const result=await cmExclusive(async()=>{
-      const controller=getCmController(root,backupRoot);
-      if(action==='start'){
-        if(req.body?.directLaunch!==true)throw Error('Confirme le lancement direct.');
-        if(!(await require('./tools/server-manager/windows-safety').canEdit(root,id)))throw Error('Ferme Content Manager et arrête le serveur avant tout lancement.');
-        await require('./tools/server-manager/presets').readPreset(root,id);
-        const collector=liveTimingEnabled()?liveTiming:null;
-        const mode=await require('./tools/server-manager/direct-launch').assertDirectLaunchSafe(root,id,{allowWithoutCmPlugin:req.body?.withoutCmPlugin===true,collector});
-        const result=await controller.start(id,id);
-        if(mode.withoutCmPlugin)result.message='Lancement demandé sans le plugin CM : vérifier l’état, le live et le lobby. Les fonctions CM ne sont pas garanties.';
-        return result;
-      }
-      return controller[action](id,id);
-    });
-    res.json(result);
-  }catch(e){
-    if(e.code==='CM_PLUGIN_TEST_CONFIRM')return res.status(409).json({error:'Le plugin CM ne sera pas lance. Confirmation supplementaire requise.',code:e.code});
-    const safe=/^(Une opération serveur est déjà en cours\.|Ce serveur est déjà en marche\.|Un lancement précédent n’a pas encore été vérifié\.|Lancement en attente : arrêt impossible à identifier\.|Ce serveur ne tourne pas ou son identité est incertaine\.|Identification ambiguë : aucune action autorisée\.|Une sauvegarde nécessite une restauration manuelle\.|Ferme Content Manager et arrête le serveur avant tout lancement\.|Confirme le lancement direct\.|Le plugin CM est actif ou ambigu : lancement depuis Content Manager nécessaire\.|Configuration wrapper CM détectée : lancement depuis Content Manager nécessaire\.)$/;
-    res.status(409).json({error:safe.test(e.message)?e.message:'Commande non confirmée. Vérifie l’état du serveur avant toute autre action.'});
-  }
-});
-// Écriture désactivée par défaut. À n'activer qu'après configuration du dossier
-// privé et essais Windows ; CM doit rester fermé pendant toute l'opération.
-app.post('/api/server-manager/presets/:id/save',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Enregistrement désactivé : configuration et essais Windows requis.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  const contentRoot=cmContent().primary;
-  const defaultBackupRoot=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
-  const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
-  if(!backupRoot||!path.isAbsolute(backupRoot))return res.status(503).json({error:'Dossier de sauvegarde non configuré : renseigne GDSP_AC_BACKUP_ROOT dans .env.'});
-  const body=req.body||{};
-  if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
-  try{
-    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
-    const result=await cmExclusive(()=>require('./tools/server-manager/save').save({root,contentRoot,extraContentRoot:cmExtraContentRoots(),optionalContentRoots:cmOptionalContentRoots(),backupRoot,publicRoot:ROOT,id,confirmation:body.confirmation,configRevision:body.configRevision,entryRevision:body.entryRevision,configChanges:body.configChanges,entryChanges:body.entryChanges,weatherChanges:body.weatherChanges,raceMode:body.raceMode,cspConfig:body.cspConfig,welcomeRevision:body.welcomeRevision},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
-    res.json(result);
-  }catch(e){
-    if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:'Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.',code:e.code});
-    const msg=String(e&&e.message||'');
-    res.status(400).json({error:isSafeServerManagerError(msg)?msg:'Enregistrement refusé : vérifie la configuration et le brouillon. Aucun fichier modifié.'});
-  }
-});
-// Course 2 au format différent (lot 4 du Race Manager, version manuelle) : après
-// la course 1, serveur arrêté et CM fermé, le préréglage est réécrit pour la
-// course 2 (séances coupées, durée ou tours, grille tirée des résultats). Le
-// lancement reste fait par l'administrateur, depuis CM ou le site.
-const CM_RACE2_ERRORS=/^(Ce résultat|Résultat|Fichier de résultats|Format de la course 2|La liste des places a changé|La place \d+ est réservée|Pilote sans identifiant|Place réservée|Inversion de grille|Critère de grille|Numérotation des places|Liste des places entrecoupée|Ordre des places|Session de course|Grille de course 2|Le préréglage a changé|Mode de course|Limite de course)/;
-function cmRace2Error(res,e,fallback){
-  if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:'Écriture non confirmée : restauration manuelle nécessaire avant toute nouvelle modification.',code:e.code});
-  const msg=String(e&&e.message||'');
-  res.status(400).json({error:(CM_RACE2_ERRORS.test(msg)||isSafeServerManagerError(msg))&&!/[\\/]|\b[A-Za-z]:/.test(msg)?msg:fallback});
-}
-function cmRace2Args(id,body){
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  return {root,id,resultsDir:path.join(root,'results'),file:String(body.file||''),raceMode:body.raceMode&&{mode:String(body.raceMode.mode||''),value:String(body.raceMode.value||'')},reverse:Number(body.reverse||0),sort:body.sort==='bestlap'?'bestlap':'finish'};
-}
-app.get('/api/server-manager/presets/:id/race-results',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  try{res.json({results:await require('./tools/server-manager/race-results').listRaceResults(path.join(root,'results')),writesEnabled:process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32'});}
-  catch(_){res.status(503).json({error:'Résultats indisponibles.'});}
-});
-app.post('/api/server-manager/presets/:id/race2/preview',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const args=cmRace2Args(id,req.body||{});
-  if(!path.isAbsolute(args.root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  try{
-    const prepared=await require('./tools/server-manager/race2').prepareRace2(args);
-    res.json({configRevision:prepared.configRevision,entryRevision:prepared.entryRevision,...prepared.summary});
-  }catch(e){cmRace2Error(res,e,'Aperçu impossible : résultat ou préréglage illisible. Aucun fichier modifié.');}
-});
-app.post('/api/server-manager/presets/:id/race2/save',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Enregistrement désactivé : configuration et essais Windows requis.'});
-  const body=req.body||{},args=cmRace2Args(id,body);
-  if(!path.isAbsolute(args.root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  const backupRoot=cmBackupRoot(args.root);
-  if(!path.isAbsolute(backupRoot))return res.status(503).json({error:'Dossier de sauvegarde non configuré : renseigne GDSP_AC_BACKUP_ROOT dans .env.'});
-  if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
-  try{
-    await fs.promises.mkdir(backupRoot,{recursive:true,mode:0o700});
-    const result=await cmExclusive(async()=>{
-      const prepared=await require('./tools/server-manager/race2').prepareRace2(args);
-      // Ce qui est écrit doit être exactement ce que l'aperçu a montré.
-      if(prepared.configRevision!==body.configRevision||prepared.entryRevision!==body.entryRevision)throw Error('Le préréglage a changé depuis l’aperçu : relance l’aperçu.');
-      return require('./tools/server-manager/save').save({root:args.root,contentRoot:cmContent().primary,extraContentRoot:cmExtraContentRoots(),optionalContentRoots:cmOptionalContentRoots(),backupRoot,publicRoot:ROOT,id,confirmation:id,configRevision:prepared.configRevision,entryRevision:prepared.entryRevision,configChanges:prepared.configChanges,raceMode:prepared.raceMode,grid:prepared.grid},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(args.root,serverId)});
-    });
-    res.json({ok:true,backupCreated:result.backupCreated});
-  }catch(e){cmRace2Error(res,e,'Enregistrement refusé : aucun fichier modifié.');}
-});
+// Voitures et circuits installés sur le PC serveur (choix de l'éditeur Race Control).
 app.get('/api/server-manager/inventory',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
@@ -1486,98 +1287,6 @@ app.get('/api/server-manager/inventory',async(req,res)=>{
   if(!path.isAbsolute(content))return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
   try{res.json(await require('./tools/server-manager/inventory').inventory(content,cmExtraContentRoots(),cmOptionalContentRoots()));}
   catch(e){res.status(503).json({error:'Inventaire des voitures et circuits indisponible.'});}
-});
-// Réglages du PC serveur, pour que l'interface grise d'avance les boutons qui
-// seraient refusés (et dise pourquoi). Aucun chemin n'est renvoyé.
-app.get('/api/server-manager/capabilities',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),rootOk=path.isAbsolute(root);
-  const windows=process.platform==='win32';
-  const backupRoot=rootOk?cmBackupRoot(root):'';
-  res.json({
-    windows,
-    serverRoot:rootOk,
-    backupRoot:path.isAbsolute(backupRoot),
-    writes:process.env.GDSP_CM_WRITES_ENABLED==='1',
-    control:process.env.GDSP_CM_CONTROL_ENABLED==='1',
-    canWrite:windows&&rootOk&&process.env.GDSP_CM_WRITES_ENABLED==='1'&&path.isAbsolute(backupRoot),
-    canControl:windows&&rootOk&&process.env.GDSP_CM_CONTROL_ENABLED==='1'
-  });
-});
-app.get('/api/server-manager/state',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  const state=await require('./tools/server-manager/process-state').readProcessState(root);
-  if(state.available){
-    const defaultBackupRoot=path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
-    const backupRoot=String(process.env.GDSP_AC_BACKUP_ROOT||defaultBackupRoot||'').trim();
-    if(path.isAbsolute(backupRoot)){
-      try{const pending=require('./tools/server-manager/pending-store').store(backupRoot);state.pending={local1:await pending.has('local1'),local2:await pending.has('local2')};}
-      catch(_){state.pending={local1:null,local2:null};}
-    }
-  }
-  res.json(state);
-});
-app.get('/api/server-manager/presets/:id',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  if(!['local1','local2'].includes(req.params.id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des préréglages non configurée sur le PC serveur.'});
-  try{
-    const result=await require('./tools/server-manager/presets').readPreset(root,req.params.id);
-    res.json(result);
-  }catch(e){
-    // Raison précise (fichier, lien, encodage, clé en double), jamais de chemin complet.
-    const msg=String(e&&e.message||'');
-    const safe=e&&e.code==='PRESET_UNREADABLE'&&msg.length<=200&&!/\b[A-Za-z]:|\/|\.\./.test(msg);
-    res.status(503).json({error:safe?'Préréglage illisible : '+msg.replace(/\.$/,'')+'. Aucun fichier modifié.':'Préréglage indisponible ou illisible. Aucun fichier modifié.'});
-  }
-});
-
-// Sauvegardes d'un préréglage : liste (lecture seule) et restauration. La
-// restauration suit les mêmes conditions que l'enregistrement et sauvegarde
-// d'abord l'état courant ; le message CSP (scripts compris) est remis tel quel.
-app.get('/api/server-manager/presets/:id/backups',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  try{res.json({backups:await require('./tools/server-manager/restore').listBackups(cmBackupRoot(root),id),writesEnabled:process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32'});}
-  catch(e){res.status(503).json({error:'Liste des sauvegardes indisponible.'});}
-});
-const CM_RESTORE_ERRORS=/^(Confirmation du serveur nécessaire\.|Sauvegarde introuvable pour ce serveur\.|Sauvegarde incomplète\.|Sauvegarde invalide ou non sûre\.|Un lancement précédent|Ferme Content Manager|Dossier de sauvegarde|Fichier du préréglage non sûr\.|Message CM non configuré|Chemin du message|Une opération serveur est déjà en cours\.)/;
-app.post('/api/server-manager/presets/:id/restore',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  if(process.env.GDSP_CM_WRITES_ENABLED!=='1'||process.platform!=='win32')return res.status(503).json({error:'Restauration désactivée : configuration et essais Windows requis.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  const body=req.body||{};
-  if(body.confirmation!==id||body.cmClosed!==true)return res.status(400).json({error:'Confirme le serveur et la fermeture de Content Manager.'});
-  try{
-    const result=await cmExclusive(()=>require('./tools/server-manager/restore').restoreBackup({root,backupRoot:cmBackupRoot(root),publicRoot:ROOT,id,name:String(body.name||''),confirmation:body.confirmation},{checkState:serverId=>require('./tools/server-manager/windows-safety').canEdit(root,serverId)}));
-    res.json(result);
-  }catch(e){
-    if(e.code==='RECOVERY_REQUIRED')return res.status(500).json({error:e.message,code:e.code});
-    const msg=String(e&&e.message||'');
-    res.status(400).json({error:CM_RESTORE_ERRORS.test(msg)?msg:'Restauration refusée : aucun fichier modifié.'});
-  }
-});
-// Vignette d'un skin installé (preview.jpg/png), pour choisir visuellement.
-app.get('/api/server-manager/skin-preview',async(req,res)=>{
-  if(!(await verifyAdmin(req)))return res.status(401).end();
-  try{
-    const found=await require('./tools/server-manager/skin-preview').findSkinPreview(require('./tools/lib/content-roots').allContentRoots(),String(req.query.car||''),String(req.query.skin||''));
-    if(!found)return res.status(404).end();
-    res.set({'Content-Type':found.type,'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});
-    return res.sendFile(found.file);
-  }catch(_){return res.status(404).end();}
 });
 
 // --- INSTALLATION DE MODS (repris du GDSP Race Manager) ---
@@ -1606,9 +1315,7 @@ async function assertCmContentInstallable(ctx){
   if(!path.isAbsolute(ctx.importRoot))throw Error('Dossier d’imports non configuré.');
   if(!path.isAbsolute(ctx.contentRoot))throw Error('Contenu Assetto Corsa non configuré.');
   if(!path.isAbsolute(ctx.backupRoot))throw Error('Dossier de sauvegarde non configuré.');
-  const pending=require('./tools/server-manager/pending-store').store(ctx.backupRoot);
   for(const id of ['local1','local2']){
-    if(await pending.has(id))throw Error('Un lancement précédent n’a pas encore été vérifié.');
     if(!(await require('./tools/server-manager/windows-safety').canEdit(ctx.root,id)))throw Error('Ferme Content Manager et arrête les deux serveurs avant d’installer un mod.');
   }
   await fs.promises.mkdir(ctx.backupRoot,{recursive:true});
@@ -1679,121 +1386,11 @@ app.post('/api/server-manager/content/rollback',async(req,res)=>{
   }catch(e){cmModsError(res,e,'Retour arrière refusé.');}
 });
 
-// --- DISTRIBUTION DES MODS MANQUANTS POUR CONTENT MANAGER ("Install missing content") ---
-function cmContentRootsFor(){return require('./tools/lib/content-roots').allContentRoots();}
-// cm_content/content.json est lu par Content Manager dans le préréglage : on ne
-// l'écrit ou ne le supprime qu'aux mêmes conditions que les INI (Windows,
-// interrupteur d'écriture, CM fermé, serveur arrêté, aucun blocage en attente),
-// après sauvegarde dans le dossier privé.
+// Dossier privé du PC serveur : journal des opérations et anciennes versions de mods.
 function cmBackupRoot(root){
   const fallback=root&&path.isAbsolute(root)?path.resolve(root,'..','gdsp-cm-backups'):'';
   return String(process.env.GDSP_AC_BACKUP_ROOT||fallback||'').trim();
 }
-async function assertCmContentJsonWritable(root,ids,backupRoot){
-  if(process.platform!=='win32')throw Error('Écriture de cm_content/content.json disponible uniquement sous Windows.');
-  if(!path.isAbsolute(backupRoot))throw Error('Dossier de sauvegarde non configuré.');
-  const pending=require('./tools/server-manager/pending-store').store(backupRoot);
-  for(const id of ids){
-    if(await pending.has(id))throw Error('Un lancement précédent n’a pas encore été vérifié.');
-    await pending.assertSafe(id);
-    if(!(await require('./tools/server-manager/windows-safety').canEdit(root,id)))throw Error('Ferme Content Manager et arrête le serveur avant d’écrire cm_content/content.json, ou décoche l’écriture automatique.');
-  }
-}
-const CM_CONTENT_JSON_ERRORS=/^(Une opération serveur est déjà en cours\.|Écriture de cm_content|Dossier de sauvegarde|Un lancement précédent|Une sauvegarde nécessite|Ferme Content Manager|Fichier cm_content|Dossier cm_content|Sauvegarde de cm_content|Vérification de cm_content)/;
-function cmModCacheDir(){
-  return process.env.GDSP_CM_MODS_CACHE_DIR
-    ?path.resolve(process.env.GDSP_CM_MODS_CACHE_DIR)
-    :require('./tools/server-manager/missing-content').defaultCacheDir(ROOT);
-}
-function resolvePublicBaseUrl(req){
-  const cfg=String(process.env.PUBLIC_SITE_URL||'').trim().replace(/\/+$/,'');
-  if(cfg)return cfg;
-  const host=(req.get('x-forwarded-host')||req.get('host')||'').split(',')[0].trim();
-  const proto=String(req.get('x-forwarded-proto')||req.protocol||'https').split(',')[0].trim()||'https';
-  return host?`${proto}://${host}`:'https://gdsp.duckdns.org';
-}
-app.get('/api/server-manager/presets/:id/missing-content',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  const contentRoots=cmContentRootsFor();
-  if(!contentRoots.length)return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
-  try{
-    const status=await require('./tools/server-manager/missing-content').inspectServerMods({
-      serverRoot:root,contentRoots,cacheDir:cmModCacheDir(),serverId:id,publicSiteUrl:resolvePublicBaseUrl(req)
-    });
-    res.json(status);
-  }catch(e){res.status(503).json({error:'Inspection des mods du serveur indisponible.'});}
-});
-app.post('/api/server-manager/presets/:id/missing-content/publish',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
-  const contentRoots=cmContentRootsFor();
-  if(!contentRoots.length)return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
-  // Écriture seulement sur demande explicite (case cochée) et interrupteur actif.
-  const wantCmJson=req.body?.writeCmContentJson===true&&process.env.GDSP_CM_WRITES_ENABLED==='1';
-  const backupRoot=cmBackupRoot(root);
-  try{
-    const result=await cmExclusive(async()=>{
-      if(wantCmJson)await assertCmContentJsonWritable(root,[id],backupRoot);
-      return require('./tools/server-manager/missing-content').publishServerMods({
-        serverRoot:root,contentRoots,cacheDir:cmModCacheDir(),serverId:id,
-        publicSiteUrl:resolvePublicBaseUrl(req),writeCmContentJson:wantCmJson,backupRoot,publicRoot:ROOT
-      });
-    });
-    res.json(result);
-  }catch(e){
-    const msg=String(e&&e.message||'');
-    res.status(400).json({error:(CM_CONTENT_JSON_ERRORS.test(msg)||/^(Ce mod dépasse|Ce mod contient trop|Dossier du mod)/.test(msg))?msg:'Préparation des archives ZIP impossible.'});
-  }
-});
-app.delete('/api/server-manager/presets/:id/missing-content',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const id=req.params.id;if(!['local1','local2','all'].includes(id))return res.status(404).json({error:'Serveur inconnu.'});
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  const removeCmJson=req.query.removeCmJson==='1'&&process.env.GDSP_CM_WRITES_ENABLED==='1';
-  const backupRoot=cmBackupRoot(root);
-  try{
-    const result=await cmExclusive(async()=>{
-      if(removeCmJson)await assertCmContentJsonWritable(root,id==='all'?['local1','local2']:[id],backupRoot);
-      return require('./tools/server-manager/missing-content').clearPublishedServerMods({
-        serverRoot:root,cacheDir:cmModCacheDir(),serverId:id,removeCmContentJson:removeCmJson,backupRoot,publicRoot:ROOT
-      });
-    });
-    res.json(result);
-  }catch(e){
-    const msg=String(e&&e.message||'');
-    res.status(400).json({error:CM_CONTENT_JSON_ERRORS.test(msg)?msg:'Impossible de vider les archives ZIP publiées.'});
-  }
-});
-app.get('/api/public/cm-mods/:serverId/:kind(cars|tracks)/:modFile',async(req,res)=>{
-  const serverId=String(req.params.serverId||'');
-  const kind=req.params.kind==='cars'?'car':'track';
-  const rawFile=String(req.params.modFile||'');
-  if(!rawFile.toLowerCase().endsWith('.zip'))return res.status(404).end();
-  const modId=rawFile.slice(0,-4);
-  const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
-  if(!root||!path.isAbsolute(root))return res.status(404).end();
-  try{
-    const found=await require('./tools/server-manager/missing-content').resolvePublishedModZip({
-      serverRoot:root,cacheDir:cmModCacheDir(),serverId,kind,id:modId
-    });
-    if(!found)return res.status(404).end();
-    res.set({
-      'Content-Type':'application/zip',
-      'Content-Disposition':`attachment; filename="${found.filename}"`,
-      'Cache-Control':'public, max-age=300',
-      'X-Content-Type-Options':'nosniff'
-    });
-    return res.sendFile(found.path);
-  }catch(_){return res.status(404).end();}
-});
 
 // --- TÉLÉMÉTRIE & BoP (application séparée, schéma `telemetry`) --------------
 // Rien de ce qui suit ne lit ni n'écrit dans le championnat : ni les événements,
@@ -1873,7 +1470,12 @@ function luaTable(obj){
   }
   return `{ ${parts.join(', ')} }`;
 }
-// --- Race Control : 4 préréglages modifiables depuis /race-control.html ---
+// Anciens liens vers le configurateur Rolling Start, remplacé par GDSP Race Control.
+app.get('/race-control.html',(_req,res)=>res.redirect(302,'/race-control/app.html'));
+// --- Race Control : 4 emplacements de script encore servis ---
+// Leur page de réglage a été retirée : les réglages se font par événement dans GDSP
+// Race Control, qui peut reprendre ceux d'un emplacement. Les URL restent valables
+// pour les serveurs déjà configurés, avec les dernières valeurs enregistrées.
 // L'URL choisie dans AssettoHosting détermine la copie servie. Le fichier Lua
 // servi n'est jamais réécrit : les valeurs sont injectées à la volée.
 const racePresets = require('./tools/race-control/presets');
@@ -1921,7 +1523,7 @@ app.get('/csp/rolling_start/:preset.lua',(req,res)=>{
   if(slot===null)return res.status(404).type('text/plain').send('-- préréglage inconnu (p1 à p4)');
   sendRacePreset(req,res,slot);
 });
-// Lecture publique : la page Race Control affiche les 4 préréglages sans session.
+// Lecture publique : GDSP Race Control reprend les réglages d'un emplacement.
 app.get('/api/race-control/presets',(_req,res)=>{
   res.set('Cache-Control','no-store');
   const store=racePresetStore.read();
@@ -1960,17 +1562,6 @@ app.post('/api/race-control/penalty',express.text({type:()=>true,limit:'32kb'}),
 app.get('/api/race-control/penalties',(req,res)=>{
   res.set('Cache-Control','no-store');
   res.json({items:racePenaltyJournal.list({limit:Number(req.query.limit)||200})});
-});
-app.put('/api/race-control/presets/:slot',async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
-  const body=req.body&&typeof req.body==='object'?req.body:{};
-  if(body.config!==undefined&&(body.config===null||typeof body.config!=='object'||Array.isArray(body.config))){
-    return res.status(400).json({error:'Le champ config doit être un objet clé/valeur.'});
-  }
-  const result=racePresetStore.save(req.params.slot,{name:body.name,label:body.label,config:body.config});
-  if(!result.ok)return res.status(result.status||400).json({error:result.error});
-  res.json({preset:{...result.preset,url:result.preset.slot===1?'/csp/rolling_start.lua':'/csp/rolling_start/p'+result.preset.slot+'.lua'},warnings:result.warnings||[]});
 });
 function resolvePublicScriptOrigin(req){
   const configured=String(process.env.PUBLIC_SITE_URL||'').trim().replace(/\/+$/,'');
@@ -2737,7 +2328,7 @@ app.get('/csp/cleanliness.lua',(req,res)=>{
 app.get(['/admin','/mobile/admin'],(req,res)=>{
   res.set('X-Robots-Tag','noindex, follow');res.set('Cache-Control','no-store');
   let html=getIndex();
-  if(req.path==='/mobile/admin')html=html.replace('</head>','<link rel="stylesheet" href="/mobile/admin.css?v=1"></head>');
+  if(req.path==='/mobile/admin')html=html.replace('</head>','<link rel="stylesheet" href="/mobile/admin.css?v=2"></head>');
   res.type('html').send(html);
 });
 // Liste blanche (tools/lib/public-files.js) : seul ce que les pages chargent est

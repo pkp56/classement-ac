@@ -1,7 +1,6 @@
 'use strict';
 // Journal des opérations CM (repris du GDSP Race Manager) : une ligne JSON par
-// action d'écriture ou de commande (enregistrement, restauration, démarrage,
-// arrêt, mods, content.json). Rangé dans le dossier privé de sauvegarde, jamais
+// action d'écriture ou de commande (événements, démarrage, arrêt, mods). Rangé dans le dossier privé de sauvegarde, jamais
 // servi tel quel. Rotation à 5 Mo : audit.jsonl, puis audit.jsonl.1 à .3.
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -54,7 +53,6 @@ function createAudit({ dataRoot }) {
 // Nom lisible de l'action à partir de la route appelée.
 function actionFor(method, routePath) {
   const p = String(routePath || '');
-  if (method === 'DELETE' && /\/missing-content$/.test(p)) return 'content-json-clear';
   if (/^\/events\/[^/]+$/.test(p) && method === 'DELETE') return 'event-delete';
   if (/^\/events\/[^/]+\/mods$/.test(p)) return method === 'DELETE' ? 'mods-unshare' : 'mods-share';
   const rules = [
@@ -65,13 +63,6 @@ function actionFor(method, routePath) {
     [/^\/servers\/[^/]+\/race2$/, 'race2'],
     [/^\/servers\/[^/]+\/profile$/, 'server-settings'],
     [/^\/servers\/[^/]+\/import$/, 'server-import'],
-    [/\/presets\/[^/]+\/save$/, 'save'],
-    [/\/presets\/[^/]+\/race2\/save$/, 'race2'],
-    [/\/presets\/[^/]+\/restore$/, 'restore'],
-    [/\/presets\/[^/]+\/start$/, 'start'],
-    [/\/presets\/[^/]+\/stop$/, 'stop'],
-    [/\/presets\/[^/]+\/reconcile-stopped$/, 'unblock'],
-    [/\/presets\/[^/]+\/missing-content\/publish$/, 'mods-publish'],
     [/\/content\/upload\/finish$/, 'mod-upload'],
     [/\/content\/extract$/, 'mod-extract'],
     [/\/content\/install$/, 'mod-install'],
@@ -92,11 +83,6 @@ function detailFor(body, action, responseBody, routePath = '') {
   if (event) out.eventId = event[1];
   if (action === 'race2' && ['time', 'laps'].includes(src.mode)) out.format = String(src.value || '').slice(0, 8) + (src.mode === 'laps' ? ' tours' : ' min');
   if (action === 'mod-install') out.replace = src.replace === true;
-  if (action === 'race2' && src.raceMode && typeof src.raceMode === 'object') out.format = String(src.raceMode.value || '').slice(0, 8) + (src.raceMode.mode === 'laps' ? ' tours' : ' min');
-  if (action === 'save') {
-    out.changes = (Array.isArray(src.configChanges) ? src.configChanges.length : 0) + (Array.isArray(src.entryChanges) ? src.entryChanges.length : 0);
-    if (typeof src.cspConfig === 'string') out.csp = true;
-  }
   if (responseBody && typeof responseBody.error === 'string') out.error = responseBody.error.slice(0, 300);
   return Object.keys(out).length ? out : null;
 }

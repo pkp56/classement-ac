@@ -1,41 +1,16 @@
-# Race Control : configurateur et script CSP
+# Script de départ lancé et Race Control
 
-Source : `GDSP_LocalTestPack` du Drive (script Lua portant la version interne
-`GDSP-RS 1.1.1`, configurateur et encodeur du même dossier). Les fichiers de
-production sont `race-control.html`, `race-control/{encoder,configurator}.js`,
-`race-control/gdsp-logo.png` et `csp/rolling_start.lua`. Le configurateur
-fonctionne dans le navigateur sans mini-serveur ni API de génération ; aucune
-option ne modifie directement un serveur AC ou les résultats du site.
-
-L'URL par défaut `https://gdsp.duckdns.org/csp/rolling_start.lua` est publique :
-le script ne doit contenir aucun secret. Le fichier manuellement placé à la
-racine `gdsp_rolling_start.lua`, s'il existe, n'est ni remplacé ni utilisé par
-cette nouvelle URL. Le Lua est servi en texte avec revalidation du cache.
-
-Générer le bloc, vérifier les options, l'ajouter aux Extra options du serveur
-CM souhaité sans effacer les autres sections (télémétrie `[SCRIPT_2]`), puis
-redémarrer ce serveur. Un chargement automatique par CSP exige une URL
-accessible aux pilotes, leur version CSP compatible et une configuration
-serveur correctement appliquée. L'application CM complémentaire n'est pas
-incluse ici ; ses fonctionnalités avancées ne sont pas garanties sans elle.
+Le script public est `csp/rolling_start.lua`. Ses réglages se font par événement
+dans GDSP Race Control (`race-control/app.html`, encodeur `race-control/encoder.js`,
+moteur `tools/race-control-engine`). L'ancien configurateur `/race-control.html` a
+été retiré et redirige vers cette page. Le script ne doit contenir aucun secret.
 
 Les détections et pénalités de jeu peuvent être activées selon les options :
 tester d'abord hors course officielle et ne pas assimiler les événements ou
 pénalités du script à une décision de commission. Le script n'a pas encore été
 validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
 
-Dans l'administration GDSP, l'onglet **Race Control** (menu
-`Événement sélectionné · Administration générale · Télémétrie · Race Control ·
-Serveurs CM`) ouvre ce configurateur, et l'adresse
-`/admin?tool=race-control` y mène directement après connexion. Le configurateur
-reste aussi accessible seul, sans compte, sur `/race-control.html` ;
-la page reste accessible par URL directe et ne contient ni mot de passe ni
-commandes de lancement. Le MOTD `$CSP0:` est généré dans le navigateur par
-compression DEFLATE (API `CompressionStream`), avec limite de 2039 octets et
-copie désactivée au-delà. Le MOTD est une alternative au bloc CSP : vérifier
-au préalable la configuration et le message existants avant remplacement.
-
-## 4 préréglages servis (URL choisie dans AssettoHosting)
+## 4 anciens emplacements, encore servis
 
 `tools/race-control/presets.js` porte les 4 emplacements. Le site sert :
 
@@ -55,16 +30,16 @@ au préalable la configuration et le message existants avant remplacement.
 - Les valeurs sont validées côté serveur (énumérations, bornes, longueurs,
   refus des guillemets et antislashs) : une entrée invalide est un `400`, pas un
   Lua cassé chez 30 pilotes.
-- Écriture : `PUT /api/race-control/presets/:slot`, réservée à l'administrateur
-  du site (cookie de session + CSRF, comme le reste de l'administration).
-  Lecture : `GET /api/race-control/presets`, publique, sans secret.
+- Plus d'écriture depuis le site : les dernières valeurs restent servies.
+  Lecture : `GET /api/race-control/presets`, publique, sans secret ; l'éditeur
+  d'événement s'en sert pour reprendre les réglages d'un emplacement.
 - Fichier privé : `data/race-control-presets.json` (hors Git), surchargeable par
   `RC_PRESETS_FILE`. Une entrée corrompue est isolée : les trois autres
   emplacements restent servis.
 
 ## Pace car fantôme (GDSP-RS 1.5.0)
 
-- Dans « 3 bis », choisis **Voiture fantôme** et le modèle dans la liste
+- Dans les réglages du script de l'événement, choisis **Voiture fantôme** et le modèle dans la liste
   (tirée du dossier `content/cars` du PC, comme pour le pace car IA).
 - Pendant la formation, la mise en grille et la neutralisation, le script
   dessine ce modèle à la position du pace car virtuel (vitesse `paceKmh`).
@@ -79,7 +54,7 @@ au préalable la configuration et le message existants avant remplacement.
   ce fichier, puis les `.kn5` du dossier si CSP permet de le lister, puis
   `<modèle>.kn5` et le nom sans `ks_`.
 - **Chaque pilote doit avoir installé le modèle avant de rejoindre** (mod à
-  télécharger). Sans lui, il ne voit que la flèche PACE ; la page « En place »
+  télécharger). Sans lui, il ne voit que la flèche PACE ; GDSP Race Control
   affiche « Pace car fantôme introuvable » si le pilote qui envoie l'état ne l'a pas.
 - Commande chat admin : `!rs aipace ghost <modèle>`.
 
@@ -103,15 +78,14 @@ au préalable la configuration et le message existants avant remplacement.
   (hors Git, `RC_PENALTIES_FILE`), sans doublon (pilote, serveur, séance,
   numéro) et au plus 30 envois par minute et par adresse.
   `GET /api/race-control/penalties?limit=` est public.
-- Elles apparaissent sous « Dernières pénalités en jeu » sur
-  `/race-control.html` et dans l'onglet **Commission** de l'admin. Les pénalités
+- Elles apparaissent dans l'onglet Journal de GDSP Race Control et dans l'onglet **Commission** de l'admin. Les pénalités
   en temps et les DQ portent la mention **à reporter** : le script ne modifie
   pas les résultats du site, la Commission les reporte dans le classement.
 - Comme l'état, ces données sont déclarées par le script (sans jeton).
 
-## Page « En place » (GDSP-RS 1.3.0)
+## « Script en place » (GDSP-RS 1.3.0)
 
-La carte **En place sur les serveurs**, en haut de `/race-control.html`, montre
+Les cartes de l'onglet Serveurs de GDSP Race Control montrent
 ce que le script applique vraiment sur chaque serveur, AssettoHosting comme CM.
 
 - Le site ajoute en fin de script servi la table globale `__GDSP_RS_SERVED__` :
@@ -124,9 +98,7 @@ ce que le script applique vraiment sur chaque serveur, AssettoHosting comme CM.
   actifs dans la séance (départ lancé, faux départs, cuts), réglages effectifs
   et `penaltyNative` (`ok` si le jeu a accepté une pénalité, `absent` si la
   fonction CSP n'existe pas).
-- La page compare l'empreinte à celle de l'emplacement enregistré
-  (« Réglages à jour » ou « redémarre ce serveur ») et liste les valeurs
-  appliquées qui diffèrent de l'emplacement.
+- La page compare l'empreinte à celle de l'événement enregistré.
 - `GET /api/race-control/status` est public, comme les réglages. Le site garde
   la dernière photo de 30 serveurs au plus, 7 jours, dans
   `data/race-control-status.json` (hors Git, `RC_STATUS_FILE`), sans adresse IP.
@@ -190,29 +162,12 @@ sécurité** réglé depuis Race Control. Si le peloton est encore arrêté, le 
 car garde une allure de formation douce (40 km/h maximum). `aiPaceFollow = 0`
 revient à une vitesse fixe.
 
-### Modèle de voiture et livraison depuis Race Control
+### Limites
 
-La section « 3 bis. Pace Car IA » du configurateur propose :
+`aiPaceModel` sert aussi de critère de sélection : il évite de piloter par erreur
+une voiture de pilote portant le même nom que la pace car. La place `[CAR_xx]` de
+la pace car s'ajoute comme une voiture ordinaire de l'événement.
 
-- un champ **Modèle de voiture** (ID du dossier `content/cars`), accessible
-  aussi en liste avec le bouton **Charger les voitures du serveur** : ce bouton
-  lit l'inventaire déjà exposé par l'API administrateur
-  (`/api/server-manager/inventory`, protégée par la connexion admin) et remplit
-  la liste des modèles et des skins disponibles ;
-- un champ **Skin** facultatif (les options CSP du type `skin/option` sont
-  ramenées à l'identifiant de skin seul) ;
-- un numéro de place `[CAR_xx]` et un nom de pilote affiché ;
-- **deux blocs séparés à copier**, jamais mélangés : d'abord la place
-  `[CAR_xx]` pour `entry_list.ini`, puis les options CSP pour
-  `csp_extra_options.ini`, et une marche à suivre repliable. Aucun commentaire
-  `#` n'est inséré dans ces blocs : ce format n'est pas garanti comme
-  commentaire dans les fichiers INI lus par le serveur AC.
-
-**Aucun fichier serveur n'est modifié automatiquement** : le bloc est copié
-puis collé par l'administrateur, ce qui évite d'altérer une grille de course ou
-une configuration existante sans relecture. `aiPaceModel` sert aussi de critère
-de sélection dans le script : il évite de piloter par erreur une voiture de
-pilote portant le même nom que la pace car.
 - Limite connue : sur DSP, seule la première voiture de l'index CSP est pilotée
   par le client ; les appels `setCarAutopilot` sans index visent la voiture
   locale. Le réglage reste donc à valider en conditions réelles multi-pilotes,
@@ -253,7 +208,7 @@ c'est expérimental et à réserver à un serveur isolé.
 
 ### Faire conduire la pace car par une IA, sans prendre de place de pilote
 
-Le bloc `entry_list.ini` généré contient désormais `AI=fixed`. Deux cas, très
+`AI=fixed` peut être ajouté à la main à la place de la pace car. Deux cas, très
 différents :
 
 | Serveur | `AI=fixed` | Résultat |

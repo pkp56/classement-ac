@@ -4532,12 +4532,13 @@ async function saveRemote(){
 
 // Onglets atteignables par un lien direct /admin?tool=… (mêmes entrées que le
 // menu Administration) : les liens partagés n'ouvrent que ces écrans connus.
-const ADMIN_LINK_TOOLS=['desk','general','telemetry','servers','race-control'];
-// Lit /admin?tool=servers et renvoie l'onglet demandé, sinon ''.
+const ADMIN_LINK_TOOLS=['desk','general','telemetry','race-control'];
+// Lit /admin?tool=race-control et renvoie l'onglet demandé, sinon ''. L'ancien
+// onglet « servers » est remplacé par GDSP Race Control.
 function adminToolFromQuery(search){
   try{
     const value=new URLSearchParams(String(search||'')).get('tool');
-    return ADMIN_LINK_TOOLS.includes(value)?value:'';
+    return value==='servers'?'race-control':ADMIN_LINK_TOOLS.includes(value)?value:'';
   }catch(_){return '';}
 }
 
@@ -5177,10 +5178,10 @@ function scheduleTableScrollHints(){
 if(typeof window.addEventListener==='function')window.addEventListener('resize',scheduleTableScrollHints,{passive:true});
 
 // ---------- RENDER ----------
-// Outils d'administration (assets/site-admin.js + éditeur des serveurs CM) :
+// Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/server-manager-editor.js?v=30','/assets/site-admin.js?v=29'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=30'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

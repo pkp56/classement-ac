@@ -1,13 +1,9 @@
 'use strict';
-// Catalogue strictement en lecture seule. Rien ne peut démarrer ou arrêter un
+// Lecture seule des préréglages CM, pour en reprendre nom, ports et mots de passe. Rien ne peut démarrer ou arrêter un
 // processus, ni modifier les fichiers. Le chemin est choisi côté administrateur
 // système, jamais à partir des données d'une requête HTTP.
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const crypto=require('node:crypto');
-const draft=require('./draft');
-const {inspectEntries}=require('./entry-list');
-const {inspectExtra}=require('./ini');
 const IDS=Object.freeze({local1:'SERVER_00',local2:'SERVER_01'});
 const MAX=1024*1024;
 // Messages précis, sans chemin ni contenu : l'administrateur doit savoir quoi
@@ -38,11 +34,4 @@ async function readFiles(root,id){
  const config=await checkedRead(presetPath,'server_cfg.ini'),entry=await checkedRead(presetPath,'entry_list.ini');
  return {config,entry};
 }
-async function readPreset(root,id){
- const {config,entry}=await readFiles(root,id);
- let safe,extra,slots;
- try{safe=draft.inspect(config);extra=inspectExtra(config);}catch(e){throw refuse('server_cfg.ini : '+e.message);}
- try{slots=inspectEntries(entry);}catch(e){throw refuse('entry_list.ini : '+e.message);}
- return {id,revision:safe.revision,entryRevision:crypto.createHash('sha256').update(entry,'utf8').digest('hex'),settings:safe.settings,extra,slots};
-}
-module.exports={readPreset,readFiles};
+module.exports={readFiles};

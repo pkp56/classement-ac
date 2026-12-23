@@ -540,7 +540,7 @@
   function menuView(session,canInstall){
     const connected=!!session?.authenticated;
     return `<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Menu</h1>`
-      +`<section class="panel menu-admin"><div class="card-head"><div class="eyebrow">Administration</div><span class="pill ${connected?'pill-ok':''}">${connected?'Connecté · admin':session?'Non connecté':'Connexion à vérifier'}</span></div>${menuRow('#service=admin','shield','Administration','Mise à jour du site, outils, connexion',false,'dark')}${menuRow('#service=servers','server','Serveurs AC','Démarrer, arrêter, préparer la course 2')}${menuRow('#service=telemetry','gauge','Télémétrie','Tours mesurés, synthèse globale')}</section>`
+      +`<section class="panel menu-admin"><div class="card-head"><div class="eyebrow">Administration</div><span class="pill ${connected?'pill-ok':''}">${connected?'Connecté · admin':session?'Non connecté':'Connexion à vérifier'}</span></div>${menuRow('#service=admin','shield','Administration','Mise à jour du site, outils, connexion',false,'dark')}${menuRow('/race-control/app.html','server','GDSP Race Control','Serveurs, événements, mods, course 2')}${menuRow('#service=telemetry','gauge','Télémétrie','Tours mesurés, synthèse globale')}</section>`
       +`<section class="panel">${menuRow('/commission','scale','Commission de course','Signaler ou examiner un incident',true,'gold')}${menuRow('/','monitor','Site complet','Version ordinateur de GDSP',true,'paper')}</section>`
       +`<section class="panel"><h2>Installer l’application</h2><p class="muted">Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${canInstall?`<button class="btn" type="button" data-install>${icon('download',18)} Installer GDSP</button>`:''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
   }
@@ -602,9 +602,9 @@
     if(!response.ok)throw new Error(data.error||'Service indisponible.');
     return data;
   }
-  // Écrans d'administration (serveurs CM, mise à jour du PC) : chargés à la
-  // première ouverture de Menu → Serveurs ou Menu → Administration seulement.
-  const MOBILE_ADMIN_SRC='/mobile/mobile-admin.js?v=2';
+  // Écran d'administration (mise à jour du PC) : chargé à la première
+  // ouverture de Menu → Administration seulement.
+  const MOBILE_ADMIN_SRC='/mobile/mobile-admin.js?v=3';
   let mobileAdmin=null,mobileAdminPromise=null;
   function loadMobileAdmin(){
     if(mobileAdmin)return Promise.resolve(mobileAdmin);
@@ -736,7 +736,8 @@
           html=views.circuitView(ev,base)+(unavailable?'<p class="error">Fiches historiques indisponibles : réessaie avec une connexion.</p>':'');
         }
       }else if(view&&view[1]==='servers'){
-        html=await (await loadMobileAdmin()).serversPage();
+        // Ancien écran Serveurs : les liens enregistrés mènent à GDSP Race Control.
+        location.replace('/race-control/app.html');return;
       }else if(view&&view[1]==='admin'){
         html=await (await loadMobileAdmin()).adminPage();
       }else if(tab==='live'){
@@ -795,7 +796,7 @@
         let session=null;try{session=window.gdspAuth?await window.gdspAuth.session():null;}catch(_){session=null;}
         html=menuView(session,!!installPrompt);
       }
-      if(version===serial){content.innerHTML=html;if(mobileAdmin&&view)mobileAdmin.afterRender(view[1]);if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
+      if(version===serial){content.innerHTML=html;if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
     }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
     finally{if(version===serial){if(liveActive)liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
@@ -854,7 +855,6 @@
     if(event.target.matches?.('[data-live-map]'))liveMapOpen=!!event.target.open;
   },true);
   content.addEventListener('change',event=>{
-    if(mobileAdmin&&mobileAdmin.change(event))return;
     if(event.target.matches?.('[data-live-source]')){setLiveSource(event.target.value);show();return;}
     const select=event.target.closest('[data-livery-select]');if(!select)return;
     const container=select.closest('.livery'),image=container?.querySelector('[data-livery-image]'),note=container?.querySelector('[data-image-missing]');

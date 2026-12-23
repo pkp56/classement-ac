@@ -7,7 +7,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { buildModZip, detectOfficialKunosContent, locateModDir, readModVersion } = require('../server-manager/missing-content');
+const { buildModZip, detectOfficialKunosContent, locateModDir, readModVersion } = require('../server-manager/mods/mod-zip');
 
 const FREE_MARGIN = 2 * 1024 ** 3;
 const VALID_KEY = /^(car|track)-(?!\.)(?!.*\.\.)[a-zA-Z0-9_. -]{1,120}$/;

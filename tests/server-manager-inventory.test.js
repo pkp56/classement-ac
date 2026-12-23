@@ -28,3 +28,22 @@ test('Deux racines : fusion par identifiant, variantes et skins, sans masquer un
  assert.deepEqual(result.cars,[{id:'car_a',skins:['blue','red']},{id:'car_b',skins:[]}]);
  await assert.rejects(inventory(a,path.join(base,'absent')));
 });
+
+test('Voitures et skins avec points ou espaces, réparties sur plusieurs dossiers de contenu', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const { inventory } = require('../tools/server-manager/inventory');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gdsp-dots-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+  const primaryRoot = path.join(dir, 'primary');
+  const secondaryRoot = path.join(dir, 'secondary');
+  await fs.mkdir(path.join(primaryRoot, 'cars', 'ksk_peugeot_205_gti', 'skins', '01.blanc'), { recursive: true });
+  await fs.mkdir(path.join(primaryRoot, 'tracks', 'charade_spc'), { recursive: true });
+  // Voiture nouvellement installée avec un point dans le nom et dans un 2e dossier (AC_CONTENT_ROOTS)
+  await fs.mkdir(path.join(secondaryRoot, 'cars', 'b16v_peugeot_405_mi16_gr.a', 'skins', '01 red'), { recursive: true });
+
+  const inv = await inventory(primaryRoot, '', [secondaryRoot, path.join(dir, 'missing-drive')]);
+  assert.deepEqual(inv.cars.map(c => c.id), ['b16v_peugeot_405_mi16_gr.a', 'ksk_peugeot_205_gti']);
+  assert.deepEqual(inv.cars[0].skins, ['01 red']);
+  assert.deepEqual(inv.cars[1].skins, ['01.blanc']);
+});

@@ -142,7 +142,6 @@ test('journal : actions Race Control nommées, sans mot de passe', () => {
   assert.equal(actionFor('DELETE', '/events/lola'), 'event-delete');
   assert.equal(actionFor('DELETE', '/events/lola/mods'), 'mods-unshare');
   assert.equal(actionFor('PUT', '/servers/local2/profile'), 'server-settings');
-  assert.equal(actionFor('POST', '/presets/local1/start'), 'start');
   const d = detailFor({ name: 'CM2', password: 'chut', adminPassword: 'chut2' }, 'server-settings', { ok: true }, '/servers/local2/profile');
   assert.deepEqual(d, { name: 'CM2' });
   assert.deepEqual(detailFor(undefined, 'event-delete', null, '/events/lola'), { eventId: 'lola' });

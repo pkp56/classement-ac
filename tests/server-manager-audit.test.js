@@ -36,18 +36,16 @@ test('des écritures simultanées ne se mélangent pas', async () => {
 });
 
 test('les routes d’écriture sont nommées, les autres ignorées', () => {
-  assert.equal(actionFor('POST', '/presets/local1/save'), 'save');
-  assert.equal(actionFor('POST', '/presets/local2/stop'), 'stop');
-  assert.equal(actionFor('POST', '/presets/local1/restore'), 'restore');
+  assert.equal(actionFor('POST', '/events'), 'event-save');
+  assert.equal(actionFor('POST', '/servers/local2/stop'), 'stop');
   assert.equal(actionFor('POST', '/content/install'), 'mod-install');
-  assert.equal(actionFor('DELETE', '/presets/local1/missing-content'), 'content-json-clear');
-  assert.equal(actionFor('POST', '/presets/local1/preview'), null);
-  assert.equal(actionFor('POST', '/presets/local1/inconnu'), null);
+  assert.equal(actionFor('POST', '/servers/local1/race2/preview'), null);
+  assert.equal(actionFor('POST', '/servers/local1/inconnu'), null);
 });
 
 test('le détail ne garde que des champs courts, jamais le contenu des fichiers', () => {
-  const detail = detailFor({ configChanges: [{ key: 'PASSWORD', value: 'secret' }], entryChanges: [], cspConfig: '[SCRIPT_1]', name: 'local1-1', password: 'x' }, 'save', { error: 'Ferme Content Manager.' });
-  assert.deepEqual(detail, { name: 'local1-1', changes: 1, csp: true, error: 'Ferme Content Manager.' });
+  const detail = detailFor({ name: 'Lola', track: 'monza', rules: { password: 'secret' }, welcome: '[SCRIPT_1]', password: 'x' }, 'event-save', { error: 'Circuit manquant.' });
+  assert.deepEqual(detail, { name: 'Lola', track: 'monza', error: 'Circuit manquant.' });
   assert.doesNotMatch(JSON.stringify(detail), /secret|SCRIPT/);
   assert.deepEqual(detailFor({ folder: 'pack', kind: 'cars', id: 'ks_a', replace: true }, 'mod-install'), { folder: 'pack', kind: 'cars', id: 'ks_a', replace: true });
 });

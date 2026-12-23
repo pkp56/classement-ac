@@ -99,7 +99,7 @@ test('Race Control : noms d’URL acceptés, tout le reste en 404', () => {
   }
 });
 
-test('Race Control : /csp/rolling_start/pN.lua sert chaque emplacement, PUT réservé à l’admin', async (t) => {
+test('Race Control : /csp/rolling_start/pN.lua sert chaque emplacement, sans écriture possible', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-rc-http-'));
   const presetsFile = path.join(dir, 'presets.json');
   const store = presets.createPresetStore({ file: presetsFile });
@@ -157,82 +157,14 @@ test('Race Control : /csp/rolling_start/pN.lua sert chaque emplacement, PUT rés
   const p5 = await fetch(base + '/csp/rolling_start/p5.lua');
   assert.equal(p5.status, 404);
 
-  // Écriture sans session administrateur : refusée, fichier inchangé.
+  // Plus d'écriture : les emplacements restent servis avec leurs dernières valeurs.
   const put = await fetch(base + '/api/race-control/presets/3', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ config: { paceKmh: 60 } })
   });
-  assert.equal(put.status, 401);
+  assert.notEqual(put.status, 200);
   assert.deepEqual(presets.createPresetStore({ file: presetsFile }).get(3).config, {});
-
-  // Config qui n'est pas un objet : 400 avant toute écriture (toujours sans session).
-  const badBody = await fetch(base + '/api/race-control/presets/3', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ config: [1, 2, 3] })
-  });
-  assert.equal(badBody.status, 401);
-});
-
-test('Race Control : la page propose les 4 emplacements, en choisit un et le protège des modifications sans session', () => {
-  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
-  const client = fs.readFileSync(path.join(root, 'race-control/presets-client.js'), 'utf8');
-
-  // La page charge le client des préréglages ET la session admin (CSRF), sans
-  // laquelle l'enregistrement serait refusé avec un message incompréhensible.
-  assert.match(html, /<script src="\/assets\/admin-session\.js"><\/script>/);
-  assert.match(html, /<script src="\/race-control\/presets-client\.js"><\/script>/);
-  assert.match(html, /id="rcPresetsList"/);
-  assert.match(html, /id="savePresetBtn"/);
-  assert.match(html, /id="rcPresetName"/);
-
-  // Les 4 URL publiques sont annoncées, y compris la compatibilité du slot 1.
-  assert.match(client, /s === 1 \? '\/csp\/rolling_start\.lua' : '\/csp\/rolling_start\/p' \+ s \+ '\.lua'/);
-
-  // Un 401 n'est jamais présenté comme une panne : on dit quoi faire.
-  assert.match(client, /res\.status === 401[\s\S]{0,160}session administrateur requise/);
-  // Pas d'écriture sans confirmation, ni écrasement silencieux.
-  assert.match(client, /confirm\('Remplacer les valeurs de l’emplacement/);
-  // L'URL choisie part bien dans le même champ que le snippet existant.
-  assert.match(client, /document\.getElementById\('scriptUrl'\)[\s\S]{0,200}input\.value = rcPresetPageUrl\(slot\)/);
-  // Le nom du snippet AssettoHosting n'est jamais écrasé par le nom interne.
-  assert.match(client, /label: snippetName/);
-});
-
-test('Race Control : les 4 snippets AssettoHosting tiennent en 2 lignes et n’exigent rien d’autre', () => {
-  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
-  const configurator = fs.readFileSync(path.join(root, 'race-control/configurator.js'), 'utf8');
-
-  // Mode minimal affiché et coché par défaut ; mode instantané toujours offert.
-  assert.match(html, /id="snippetModeMinimal"[^>]*checked/);
-  assert.match(html, /id="snippetModeSnapshot"/);
-  assert.match(html, /2 lignes, les valeurs viennent du site/);
-
-  // Le minimal est réduit à la section et à l'URL du script.
-  assert.match(configurator, /match\(\/\^\\\[SCRIPT_\\d\+\\\]\\nSCRIPT=\[\^\\n\]\+\/m\)/);
-
-  // Aucune ligne de commentaire ajoutée au bloc copié (AH n'analyse pas `#`).
-  const snippet = configurator.slice(configurator.indexOf('function buildSnippetText'), configurator.indexOf('function updateSnippetModeHint'));
-  assert.doesNotMatch(snippet, /'# /, 'pas de commentaire ajouté au snippet');
-});
-
-test('Race Control : blocs AssettoHosting prêts à coller, sans faute de recopie possible', () => {
-  const html = fs.readFileSync(path.join(root, 'race-control.html'), 'utf8');
-  const client = fs.readFileSync(path.join(root, 'race-control/presets-client.js'), 'utf8');
-
-  // Boutons de copie en masse + par emplacement.
-  assert.match(html, /id="copyAllSectionsBtn"/);
-  assert.match(html, /id="copyAllNamesBtn"/);
-  assert.match(client, /data-rc-action="copy-block"/);
-
-  // Le bloc est construit à partir des seules URL servies : la faute de frappe
-  // constatée en production (`rolling_start.lua.p1.lua`) ne peut plus arriver.
-  assert.match(client, /return '\[SCRIPT_' \+ slot \+ '\]\\nSCRIPT=' \+ rcPresetPageUrl\(slot\) \+ '\\n'/);
-
-  // Le presse-papiers n'est jamais le seul chemin : le bloc s'affiche aussi.
-  assert.match(client, /function rcCopyText/);
-  assert.match(client, /rcPresetSetStatus\(doneMessage \+ '\\n' \+ text/);
 });
 
 test('Validation serveur alignée sur le Lua et sur les défauts de la page', () => {
