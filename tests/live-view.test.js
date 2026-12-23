@@ -46,3 +46,29 @@ test('En-têtes : déplacement et redimensionnement persistent malgré les mises
  assert.equal(JSON.parse(storage['gdsp-live-columns-v1'])[0].width,250);assert.match(panel.innerHTML,/width:250px/);
  panel.listeners.pointerdown(event(handle,200));panel.listeners.pointermove(event(handle,900));panel.listeners.pointercancel(event(handle,900));assert.equal(JSON.parse(storage['gdsp-live-columns-v1'])[0].width,250);assert.match(panel.innerHTML,/width:250px/);
 });
+
+test('Visiteurs : aucun détail technique ; administrateur connecté : affichage complet',async()=>{
+ const page=fs.readFileSync(path.join(__dirname,'../live-timing.html'),'utf8');
+ for(const id of ['pitHint','copyCmd'])assert.match(page,new RegExp('class="[^"]*admin-only[^"]*" id="'+id+'"'));
+ assert.match(page,/<div class="panel admin-only"[^>]*>\s*<h3>Diagnostic/);
+ assert.equal((page.match(/<details class="admin-only"[^>]*><summary>Nettoyer/g)||[]).length,2);
+ const code=page.slice(page.lastIndexOf('<script>')+8,page.lastIndexOf('</script>')).replace('})();',"window.__liveTest={render:render};})();");
+ const run=async session=>{
+  const elements=new Map(),classes=new Set(),get=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',style:{},dataset:{},addEventListener(){}});return elements.get(id);};
+  class Source{addEventListener(){} close(){}}
+  const offline={status:{status:'offline',mode:'acsp',error:'EADDRINUSE',udp:{host:'127.0.0.1'}},server:{},session:{},cars:[],updatedAt:new Date().toISOString(),events:[{kind:'error',text:'Erreur UDP : EADDRINUSE'},{kind:'info',text:'Écoute ACSP sur UDP 12000'},{kind:'session',text:'Fin de session — C:\\AC\\results\\race.json'},{kind:'lap',text:'Alice — tour 1:30.000'}]};
+  const sandbox={localStorage:{getItem:()=>null,setItem(){}},document:{getElementById:get,body:{classList:{add:c=>classes.add(c)}}},location:{search:'',origin:'https://example.test',href:'https://example.test/live-timing'},history:{replaceState(){}},navigator:{},URL,URLSearchParams,EventSource:Source,setInterval(){},setTimeout(){},console,gdspAuth:{session},fetch:async url=>({ok:true,headers:{get:()=>'application/json'},json:async()=>url.includes('/api/live/config')?{localSources:[],httpSources:[{index:0,url:'http://203.0.113.7:8081',name:'Serveur 1'}],udp:{listenPort:12000,serverPort:12001}}:url.includes('/api/live/sessions')?{history:true,sessions:[]}:offline})};
+  sandbox.window=sandbox;vm.createContext(sandbox);vm.runInContext(code,sandbox);await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  return {get,classes};
+ };
+ for(const session of [async()=>({authenticated:false}),async()=>{throw Error('panne');}]){
+  const {get,classes}=await run(session);
+  assert.equal(classes.has('is-admin'),false);
+  assert.equal(get('bannerTitle').textContent,'Pas de direct pour le moment');assert.doesNotMatch(get('bannerBody').innerHTML,/UDP|server_cfg|EADDRINUSE/);
+  assert.match(get('feed').innerHTML,/Alice/);assert.match(get('feed').innerHTML,/Fin de session</);assert.doesNotMatch(get('feed').innerHTML,/UDP|results/);
+  assert.match(get('sourceSelect').innerHTML,/Serveur 1/);assert.doesNotMatch(get('sourceSelect').innerHTML,/203\.0\.113\.7/);
+ }
+ const {get,classes}=await run(async()=>({authenticated:true,csrfToken:'x'}));
+ assert.equal(classes.has('is-admin'),true);assert.match(get('bannerBody').innerHTML,/server_cfg\.ini/);
+ assert.match(get('feed').innerHTML,/Erreur UDP/);assert.match(get('feed').innerHTML,/race\.json/);assert.match(get('sourceSelect').innerHTML,/203\.0\.113\.7/);
+});
