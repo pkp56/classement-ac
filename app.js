@@ -1613,15 +1613,16 @@ app.get('/api/server-manager/content/imports',async(req,res)=>{
   const mods=require('./tools/server-manager/mods/imports');
   try{
     const ready=path.isAbsolute(ctx.importRoot)&&fs.existsSync(ctx.importRoot);
+    const winrar=await require('./tools/server-manager/mods/winrar').findWinRar();
     res.json({
-      importRoot:ctx.importRoot,importRootReady:ready,writesEnabled:cmModsWritable(),
-      archives:ready?await mods.listArchives(ctx.importRoot):[],
+      importRoot:ctx.importRoot,importRootReady:ready,writesEnabled:cmModsWritable(),winrar:{ready:winrar.ready,version:winrar.version||'',reason:winrar.reason||''},
+      archives:ready?await mods.listArchives(ctx.importRoot,winrar):[],
       imports:ready?await mods.markInstalled(await mods.listImports(ctx.importRoot),ctx.contentRoot):[],
       history:path.isAbsolute(ctx.backupRoot)?await require('./tools/server-manager/mods/mod-replace').listHistory({dataRoot:ctx.backupRoot}):[]
     });
   }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
 });
-require('./tools/server-manager/mods/upload').mountModUploads(app,{verifyAdmin,writable:cmModsWritable,context:cmModsContext,exclusive:cmExclusive,onError:cmModsError});
+require('./tools/server-manager/mods/upload').mountModUploads(app,{verifyAdmin,writable:cmModsWritable,context:cmModsContext,exclusive:cmExclusive,onError:cmModsError,winrar:()=>require('./tools/server-manager/mods/winrar').findWinRar()});
 app.post('/api/server-manager/content/extract',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
@@ -1630,7 +1631,7 @@ app.post('/api/server-manager/content/extract',async(req,res)=>{
   if(!ctx||!path.isAbsolute(ctx.importRoot))return res.status(503).json({error:'Dossier d’imports non configuré.'});
   const file=String(req.body?.file||'');
   if(!file||req.body?.confirmation!==file)return res.status(400).json({error:'Confirme l’archive à extraire.'});
-  try{res.json(await cmExclusive(()=>require('./tools/server-manager/mods/imports').extractImport({importRoot:ctx.importRoot,file})));}
+  try{res.json(await cmExclusive(async()=>require('./tools/server-manager/mods/imports').extractImport({importRoot:ctx.importRoot,file,winrar:await require('./tools/server-manager/mods/winrar').findWinRar()})));}
   catch(e){cmModsError(res,e,'Extraction refusée : archive intacte.');}
 });
 app.post('/api/server-manager/content/install',async(req,res)=>{

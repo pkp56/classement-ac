@@ -1032,7 +1032,7 @@ async function loadCmMods(){
     parts.push(`<p class="note">Dossier d’imports : <code>${esc(data.importRoot||'non configuré')}</code>${data.importRootReady?'':' (introuvable : crée-le ou renseigne <code>GDSP_CM_IMPORT_ROOT</code>)'}</p>`);
     if(!data.writesEnabled)parts.push('<p class="note">Installation désactivée : active <code>GDSP_CM_WRITES_ENABLED=1</code> sur le PC serveur.</p>');
     const archives=Array.isArray(data.archives)?data.archives:[];
-    parts.push('<h4>Archives déposées</h4>'+(archives.length?`<table style="width:100%"><tbody>${archives.map(a=>`<tr><td><code>${esc(a.file)}</code></td><td>${esc(formatModBytes(a.size))}</td><td>${a.supported?`<button type="button" class="btn secondary small" data-cm-extract="${esc(a.file)}"${dis}>Extraire</button>`:'<span class="tag">Format non pris en charge : recompresse en .zip</span>'}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucune archive.</p>'));
+    parts.push('<h4>Archives déposées</h4>'+(archives.length?`<table style="width:100%"><tbody>${archives.map(a=>`<tr><td><code>${esc(a.file)}</code></td><td>${esc(formatModBytes(a.size))}</td><td>${a.supported?`<button type="button" class="btn secondary small" data-cm-extract="${esc(a.file)}"${dis}>Extraire</button>`:`<span class="tag">${esc(a.reason||'Format non pris en charge : recompresse en .zip')}</span>`}</td></tr>`).join('')}</tbody></table>`:'<p class="note">Aucune archive.</p>'));
     const imports=Array.isArray(data.imports)?data.imports:[];
     const rows=[];
     for(const imp of imports){

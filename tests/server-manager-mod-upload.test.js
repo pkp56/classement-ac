@@ -65,7 +65,9 @@ test('envois refusés : sans admin, pas un zip, trop gros, disque plein', async 
   assert.equal((await s.put(q, 0, Buffer.alloc(100), { 'x-admin': '0' })).code, 401);
   assert.match((await s.put(q, 0, Buffer.alloc(100))).error, /pas une archive/);
   assert.match((await s.put(q, 0, carZip('ks_mod_car'))).error, /invalide/, 'plus long que la taille annoncée');
-  assert.match((await s.status({ name: 'x.rar', size: 100 })).error, /\.zip/);
+  assert.match((await s.status({ name: 'x.tar', size: 100 })).error, /\.7z/);
+  assert.match((await s.status({ name: 'x.rar', size: 100 })).error, /WinRAR est introuvable/);
+  assert.match((await s.status({ name: 'x.part1.rar', size: 100 })).error, /plusieurs parties/);
   assert.match((await s.status({ name: 'x.zip', size: 4 * 1024 ** 3 })).error, /3 Go/);
   assert.deepEqual(await fs.readdir(s.importRoot), []);
   const plein = createUploads({ importRoot: s.importRoot, freeBytes: async () => 1024 });

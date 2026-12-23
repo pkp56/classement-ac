@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const archive = require('./archive');
+const { extractWithWinRar } = require('./winrar');
 
 // Identifiant de mod AC : lettres, chiffres, _ - et points (ex. `rss_formula_hybrid_2023.x`),
 // sans point en tête ni en fin (Windows) et sans `..`.
@@ -15,8 +16,12 @@ const VALID_ID = /^(?!\.)(?!.*\.\.)[a-zA-Z0-9_.-]{1,120}(?<!\.)$/;
 // Dossier d'import (nom tiré de l'archive) : volontairement plus strict.
 const VALID_FOLDER = /^[a-zA-Z0-9_-]{1,120}$/;
 // Nom d'archive accepté dans imports/ : volontairement strict, pas d'espace,
-// pas de point en tête (fichiers cachés), extension .zip en dernier.
-const VALID_ARCHIVE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}\.zip$/i;
+// pas de point en tête (fichiers cachés), extension connue en dernier.
+const VALID_ARCHIVE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}\.(?:zip|rar|7z)$/i;
+const NEEDS_WINRAR = /\.(?:rar|7z)$/i;
+// Le lecteur ZIP intégré charge l'archive en mémoire, et Node ne lit pas plus de
+// 2 Gio d'un coup : les gros .zip passent par WinRAR quand il est là.
+const BIG_ZIP = 1024 ** 3, MAX_BUILTIN_ZIP = 2 * 1024 ** 3 - 1;
 
 async function dirs(parent, valid = VALID_ID) {
   let items;
@@ -161,15 +166,16 @@ async function install({ importRoot, contentRoot, folder, kind, id, existingBack
   return { kind, id, installedAt: new Date().toISOString() };
 }
 
-/** Liste les archives déposées dans imports/, avec leur support. */
-async function listArchives(importRoot) {
+/** Liste les archives déposées dans imports/, avec leur support. `winrar` : résultat de findWinRar(). */
+async function listArchives(importRoot, winrar = null) {
   let items;
   try { items = await fs.readdir(importRoot, { withFileTypes: true }); }
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   const out = [];
   for (const item of items) {
     if (!item.isFile() || item.isSymbolicLink()) continue;
-    const supported = archive.isZip(item.name);
+    const external = NEEDS_WINRAR.test(item.name);
+    const supported = archive.isZip(item.name) || (external && !!winrar && winrar.ready);
     const other = /\.(7z|rar|tar|gz|bz2|xz)$/i.test(item.name);
     if (!supported && !other) continue;
     const info = await fs.lstat(path.join(importRoot, item.name));
@@ -177,6 +183,7 @@ async function listArchives(importRoot) {
       file: item.name,
       size: info.size,
       supported,
+      ...(external && !supported ? { reason: winrar && winrar.reason || 'WinRAR est introuvable sur le PC serveur.' } : {}),
       target: supported ? path.basename(item.name, path.extname(item.name)) : null
     });
   }
@@ -212,14 +219,14 @@ async function isEmptyTree(dir) {
 }
 
 /**
- * Extrait une archive .zip déposée dans imports/.
+ * Extrait une archive déposée dans imports/.
  * Ordre imposé : garde-fous de l'archive, extraction dans un dossier temporaire,
  * validation de la structure AC, puis seulement déplacement vers `imports/<nom>`.
  * En cas d'échec, le dossier temporaire est supprimé et l'archive est intacte.
  */
-async function extractImport({ importRoot, file, limits = {} }) {
+async function extractImport({ importRoot, file, limits = {}, winrar = null, external = extractWithWinRar }) {
   const name = String(file || '');
-  if (!archive.isZip(name)) throw archive.unsupportedArchive(name);
+  if (!archive.isZip(name) && !(NEEDS_WINRAR.test(name) && winrar)) throw archive.unsupportedArchive(name);
   if (!VALID_ARCHIVE.test(name)) throw new Error('Nom d’archive invalide : lettres, chiffres, tiret et souligné seulement');
   if (typeof importRoot !== 'string' || !path.isAbsolute(importRoot)) throw new Error('Dossier d’imports non configuré');
 
@@ -239,7 +246,11 @@ async function extractImport({ importRoot, file, limits = {} }) {
   // Chemin unique non créé : l'extracteur refuse d'écrire dans un dossier existant.
   const temp = path.join(importRoot, '.gdsp-extract-' + crypto.randomUUID());
   try {
-    const extracted = await archive.extractZip({ file: source, dest: temp, limits });
+    const big = stat.size > MAX_BUILTIN_ZIP || (stat.size > BIG_ZIP && !!winrar && winrar.ready);
+    if (big && !(winrar && winrar.ready)) throw new Error('Un .zip de plus de 2 Go s’extrait avec WinRAR. ' + (winrar && winrar.reason || 'WinRAR est introuvable sur le PC serveur.'));
+    const extracted = big || !archive.isZip(name)
+      ? await external({ file: source, dest: temp, tool: winrar, limits })
+      : await archive.extractZip({ file: source, dest: temp, limits });
     const base = await modBase(temp);
     const inspection = await inspectBase(base, folder);
     if (!inspection.items.length) {
