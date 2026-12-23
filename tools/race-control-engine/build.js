@@ -40,7 +40,7 @@ function buildServerCfg(event, profile, { welcomePath = '' } = {}) {
     QUALIFY_MAX_WAIT_PERC: s.qualify.maxWaitPerc || 120,
     RACE_PIT_WINDOW_START: s.race.pitWindowStart || 0,
     RACE_PIT_WINDOW_END: s.race.pitWindowEnd || 0,
-    REVERSED_GRID_RACE_POSITIONS: 0,
+    REVERSED_GRID_RACE_POSITIONS: s.race.enabled ? s.race.reversedGrid || 0 : 0,
     LOCKED_ENTRY_LIST: r.lockedEntryList ? 1 : 0,
     PICKUP_MODE_ENABLED: 1,
     LOOP_MODE: 1,
@@ -103,6 +103,12 @@ function buildServerCfg(event, profile, { welcomePath = '' } = {}) {
 
 function buildEntryList(event) {
   const sections = [];
+  if (event.grid && event.grid.length) {
+    return ini(event.grid.map((g, n) => ['CAR_' + n, {
+      MODEL: g.model, SKIN: g.skin || '', SPECTATOR_MODE: 0,
+      DRIVERNAME: g.name || '', TEAM: g.team || '', GUID: g.guid || '', BALLAST: g.ballast || 0, RESTRICTOR: g.restrictor || 0
+    }]));
+  }
   const waiting = {};
   for (const d of event.drivers || []) (waiting[d.model] = waiting[d.model] || []).push(d);
   let i = 0;
@@ -176,6 +182,7 @@ function buildAssettoHostingExport(event, { origin = '' } = {}) {
   if (s.race.enabled) {
     sessions.push('Course : ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min' + (s.race.extraLap ? ' + 1 tour' : ''))
       + ', attente ' + s.race.waitSec + ' s, rejoindre ' + JOIN_RACE[s.race.isOpen ?? 2] + ', ' + (s.race.overTimeSec ?? 180) + ' s après le vainqueur'
+      + (s.race.reversedGrid ? ', puis deuxième course avec ' + (s.race.reversedGrid < 0 ? 'toute la grille inversée' : 'les ' + s.race.reversedGrid + ' premiers inversés') : '')
       + (s.race.pitWindowEnd ? ', arrêt obligatoire entre les tours ' + s.race.pitWindowStart + ' et ' + s.race.pitWindowEnd : ''));
   }
   const summary = [

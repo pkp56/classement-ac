@@ -66,7 +66,7 @@
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab').forEach(t => { t.hidden = t.id !== 'tab-' + tab; });
     if (tab === 'servers') refreshLog();
-    if (tab === 'journal') loadPenalties();
+    if (tab === 'journal') { loadPenalties(); window.GDSPRcTools.loadAudit(); }
     if (tab === 'mods') window.GDSPRcMods.open();
   }
   document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -94,7 +94,7 @@
     const s = ev.sessions, parts = [];
     if (s.practice.enabled) parts.push('Essais ' + s.practice.minutes + ' min');
     if (s.qualify.enabled) parts.push('Qualif ' + s.qualify.minutes + ' min');
-    if (s.race.enabled) parts.push('Course ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min'));
+    if (s.race.enabled) parts.push('Course ' + (s.race.mode === 'laps' ? s.race.laps + ' tours' : s.race.minutes + ' min') + (s.race.reversedGrid ? ' + deuxième course, grille inversée' : ''));
     const grid = ev.drivers && ev.drivers.length ? ' · ' + ev.drivers.length + ' inscrit(s)' + (ev.rules.lockedEntryList ? ', grille fermée' : '') : '';
     const rc = ev.raceControl || {};
     const script = rc.mode === 'event' ? 'script GDSP' + (Object.keys(rc.settings || {}).length ? ' (' + Object.keys(rc.settings).length + ' réglage(s) modifié(s))' : '') : rc.mode === 'url' ? 'script par adresse' : 'sans script';
@@ -112,6 +112,7 @@
           ...S.servers.map(sv => el('button', { class: 'btn btn-sm btn-gold', type: 'button', disabled: !S.caps.canControl || null, title: S.caps.canControl ? '' : 'Lancement possible seulement sur le PC des serveurs', onclick: () => startServer(sv, ev) }, 'Lancer sur ' + sv.label)),
           el('button', { class: 'btn btn-sm', type: 'button', onclick: () => previewFiles(ev) }, 'Voir les fichiers'),
           el('button', { class: 'btn btn-sm', type: 'button', onclick: () => exportAssettoHosting(ev) }, 'AssettoHosting'),
+          el('button', { class: 'btn btn-sm', type: 'button', onclick: () => window.GDSPRcTools.openShare(ev) }, 'Mods pour les pilotes'),
           el('button', { class: 'btn btn-sm btn-red', type: 'button', onclick: () => removeEvent(ev) }, 'Supprimer'))));
     }
   }
@@ -329,6 +330,11 @@
     const id = S.editing && S.editing.id;
     $('rcScriptHint').textContent = 'Adresse du script de cet événement : ' + (S.scriptOrigin || window.location.origin) + '/csp/rc/' + (id || '<nom-de-l-événement>') + '.lua — écrite toute seule dans les options CSP du serveur au lancement. Les réglages en rouge diffèrent de ceux d’origine du script.';
   }
+  function syncRace2() {
+    const f = $('eventForm').elements, on = f.reversed.value !== '0', other = on && f.race2Mode.value !== 'same';
+    $('reversedCountLabel').hidden = f.reversed.value !== 'n';
+    $('race2ModeLabel').hidden = !on; $('race2ValueLabel').hidden = !other; $('race2Hint').hidden = !other;
+  }
   function updateTotal() {
     $('slotTotal').textContent = [...$('carRows').children].reduce((n, r) => n + (r._get ? r._get().count : 0), 0);
   }
@@ -362,6 +368,9 @@
     f.raceMin.value = s.race.minutes; f.extraLap.checked = !!s.race.extraLap; f.waitSec.value = s.race.waitSec;
     f.raceOpen.value = dflt(s.race.isOpen, 2); f.overTime.value = dflt(s.race.overTimeSec, 180);
     f.pitStart.value = s.race.pitWindowStart || 0; f.pitEnd.value = s.race.pitWindowEnd || 0;
+    const rev = s.race.reversedGrid || 0;
+    f.reversed.value = rev > 0 ? 'n' : String(rev); f.reversedCount.value = rev > 0 ? rev : 8;
+    f.race2Mode.value = s.race.race2Mode || 'same'; f.race2Value.value = s.race.race2Value || 20; syncRace2();
     const wd = { timeMult: 1, varAmbient: 1, varRoad: 1, windMin: 0, windMax: 0, windDir: 0, windVar: 0 };
     for (const k of ['graphics', 'ambient', 'roadDelta', 'hour', ...Object.keys(wd)]) f[k].value = dflt(base.weather[k], wd[k]);
     const g = base.grip || { preset: 'green' };
@@ -394,7 +403,7 @@
       sessions: {
         practice: { enabled: f.practiceOn.checked ? 1 : 0, minutes: n('practiceMin'), isOpen: f.practiceOpen.checked ? 1 : 0 },
         qualify: { enabled: f.qualifyOn.checked ? 1 : 0, minutes: n('qualifyMin'), isOpen: f.qualifyOpen.checked ? 1 : 0, maxWaitPerc: n('qualifyMaxWait') },
-        race: { enabled: f.raceOn.checked ? 1 : 0, mode: f.raceMode.value, laps: n('raceLaps'), minutes: n('raceMin'), waitSec: n('waitSec'), extraLap: f.extraLap.checked ? 1 : 0, isOpen: n('raceOpen'), overTimeSec: n('overTime'), pitWindowStart: n('pitStart'), pitWindowEnd: n('pitEnd') }
+        race: { enabled: f.raceOn.checked ? 1 : 0, mode: f.raceMode.value, laps: n('raceLaps'), minutes: n('raceMin'), waitSec: n('waitSec'), extraLap: f.extraLap.checked ? 1 : 0, isOpen: n('raceOpen'), overTimeSec: n('overTime'), pitWindowStart: n('pitStart'), pitWindowEnd: n('pitEnd'), reversedGrid: f.reversed.value === 'n' ? n('reversedCount') : n('reversed'), race2Mode: f.race2Mode.value, race2Value: n('race2Value') }
       },
       weather: { graphics: f.graphics.value, ambient: n('ambient'), roadDelta: n('roadDelta'), hour: n('hour'), timeMult: n('timeMult'), varAmbient: n('varAmbient'), varRoad: n('varRoad'), windMin: n('windMin'), windMax: n('windMax'), windDir: n('windDir'), windVar: n('windVar') },
       grip: { preset: f.gripPreset.value, start: n('gripStart'), randomness: n('gripRandomness'), transfer: n('gripTransfer'), lapGain: n('gripLapGain') },
@@ -405,9 +414,18 @@
   }
   window.GDSPRcMods.init({
     el, json, post,
-    runningServers: () => loadState().catch(() => {}).then(() => S.servers.filter(s => ['running', 'starting', 'running-cm'].includes(s.status && s.status.phase)).map(s => s.label)),
+    runningServers: () => loadState().catch(() => {}).then(() => S.servers.filter(isRunning).map(s => s.label)),
     contentChanged: () => { S.inventory = null; loadInventory(); }
   });
+  const isRunning = sv => ['running', 'starting', 'running-cm'].includes(sv && sv.status && sv.status.phase);
+  window.GDSPRcTools.init({
+    el, json, post, flash,
+    canControl: () => !!S.caps.canControl,
+    isRunning: id => loadState().then(() => isRunning(S.servers.find(s => s.id === id))),
+    reload: () => loadState().catch(() => {})
+  });
+  $('eventForm').elements.reversed.addEventListener('change', syncRace2);
+  $('eventForm').elements.race2Mode.addEventListener('change', syncRace2);
   window.GDSPRcCuts.init({ el, json, post, flash });
   $('cutLinesBtn').addEventListener('click', () => window.GDSPRcCuts.open(S.track ? S.track.get() : '', $('eventForm').elements.layout.value));
   $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });
@@ -547,6 +565,7 @@
           pick,
           el('button', { class: 'btn btn-gold', type: 'button', disabled: !caps.canControl || running || !S.events.length || null, onclick: () => { const ev = S.events.find(x => x.id === pick.value); if (ev) startServer(sv, ev); } }, 'Lancer'),
           el('button', { class: 'btn btn-red', type: 'button', disabled: !caps.canControl || !running || null, onclick: () => stopServer(sv) }, 'Arrêter'),
+          st.eventId ? el('button', { class: 'btn', type: 'button', onclick: () => window.GDSPRcTools.openRace2(sv) }, 'Course 2') : null,
           el('button', { class: 'btn', type: 'button', onclick: () => editProfile(sv) }, 'Réglages'),
           el('button', { class: 'btn', type: 'button', onclick: () => importProfile(sv) }, 'Reprendre ports et mots de passe du preset CM'),
           el('button', { class: 'btn', type: 'button', onclick: () => { $('logServer').value = sv.id; show('servers'); refreshLog(); } }, 'Journal'))));

@@ -55,7 +55,16 @@ function createAudit({ dataRoot }) {
 function actionFor(method, routePath) {
   const p = String(routePath || '');
   if (method === 'DELETE' && /\/missing-content$/.test(p)) return 'content-json-clear';
+  if (/^\/events\/[^/]+$/.test(p) && method === 'DELETE') return 'event-delete';
+  if (/^\/events\/[^/]+\/mods$/.test(p)) return method === 'DELETE' ? 'mods-unshare' : 'mods-share';
   const rules = [
+    [/^\/events$/, 'event-save'],
+    [/^\/cut-lines$/, 'cut-lines'],
+    [/^\/servers\/[^/]+\/start$/, 'start'],
+    [/^\/servers\/[^/]+\/stop$/, 'stop'],
+    [/^\/servers\/[^/]+\/race2$/, 'race2'],
+    [/^\/servers\/[^/]+\/profile$/, 'server-settings'],
+    [/^\/servers\/[^/]+\/import$/, 'server-import'],
     [/\/presets\/[^/]+\/save$/, 'save'],
     [/\/presets\/[^/]+\/race2\/save$/, 'race2'],
     [/\/presets\/[^/]+\/restore$/, 'restore'],
@@ -73,12 +82,15 @@ function actionFor(method, routePath) {
 }
 
 // Seuls des champs courts et sans secret du corps de requête sont gardés.
-function detailFor(body, action, responseBody) {
+function detailFor(body, action, responseBody, routePath = '') {
   const src = body && typeof body === 'object' ? body : {};
   const out = {};
-  for (const key of ['name', 'file', 'folder', 'kind', 'id', 'historyId']) {
+  for (const key of ['name', 'file', 'folder', 'kind', 'id', 'historyId', 'eventId', 'track', 'layout']) {
     if (typeof src[key] === 'string' && src[key]) out[key] = src[key].slice(0, 160);
   }
+  const event = /^\/events\/([a-z0-9-]{1,48})(?:\/|$)/.exec(String(routePath));
+  if (event) out.eventId = event[1];
+  if (action === 'race2' && ['time', 'laps'].includes(src.mode)) out.format = String(src.value || '').slice(0, 8) + (src.mode === 'laps' ? ' tours' : ' min');
   if (action === 'mod-install') out.replace = src.replace === true;
   if (action === 'race2' && src.raceMode && typeof src.raceMode === 'object') out.format = String(src.raceMode.value || '').slice(0, 8) + (src.raceMode.mode === 'laps' ? ' tours' : ' min');
   if (action === 'save') {

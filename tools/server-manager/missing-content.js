@@ -660,6 +660,8 @@ async function clearPublishedServerMods({ serverRoot, cacheDir, serverId = 'all'
 module.exports = {
   buildModZip,
   detectOfficialKunosContent,
+  locateModDir,
+  readModVersion,
   inspectServerMods,
   publishServerMods,
   clearPublishedServerMods,

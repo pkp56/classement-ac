@@ -63,6 +63,7 @@ input, select, textarea { max-width: 100%; min-width: 0; }
 .flash.err { background: #f2d6cf; border-color: #d9a093; color: var(--red); }
 .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); max-width: 900px; width: 92vw; }
+dialog .actions { margin-top: 10px; }
 code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 @media (max-width: 640px) {
   .car-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
