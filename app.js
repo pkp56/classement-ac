@@ -1337,6 +1337,20 @@ app.get('/api/server-manager/content/imports',async(req,res)=>{
     });
   }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
 });
+// Place libre des disques du PC serveur, avec ce que GDSP range sur chacun.
+const cmDiskSpace=require('./tools/server-manager/disk-space').createDiskSpace();
+app.get('/api/server-manager/disks',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  const ctx=cmModsContext()||{};
+  try{
+    res.json({disks:await cmDiskSpace([
+      ...require('./tools/lib/content-roots').allContentRoots().flatMap(dir=>[{label:'circuits',dir:path.join(dir,'tracks')},{label:'voitures',dir:path.join(dir,'cars')}]),
+      {label:'archives de mods',dir:ctx.importRoot},{label:'sauvegardes de mods',dir:ctx.backupRoot},{label:'serveurs CM1 et CM2',dir:ctx.root},
+      {label:'site',dir:ROOT},{label:'replays',dir:REPLAY_DIR},{label:'vidéos',dir:VIDEO_DIR}
+    ])});
+  }catch(e){res.status(500).json({error:'Place des disques indisponible.'});}
+});
 require('./tools/server-manager/mods/upload').mountModUploads(app,{verifyAdmin,writable:cmModsWritable,context:cmModsContext,exclusive:cmExclusive,onError:cmModsError,winrar:()=>require('./tools/server-manager/mods/winrar').findWinRar()});
 app.post('/api/server-manager/content/extract',async(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -2012,6 +2026,7 @@ app.all('/api/save-championship',(req,res,next)=>{if(req.method==='POST'&&events
 // Les replays restent sur le disque de la machine qui héberge CE serveur.
 // Sur Windows, configurer REPLAY_DIR=E:\\gdspreplay dans l'environnement.
 const REPLAY_DIR = path.resolve(process.env.REPLAY_DIR || (process.platform === 'win32' ? 'E:\\gdspreplay' : path.join(ROOT,'data','replays')));
+const VIDEO_DIR = process.env.VIDEO_DIR || (process.platform === 'win32' ? 'E:\\gdspvideo' : path.join(ROOT,'data','videos'));
 const REPLAY_SETTINGS_FILE = path.join(ROOT,'data','replays-settings.json');
 const multer = require('multer');
 const replayUpload = multer({
@@ -2120,7 +2135,7 @@ app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('C
 // fichiers gardés hors du JSON de l'événement. Dossier : VIDEO_DIR sur le PC
 // serveur (Windows : E:\gdspvideo par défaut), plafond : VIDEO_MAX_UPLOAD_BYTES.
 const eventVideos=require('./tools/lib/event-videos').createEventVideos({
-  dir:process.env.VIDEO_DIR||(process.platform==='win32'?'E:\\gdspvideo':path.join(ROOT,'data','videos')),
+  dir:VIDEO_DIR,
   maxUploadBytes:process.env.VIDEO_MAX_UPLOAD_BYTES
 });
 eventVideos.mount(app,{verifyAdmin});

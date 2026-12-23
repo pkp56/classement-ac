@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=14" />
+  <link rel="stylesheet" href="/race-control/app.css?v=15" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -253,6 +253,10 @@
 
     <section id="tab-mods" class="tab" hidden>
       <div class="card">
+        <h2>Place sur le PC serveur</h2>
+        <div id="modDisks" class="disks"><p class="hint">Chargement…</p></div>
+      </div>
+      <div class="card">
         <div class="row-between"><h2>Installer un circuit ou une voiture</h2><button class="btn btn-sm" type="button" id="modRefresh">Actualiser</button></div>
         <p class="hint">1. Envoie le <code>.zip</code>, <code>.rar</code> ou <code>.7z</code> du mod depuis ce PC ou ce téléphone (3 Go au maximum). 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
         <div class="upload">
@@ -370,7 +374,7 @@
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=3"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
-  <script src="/race-control/rc-mods.js?v=3"></script>
+  <script src="/race-control/rc-mods.js?v=4"></script>
   <script src="/race-control/rc-tools.js?v=1"></script>
   <script src="/race-control/rc-console.js?v=15"></script>
 </body>

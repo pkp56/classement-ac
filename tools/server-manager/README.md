@@ -13,6 +13,7 @@ course 2, partage des mods) est dans `tools/race-control-engine`.
 | `windows-safety.js` | Vérifie que CM est fermé et les serveurs arrêtés avant de toucher aux mods |
 | `race-results.js`, `race2-grid.js`, `entry-list.js` | Résultat de la course 1 et grille de la course 2 |
 | `csp-welcome.js`, `ini.js` | Message d'accueil avec options CSP, circuit encodé par CSP |
+| `disk-space.js` | Place libre de chaque disque et ce que GDSP y range (`GET /api/server-manager/disks`) |
 | `audit.js` | Journal des opérations (`audit.jsonl` dans le dossier privé) |
 | `mods/` | Envoi, extraction, installation, remplacement et archives des mods |
 
