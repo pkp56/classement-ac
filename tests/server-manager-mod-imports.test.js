@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const content = require('../tools/server-manager/mods/imports');
+const { markInstalledAnywhere } = require('../tools/server-manager/mods/mod-disks');
 const { makeWorld } = require('./helpers/mods-world');
 
 async function makeCar(root, id) {
@@ -180,8 +181,8 @@ test('un élément déjà présent dans content/ est signalé avant de proposer 
   await makeCar(path.join(importRoot, 'pack'), 'deja_la');
   await makeCar(path.join(importRoot, 'pack'), 'nouvelle');
   await makeCar(contentRoot, 'deja_la');
-  const [pack] = await content.markInstalled(await content.listImports(importRoot), contentRoot);
+  const [pack] = await markInstalledAnywhere(await content.listImports(importRoot), { primary: contentRoot, roots: [] });
   assert.deepEqual(pack.items.map(i => [i.id, i.installed]), [['deja_la', true], ['nouvelle', false]]);
-  const [sans] = await content.markInstalled(await content.listImports(importRoot), '');
+  const [sans] = await markInstalledAnywhere(await content.listImports(importRoot), { primary: '', roots: [] });
   assert.ok(sans.items.every(i => i.installed === false));
 });

@@ -32,5 +32,8 @@ course 2, partage des mods) est dans `tools/race-control-engine`.
    déposée dans `GDSP_CM_IMPORT_ROOT` (par défaut `gdsp-cm-imports` à côté de `server`).
 2. L'extraction n'écrit que dans ce dossier. Les .zip jusqu'à 1 Gio sont lus par le
    site ; les autres, les .rar et les .7z passent par WinRAR 7.23 ou plus.
-3. L'installation écrit dans `content`, CM fermé et serveurs arrêtés. Un remplacement
+3. L'installation se fait CM fermé et serveurs arrêtés, sur le disque le plus libre parmi
+   les dossiers `content` connus (`modStorageRoots()` : gestion CM et `AC_CONTENT_ROOTS`).
+   Hors du dossier principal, une jonction Windows y est créée vers le mod, car AC, CM et
+   acServer ne lisent que lui (`mods/mod-disks.js`). Un remplacement
    garde l'ancienne version dans le dossier privé et s'annule depuis l'historique.

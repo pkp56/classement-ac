@@ -1090,7 +1090,7 @@ app.get('/api/live/map',async(req,res)=>{
   try{
     const snap=liveSnapshot(req.query.source),root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
     if(snap.status?.mode!=='acsp'||!path.isAbsolute(root))return res.json({available:false,reason:'Carte disponible uniquement pour un collecteur local actif.'});
-    const map=await require('./tools/live-timing/track-map').trackMap(require('./tools/lib/content-roots').trackContentRoots(),snap.server?.track,snap.server?.trackConfig);
+    const map=await require('./tools/live-timing/track-map').trackMap(require('./tools/lib/content-roots').trackContentRoots(),snap.server?.track,snap.server?.trackConfig,require('./tools/lib/content-roots').modStorageRoots());
     res.json({available:true,...map,sourceTrack:snap.server.track,sourceLayout:snap.server.trackConfig||''});
   }catch(e){res.json({available:false,reason:'Géométrie de circuit indisponible ou ambiguë.'});}
 });
@@ -1259,7 +1259,7 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
   exclusive:cmExclusive,
   dataDir:process.env.RC_ENGINE_DIR?path.resolve(process.env.RC_ENGINE_DIR):path.join(ROOT,'data','race-control-engine'),
   serverRoot:()=>String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),
-  sourceRoots:()=>require('./tools/lib/content-roots').allContentRoots(),
+  sourceRoots:()=>require('./tools/lib/content-roots').modStorageRoots(),
   controlEnabled:()=>process.env.GDSP_CM_CONTROL_ENABLED==='1',
   publicOrigin:req=>resolvePublicScriptOrigin(req),
   serveScript:(req,res,opts)=>sendRaceScript(req,res,opts),
@@ -1285,7 +1285,7 @@ app.get('/api/server-manager/inventory',async(req,res)=>{
   if(!root||!path.isAbsolute(root))return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
   const content=cmContent().primary;
   if(!path.isAbsolute(content))return res.status(503).json({error:'Contenu Assetto Corsa non configuré.'});
-  try{res.json(await require('./tools/server-manager/inventory').inventory(content,cmExtraContentRoots(),cmOptionalContentRoots()));}
+  try{res.json(await require('./tools/server-manager/inventory').inventory(content,cmExtraContentRoots(),cmOptionalContentRoots(),require('./tools/lib/content-roots').modStorageRoots()));}
   catch(e){res.status(503).json({error:'Inventaire des voitures et circuits indisponible.'});}
 });
 
@@ -1303,7 +1303,7 @@ function cmImportRoot(root){
 function cmModsContext(){
   const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
   if(!path.isAbsolute(root))return null;
-  return {root,importRoot:cmImportRoot(root),contentRoot:cmContent().primary,backupRoot:cmBackupRoot(root)};
+  return {root,importRoot:cmImportRoot(root),contentRoot:cmContent().primary,storageRoots:require('./tools/lib/content-roots').modStorageRoots(),backupRoot:cmBackupRoot(root)};
 }
 function cmModsWritable(){return process.env.GDSP_CM_WRITES_ENABLED==='1'&&process.platform==='win32';}
 function cmModsError(res,e,fallback){
@@ -1332,7 +1332,7 @@ app.get('/api/server-manager/content/imports',async(req,res)=>{
     res.json({
       importRoot:ctx.importRoot,importRootReady:ready,writesEnabled:cmModsWritable(),winrar:{ready:winrar.ready,version:winrar.version||'',reason:winrar.reason||''},
       archives:ready?await mods.listArchives(ctx.importRoot,winrar):[],
-      imports:ready?await mods.markInstalled(await mods.listImports(ctx.importRoot),ctx.contentRoot):[],
+      imports:ready?await require('./tools/server-manager/mods/mod-disks').markInstalledAnywhere(await mods.listImports(ctx.importRoot),{primary:ctx.contentRoot,roots:ctx.storageRoots}):[],
       history:path.isAbsolute(ctx.backupRoot)?await require('./tools/server-manager/mods/mod-replace').listHistory({dataRoot:ctx.backupRoot}):[]
     });
   }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
@@ -1345,7 +1345,7 @@ app.get('/api/server-manager/disks',async(req,res)=>{
   const ctx=cmModsContext()||{};
   try{
     res.json({disks:await cmDiskSpace([
-      ...require('./tools/lib/content-roots').allContentRoots().flatMap(dir=>[{label:'circuits',dir:path.join(dir,'tracks')},{label:'voitures',dir:path.join(dir,'cars')}]),
+      ...require('./tools/lib/content-roots').modStorageRoots().flatMap(dir=>[{label:'circuits',dir:path.join(dir,'tracks')},{label:'voitures',dir:path.join(dir,'cars')}]).filter(f=>fs.existsSync(f.dir)),
       {label:'archives de mods',dir:ctx.importRoot},{label:'sauvegardes de mods',dir:ctx.backupRoot},{label:'serveurs CM1 et CM2',dir:ctx.root},
       {label:'site',dir:ROOT},{label:'replays',dir:REPLAY_DIR},{label:'vidéos',dir:VIDEO_DIR}
     ])});
@@ -1376,9 +1376,7 @@ app.post('/api/server-manager/content/install',async(req,res)=>{
   try{
     const result=await cmExclusive(async()=>{
       await assertCmContentInstallable(ctx);
-      const args={importRoot:ctx.importRoot,contentRoot:ctx.contentRoot,folder,kind,id};
-      if(body.replace===true)return require('./tools/server-manager/mods/mod-replace').replace({...args,backupRoot:ctx.backupRoot,dataRoot:ctx.backupRoot});
-      return {replaced:false,...await require('./tools/server-manager/mods/imports').install(args)};
+      return require('./tools/server-manager/mods/mod-disks').installOnBestDisk({importRoot:ctx.importRoot,primary:ctx.contentRoot,roots:ctx.storageRoots,backupRoot:ctx.backupRoot,folder,kind,id,replaceExisting:body.replace===true});
     });
     res.json(result);
   }catch(e){cmModsError(res,e,'Installation refusée : contenu inchangé.');}
@@ -1395,7 +1393,7 @@ app.post('/api/server-manager/content/rollback',async(req,res)=>{
   try{
     res.json(await cmExclusive(async()=>{
       await assertCmContentInstallable(ctx);
-      return require('./tools/server-manager/mods/mod-replace').rollback({contentRoot:ctx.contentRoot,backupRoot:ctx.backupRoot,dataRoot:ctx.backupRoot,historyId});
+      return require('./tools/server-manager/mods/mod-disks').rollbackOnDisk({primary:ctx.contentRoot,roots:ctx.storageRoots,backupRoot:ctx.backupRoot,historyId});
     }));
   }catch(e){cmModsError(res,e,'Retour arrière refusé.');}
 });

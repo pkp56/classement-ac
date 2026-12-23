@@ -123,14 +123,6 @@ async function listImports(importRoot) {
   return out;
 }
 
-/** Ajoute `installed` à chaque élément déjà présent dans content/. */
-async function markInstalled(imports, contentRoot) {
-  for (const item of imports.flatMap(i => i.items)) {
-    item.installed = !!(path.isAbsolute(String(contentRoot || '')) && await fs.lstat(path.join(contentRoot, item.kind, item.id)).catch(() => null));
-  }
-  return imports;
-}
-
 /**
  * Installe un import validé dans content/. Un élément déjà présent est refusé :
  * la mise à jour d'un mod existant passe par une suppression explicite.
@@ -276,4 +268,4 @@ async function extractImport({ importRoot, file, limits = {}, winrar = null, ext
   }
 }
 
-module.exports = { inspectImport, listImports, markInstalled, install, listArchives, extractImport, moveDir, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };
+module.exports = { inspectImport, listImports, install, listArchives, extractImport, moveDir, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };
