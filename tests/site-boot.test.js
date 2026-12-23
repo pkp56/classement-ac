@@ -1138,6 +1138,20 @@ test('Création d’événement : le classement Joker est activé ou non à la c
   body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
   assert.equal(body.pointsConfig.jokerEnabled,true);
   assert.equal(body.pointsConfig.jokerCount,5);
+  // Plateau coché dans l'événement ouvert : repris seulement si la case est cochée (décochée par défaut).
+  vm.runInContext("currentSlug='lola-t290';eventContext={slug:'lola-t290',name:'Lola T290',data:{}};readLocalModSelection=()=>({version:1,cars:[{id:'lola',name:'Lola T290'}],track:null,tracks:[{id:'spa',trackId:'spa',name:'Spa'}]});importSelectedLiveries=async()=>{};requestLocalCircuitImport=async()=>({})",sandbox);
+  const labels=[];
+  sandbox.confirm=label=>{labels.push(label);return /Joker|1 heure/.test(label)?false:false;};
+  calls.length=0;prompts.length=0;prompts.push('Open Trois','open','open-trois','0.5','10,8');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  assert.match(labels.at(-1),/Reprendre le plateau de « Lola T290 » \(1 voiture · Spa\)/);
+  body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.data?.modSelection,undefined);
+  sandbox.confirm=label=>/Reprendre le plateau/.test(label);
+  calls.length=0;prompts.length=0;prompts.push('Open Quatre','open','open-quatre','0.5','10,8');
+  await vm.runInContext('createEventPrompt()',sandbox);
+  body=calls.find(c=>c.url==='/api/events'&&c.method==='POST').body;
+  assert.equal(body.data.modSelection.cars[0].id,'lola');
 });
 
 test('moteur mobile : le classement Joker suit le même réglage par événement que le site',()=>{
@@ -2056,7 +2070,7 @@ test('Gestion du paddock : onglet Circuit retiré, 2 onglets dans Événements e
   assert.match(catalogHtml,/id="adm-ev-panel-catalog"[^>]*>/);
   assert.doesNotMatch(catalogHtml,/id="adm-ev-panel-catalog"[^>]*hidden/);
   assert.match(catalogHtml,/id="adm-ev-panel-editor"[^>]*hidden/);
-  assert.match(catalogHtml,/Catalogue des événements[\s\S]+Création &amp; modification d’événement/);
+  assert.match(catalogHtml,/Catalogue des événements[\s\S]+(Modifier l’événement|Nouvel événement)/);
   run("openEventsSubTab('editor')");
   const editorHtml=run('admin()');
   assert.match(editorHtml,/id="adm-ev-tab-editor"[^>]*aria-selected="true"/);
@@ -3777,7 +3791,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=256/);
+  assert.match(indexSource, /site\.js\?v=257/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3823,7 +3837,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=256/);
+  assert.match(indexSource, /site\.js\?v=257/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

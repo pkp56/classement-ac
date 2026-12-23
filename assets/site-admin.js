@@ -1428,8 +1428,14 @@ function adminTabs(x){if(x!==adminTab&&!confirmLeaveAdminEditor())return;cmPrese
 async function createEventPrompt(){
   const defaultScale='41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1';
   const slugOf=v=>String(v.name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
-  const form=await adminForm({title:'Créer un événement',submit:'Créer l’événement',
-    intro:'Le circuit, les voitures et la date cochés dans l’onglet Plateau sont repris pour le nouvel événement.',
+  // Plateau coché dans l'éditeur (circuit, voitures, date) : repris seulement si on le demande.
+  const openEv=currentSlug&&eventContext?(eventContext.name||currentSlug):'';
+  const plateau=readLocalModSelection();
+  const plateauTracks=plateau?(Array.isArray(plateau.tracks)&&plateau.tracks.length?plateau.tracks:(plateau.track?[plateau.track]:[])):[];
+  const hasPlateau=!!plateau&&(plateau.cars.length>0||plateauTracks.length>0);
+  const plateauSummary=hasPlateau?[plateau.cars.length?plateau.cars.length+' voiture'+(plateau.cars.length>1?'s':''):'',plateauTracks.map(t=>t.name||t.trackId).join(', ')].filter(Boolean).join(' · '):'';
+  const form=await adminForm({title:'Nouvel événement',submit:'Créer l’événement',
+    intro:openEv?`Un nouvel événement est créé à côté des autres. « ${openEv} » n’est pas modifié.`:'Un nouvel événement est créé à côté des autres.',
     fields:[
       {key:'name',label:'Nom du championnat/open (ex: Open de Spa 2026) ?',required:true,placeholder:'Open de Spa 2026'},
       {key:'kind',label:'Catégorie de l’événement',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
@@ -1439,7 +1445,10 @@ async function createEventPrompt(){
       {key:'long2',label:'Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui',type:'checkbox'},
       {key:'jokerOn',label:'Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker',type:'checkbox'},
       {key:'joker',label:'Nombre de meilleures manches retenues pour le Joker (0 = toutes les manches) ?',value:'5',type:'number',nullOk:true,when:v=>!!v.jokerOn},
-      {key:'fastestLap',label:'Bonus meilleur tour en course : points ajoutés au championnat par course (0 = aucun, 1 = +1 pt) ?',value:'0',type:'number',nullOk:true}
+      {key:'fastestLap',label:'Bonus meilleur tour en course : points ajoutés au championnat par course (0 = aucun, 1 = +1 pt) ?',value:'0',type:'number',nullOk:true},
+      ...(hasPlateau?[{key:'reusePlateau',type:'checkbox',value:!openEv,
+        label:(openEv?`Reprendre le plateau de « ${openEv} »`:'Reprendre le plateau coché')+` (${plateauSummary})`,
+        hint:'Circuit, voitures et date cochés dans l’onglet Plateau.'}]:[])
     ]});
   if(!form)return;
   const name=String(form.name||'').trim();if(!name)return;
@@ -1458,9 +1467,10 @@ async function createEventPrompt(){
   const cfg={pointsScale:scale,polePoints:1,fastestLapPoints:fastestLap,doubleLongRaces:long2,longRaceMinutes:60,minPercentDistance:0.75,jokerCount:joker,jokerEnabled:jokerOn,globalCoef};
   // Lire les cases au dernier moment : elles représentent exactement le plateau
   // choisi pour ce nouvel événement, sans dépendre d'une ancienne sélection.
-  const chosenMods=readLocalModSelection()||{version:1,cars:[],track:null,tracks:[]};
+  const reuse=hasPlateau&&!!form.reusePlateau;
+  const chosenMods=reuse?plateau:{version:1,cars:[],track:null,tracks:[]};
   const chosenTracks=Array.isArray(chosenMods.tracks)&&chosenMods.tracks.length?chosenMods.tracks:(chosenMods.track?[chosenMods.track]:[]);
-  const plannedDate=document.getElementById('local-mod-date')?.value||'';
+  const plannedDate=reuse?(document.getElementById('local-mod-date')?.value||''):'';
 
   const localImports=[];
   let localCircuitError='';
@@ -2952,7 +2962,7 @@ function renderEventsAdmin(){
   const isCatalog=eventsSubTab!=='editor';
   const subTabs=`${fileInput}<div class="adm-subtabs" role="tablist" aria-label="Gestion des événements">
     <button type="button" role="tab" id="adm-ev-tab-catalog" aria-selected="${isCatalog}" aria-controls="adm-ev-panel-catalog" onclick="openEventsSubTab('catalog')">Catalogue des événements <span class="adm-subtabs-badge">${events.length}</span></button>
-    <button type="button" role="tab" id="adm-ev-tab-editor" aria-selected="${!isCatalog}" aria-controls="adm-ev-panel-editor" onclick="openEventsSubTab('editor')">Création &amp; modification d’événement <span class="adm-subtabs-badge">${activeEv?esc(activeEv.name||currentSlug||''):'Nouveau'}</span></button>
+    <button type="button" role="tab" id="adm-ev-tab-editor" aria-selected="${!isCatalog}" aria-controls="adm-ev-panel-editor" onclick="openEventsSubTab('editor')">${activeEv?'Modifier l’événement':'Nouvel événement'} <span class="adm-subtabs-badge">${activeEv?esc(activeEv.name||currentSlug||''):'Nouveau'}</span></button>
   </div><div id="event-poster-status" class="note" role="status" style="margin:10px 0 0"></div>`;
 
   const row=(e)=>{
@@ -2993,7 +3003,8 @@ function renderEventsAdmin(){
   const catalogPanel=`<div id="adm-ev-panel-catalog" class="adm-tabpanel" role="tabpanel" aria-labelledby="adm-ev-tab-catalog"${isCatalog?'':' hidden'}>
     <div class="adm-events-topbar" style="margin-top:0">
       <div class="adm-events-topbar-actions">
-        <button type="button" class="btn" onclick="openEventsSubTab('editor')">+ Créer ou modifier un événement</button>
+        <button type="button" class="btn" onclick="createEventPrompt()">+ Créer un événement</button>
+        ${activeEv?`<button type="button" class="btn secondary" onclick="openEventsSubTab('editor')">Modifier l’événement courant →</button>`:''}
       </div>
       ${activeEv?`<div class="adm-active-pill">Événement courant : <b>${esc(activeEv.name||currentSlug||'')}</b></div>`:''}
     </div>
@@ -3071,7 +3082,7 @@ function renderEventsAdmin(){
   const editorPanel=`<div id="adm-ev-panel-editor" class="adm-tabpanel" role="tabpanel" aria-labelledby="adm-ev-tab-editor"${isCatalog?' hidden':''}>
     <div class="adm-events-topbar" style="margin-top:0">
       <div class="adm-events-topbar-actions">
-        <button type="button" class="btn" onclick="createEventPrompt()">+ Créer un événement</button>
+        ${activeEv?'':`<button type="button" class="btn" onclick="createEventPrompt()">+ Créer un événement</button>`}
         ${events.length?`<select data-nodirty aria-label="Événement à modifier" onchange="selectEditorEvent(this.value)"><option value="">— Événement à modifier —</option>${events.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</select>`:''}
         ${activeEv?`<button type="button" class="btn secondary" onclick="triggerEventPosterUpload('${safeCurrentSlug}')">🖼️ ${hasEventPoster(activeEv)?'Changer':'Insérer'} l'affiche</button>
         <button type="button" class="btn secondary" style="border-color:var(--red);color:var(--red)" onclick="deleteCurrentEvent()">Supprimer l'événement courant</button>`:''}
