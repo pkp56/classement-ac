@@ -63,6 +63,7 @@ function actionFor(method, routePath) {
     [/\/presets\/[^/]+\/stop$/, 'stop'],
     [/\/presets\/[^/]+\/reconcile-stopped$/, 'unblock'],
     [/\/presets\/[^/]+\/missing-content\/publish$/, 'mods-publish'],
+    [/\/content\/upload\/finish$/, 'mod-upload'],
     [/\/content\/extract$/, 'mod-extract'],
     [/\/content\/install$/, 'mod-install'],
     [/\/content\/rollback$/, 'mod-rollback']

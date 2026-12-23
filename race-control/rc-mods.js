@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   // Un gros circuit peut prendre plusieurs minutes à décompresser ou à copier.
   const SLOW_MS = 20 * 60 * 1000;
-  let deps = null, busy = false;
+  let deps = null, busy = false, sending = null;
 
   const size = n => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' Go' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' Ko').replace('.', ',');
   const kindLabel = k => (k === 'tracks' ? 'Circuit' : 'Voiture');
@@ -26,8 +26,9 @@
 
   function render(d, running) {
     const { el } = deps, can = d.writesEnabled && d.importRootReady;
-    $('modRoot').replaceChildren('Dossier d’imports sur le PC serveur : ', el('code', {}, d.importRoot || 'non configuré'),
+    $('modRoot').replaceChildren('Tu peux aussi déposer le .zip à la main sur le PC serveur, avec un nom sans espace ni accent, dans : ', el('code', {}, d.importRoot || 'non configuré'),
       d.importRootReady ? '' : ' (introuvable : crée-le, ou renseigne GDSP_CM_IMPORT_ROOT)');
+    $('modSend').disabled = !can || busy;
     $('modWarn').hidden = d.writesEnabled && !running.length;
     $('modWarn').textContent = !d.writesEnabled ? 'Installation désactivée : elle demande le PC Windows des serveurs avec GDSP_CM_WRITES_ENABLED=1.'
       : 'En marche : ' + running.join(' et ') + '. Arrête les deux serveurs avant d’installer un mod.';
@@ -51,10 +52,11 @@
     try { render(...await Promise.all([deps.json('/api/server-manager/content/imports', { timeoutMs: 120000 }), deps.runningServers()])); }
     catch (e) { status(e.message, true); }
   }
+  const lock = () => document.querySelectorAll('#tab-mods .acts button, #modSend').forEach(b => { b.disabled = true; });
   async function run(url, body, wait, done) {
     if (busy) return;
     busy = true;
-    document.querySelectorAll('#tab-mods .acts button').forEach(b => { b.disabled = true; });
+    lock();
     status(wait + ' Laisse cette page ouverte.');
     let text = '', error = false;
     try { text = done(await deps.post(url, body, 'POST', SLOW_MS)); }
@@ -85,8 +87,74 @@
     });
   }
 
+  // --- Envoi d'un .zip par morceaux. Le serveur dit où reprendre : renvoyer le même
+  // fichier après une coupure continue là où il s'était arrêté. ---
+  const UPLOAD = '/api/server-manager/content/upload';
+  const RETRY_MS = [1000, 2000, 5000, 10000, 20000, 30000];
+  const remaining = s => (s < 60 ? 'moins d’une minute' : s < 3600 ? 'environ ' + Math.round(s / 60) + ' min' : 'environ ' + (s / 3600).toFixed(1).replace('.', ',') + ' h');
+
+  async function send(file) {
+    if (busy || !file) return;
+    const id = { name: file.name, size: file.size, modified: file.lastModified };
+    const query = extra => UPLOAD + '?' + new URLSearchParams({ ...id, ...extra });
+    const job = sending = { stopped: false };
+    let text = '', error = false, started = false;
+    busy = true; lock();
+    status('Préparation de l’envoi de ' + file.name + '…');
+    try {
+      const start = await deps.json(query({}));
+      if (start.exists && !confirm(start.file + ' est déjà dans le dossier d’imports. Remplacer cette archive ? Le mod installé ne change pas.')) return;
+      const t0 = Date.now(), from = start.offset;
+      let offset = from, failures = 0;
+      started = true;
+      const progress = () => {
+        const speed = (offset - from) / Math.max(1, (Date.now() - t0) / 1000);
+        $('modBar').value = offset / file.size * 100;
+        $('modRate').textContent = Math.floor(offset / file.size * 100) + ' % · ' + size(offset) + ' sur ' + size(file.size)
+          + (speed ? ' · ' + size(speed) + '/s · reste ' + remaining((file.size - offset) / speed) : '');
+      };
+      $('modProgress').hidden = false; progress();
+      status((from ? 'Reprise de l’envoi de ' : 'Envoi de ') + start.file + '. Laisse cette page ouverte.');
+      while (offset < file.size && !job.stopped) {
+        try {
+          const r = await deps.json(query({ offset }), {
+            method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, timeoutMs: 10 * 60 * 1000,
+            body: file.slice(offset, offset + start.chunkBytes)
+          });
+          if (r.offset > offset) failures = 0;
+          else if (++failures > RETRY_MS.length) throw new Error('L’envoi n’avance plus.');
+          offset = r.offset; progress();
+        } catch (e) {
+          if (job.stopped) break;
+          // Un refus du serveur est définitif ; une coupure ou un site occupé se réessaie.
+          if (failures >= RETRY_MS.length || /^Connexion administrateur/.test(e.message) || (e.status && e.status < 500 && ![403, 408, 409, 429].includes(e.status))) throw e;
+          $('modRate').textContent = 'Coupure, nouvel essai… (' + e.message + ')';
+          await new Promise(ok => setTimeout(ok, RETRY_MS[failures++]));
+          offset = (await deps.json(query({})).catch(() => ({ offset }))).offset;
+        }
+      }
+      if (offset < file.size) text = 'Envoi arrêté. Choisis à nouveau le même fichier dans les 7 jours pour le reprendre.';
+      else {
+        const done = await deps.post(UPLOAD + '/finish', { ...id, replace: start.exists }, 'POST', 120000);
+        text = done.file + ' est arrivé sur le PC serveur. Il reste à l’extraire.';
+      }
+    } catch (e) {
+      text = e.message + (started ? ' Ce qui est déjà envoyé est gardé : choisis à nouveau le même fichier pour reprendre.' : ''); error = true;
+    } finally {
+      busy = false; sending = null;
+      $('modProgress').hidden = true;
+      await load();
+      status(text, error);
+    }
+  }
+
   function init(d) {
     deps = d;
+    $('modSend').addEventListener('click', () => $('modFile').click());
+    $('modFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; send(file); });
+    $('modStop').addEventListener('click', () => { if (sending) { sending.stopped = true; $('modRate').textContent = 'Arrêt après le morceau en cours…'; } });
+    // L'appli Windows ne pose pas la question : elle resterait bloquée ouverte.
+    if (!/Electron/.test(navigator.userAgent)) window.addEventListener('beforeunload', e => { if (sending) { e.preventDefault(); e.returnValue = ''; } });
     $('modRefresh').addEventListener('click', () => { status(''); load(); });
   }
   window.GDSPRcMods = { init, open: () => { if (!busy) load(); } };

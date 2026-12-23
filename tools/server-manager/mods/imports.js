@@ -201,6 +201,16 @@ async function modBase(dir) {
   return dir;
 }
 
+/** Vrai dossier sans aucun fichier ni lien, à toute profondeur. */
+async function isEmptyTree(dir) {
+  const stat = await fs.lstat(dir).catch(() => null);
+  if (!stat || !stat.isDirectory()) return false;
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !(await isEmptyTree(path.join(dir, entry.name)))) return false;
+  }
+  return true;
+}
+
 /**
  * Extrait une archive .zip déposée dans imports/.
  * Ordre imposé : garde-fous de l'archive, extraction dans un dossier temporaire,
@@ -220,6 +230,8 @@ async function extractImport({ importRoot, file, limits = {} }) {
   const folder = path.basename(name, path.extname(name));
   if (!VALID_FOLDER.test(folder)) throw new Error('Nom de dossier d’import invalide');
   const target = path.join(importRoot, folder);
+  // Un mod installé laisse derrière lui un dossier vide : on peut l'effacer.
+  if (await isEmptyTree(target)) await fs.rm(target, { recursive: true, force: true });
   if (await fs.lstat(target).catch(() => null)) {
     throw new Error('Un dossier « ' + folder + ' » existe déjà dans imports/ : renomme l’archive');
   }

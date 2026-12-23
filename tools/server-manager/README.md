@@ -93,7 +93,7 @@ Chaque place de l'éditeur affiche la vignette `preview.jpg` (ou `.png`) du skin
 
 ### Installer un mod (ZIP)
 
-Repris du GDSP Race Manager. Le bloc « 05 / Mods » lit le dossier d'imports (`GDSP_CM_IMPORT_ROOT`, par défaut `gdsp-cm-imports` à côté du dossier `server`) : l'administrateur y dépose ses `.zip` sur le PC, aucun envoi par le navigateur. Le `.7z` et le `.rar` sont signalés, pas extraits.
+Repris du GDSP Race Manager. Le bloc « 05 / Mods » lit le dossier d'imports (`GDSP_CM_IMPORT_ROOT`, par défaut `gdsp-cm-imports` à côté du dossier `server`) : l'administrateur y dépose ses `.zip` sur le PC, ou les envoie depuis l'onglet Mods de GDSP Race Control (`mods/upload.js` : morceaux de 4 Mio, reprise après coupure, 3 Gio au maximum, envoi abandonné effacé après 7 jours). Le `.7z` et le `.rar` sont signalés, pas extraits.
 
 - **Extraire** contrôle l'archive (chemins `..` ou absolus, liens symboliques, chiffrement, ZIP64, CRC, 3 Gio compressés, 8 Gio décompressés, 20 000 fichiers, ratio suspect), décompresse dans un dossier temporaire, vérifie la structure AC (`cars/<id>` avec `data.acd`, un `.kn5` ou `ui/ui_car.json` ; `tracks/<id>` avec `models_*.ini` ou `data/`) puis seulement crée `imports/<nom>`. L'archive reste en place.
 - **Installer** déplace le mod dans le content principal (`GDSP_AC_CONTENT_ROOT`) ; un mod déjà présent est refusé.

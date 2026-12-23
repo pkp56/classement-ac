@@ -994,7 +994,7 @@ async function saveCmRace2(){
     out.innerHTML='<p class="note" style="color:#3b6341"><b>✓ Course 2 écrite.</b> Le préréglage d’origine est sauvegardé (bloc 04). Ouvre Content Manager, vérifie le préréglage, puis lance le serveur.</p>';
   }catch(e){out.textContent='Erreur : '+(e.message||'Enregistrement refusé.');}
 }
-const CM_AUDIT_LABELS={save:'Enregistrement',race2:'Course 2',restore:'Restauration',start:'Démarrage',stop:'Arrêt',unblock:'Déblocage','mods-publish':'Publication des mods','content-json-clear':'Nettoyage content.json','mod-extract':'Extraction de mod','mod-install':'Installation de mod','mod-rollback':'Annulation de mod'};
+const CM_AUDIT_LABELS={save:'Enregistrement',race2:'Course 2',restore:'Restauration',start:'Démarrage',stop:'Arrêt',unblock:'Déblocage','mods-publish':'Publication des mods','content-json-clear':'Nettoyage content.json','mod-upload':'Envoi de mod','mod-extract':'Extraction de mod','mod-install':'Installation de mod','mod-rollback':'Annulation de mod'};
 function renderCmAuditPanel(){
   return `<details class="cm-card cm-settings-panel" style="margin-top:14px"><summary><span class="cm-step">06 / JOURNAL</span><h3>Historique des opérations</h3></summary><div class="cm-settings-content"><p>Chaque enregistrement, restauration, démarrage, arrêt et opération sur les mods est noté, réussi ou refusé, dans <code>audit.jsonl</code> du dossier de sauvegarde privé.</p><div class="cm-actions"><button type="button" class="btn secondary small" onclick="loadCmAudit()">🧾 Afficher les 100 dernières opérations</button></div><div id="cm-audit-out" class="note" style="margin-top:10px" role="status"></div></div></details>`;
 }

@@ -1573,8 +1573,8 @@ app.get('/api/server-manager/skin-preview',async(req,res)=>{
 });
 
 // --- INSTALLATION DE MODS (repris du GDSP Race Manager) ---
-// L'administrateur dépose ses .zip dans le dossier d'imports du PC (aucun envoi
-// HTTP). Extraire n'écrit que dans ce dossier ; installer, remplacer ou annuler
+// L'administrateur dépose ses .zip dans le dossier d'imports du PC, ou les envoie
+// par morceaux depuis GDSP Race Control (mods/upload.js). Extraire n'écrit que dans ce dossier ; installer, remplacer ou annuler
 // écrit dans le content principal : Windows, interrupteur d'écriture, CM fermé
 // et les deux serveurs arrêtés. Un remplacement sauvegarde d'abord l'ancienne
 // version (empreinte par fichier) et s'annule depuis l'historique.
@@ -1621,6 +1621,7 @@ app.get('/api/server-manager/content/imports',async(req,res)=>{
     });
   }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
 });
+require('./tools/server-manager/mods/upload').mountModUploads(app,{verifyAdmin,writable:cmModsWritable,context:cmModsContext,exclusive:cmExclusive,onError:cmModsError});
 app.post('/api/server-manager/content/extract',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
