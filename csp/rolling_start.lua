@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.6.0'
+local VERSION = 'GDSP-RS 1.7.0'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -2713,7 +2713,83 @@ local function onCutDetected()
   end
 end
 
+-- Lignes de cut tracees sur le plan du site : « x1,z1,x2,z2,y;... » (metres).
+function G_AI.cutLines()
+  if not G_AI.cutList then
+    G_AI.cutList = {}
+    local served = G_ST and G_ST.served and G_ST.served() or nil
+    if served and type(served.cutLines) == 'string' then
+      for part in served.cutLines:gmatch('[^;]+') do
+        local v = {}
+        for n in part:gmatch('[^,]+') do v[#v + 1] = tonumber(n) end
+        if #v == 5 then
+          G_AI.cutList[#G_AI.cutList + 1] = { x1 = v[1], z1 = v[2], x2 = v[3], z2 = v[4], y = v[5] }
+        end
+      end
+    end
+  end
+  return G_AI.cutList
+end
+
+-- Numero de la ligne franchie depuis l'image precedente, ou nil. Appele a chaque
+-- image, meme quand les cuts ne comptent pas, pour ne jamais relier deux
+-- positions eloignees (retour au stand, changement de session).
+function G_AI.cutCrossed(me)
+  local list = G_AI.cutLines()
+  if #list == 0 or not me.position then return nil end
+  local x, z, px, pz = me.position.x, me.position.z, cutTrack.px, cutTrack.pz
+  cutTrack.px, cutTrack.pz = x, z
+  if not px then return nil end
+  local dx, dz = x - px, z - pz
+  local d2 = dx * dx + dz * dz
+  if d2 == 0 or d2 > 30 * 30 then return nil end
+  for i, l in ipairs(list) do
+    local lx, lz = l.x2 - l.x1, l.z2 - l.z1
+    local det = dx * lz - dz * lx
+    if det ~= 0 then
+      local t = ((l.x1 - px) * lz - (l.z1 - pz) * lx) / det
+      local u = ((l.x1 - px) * dz - (l.z1 - pz) * dx) / det
+      if t > 0 and t <= 1 and u >= 0 and u <= 1 then return i end
+    end
+  end
+  return nil
+end
+
+-- En essais, les lignes proches sont dessinees en rouge pour verifier leur place.
+function G_AI.cutDraw()
+  local list = G_AI.cutLines()
+  if #list == 0 or sessionType() ~= 1 then return end
+  local me = ac.getCar(0)
+  if not me or not me.position then return end
+  for i, l in ipairs(list) do
+    local mx, mz = (l.x1 + l.x2) / 2, (l.z1 + l.z2) / 2
+    if (mx - me.position.x) ^ 2 + (mz - me.position.z) ^ 2 < 400 * 400 then
+      if not l.pts then
+        -- Le trait suit le relief : un point au sol tous les 4 m environ.
+        l.pts = {}
+        local n = math.max(1, math.min(20, math.ceil(math.sqrt((l.x2 - l.x1) ^ 2 + (l.z2 - l.z1) ^ 2) / 4)))
+        for k = 0, n do
+          local top = vec3(l.x1 + (l.x2 - l.x1) * k / n, l.y + 15, l.z1 + (l.z2 - l.z1) * k / n)
+          local hit = vec3(0, 0, 0)
+          local ok, d = pcall(physics.raycastTrack, top, vec3(0, -1, 0), 40, hit, vec3(0, 1, 0))
+          l.pts[k + 1] = ok and type(d) == 'number' and d >= 0 and hit or vec3(top.x, l.y, top.z)
+        end
+      end
+      for k = 1, #l.pts - 1 do
+        local a, b = l.pts[k], l.pts[k + 1]
+        for h = 0, 3 do
+          local up = vec3(0, 0.1 + h * 0.3, 0)
+          render.debugLine(a + up, b + up, G_HUD.COL_RED)
+        end
+      end
+      local mid = l.pts[math.floor(#l.pts / 2) + 1]
+      render.debugText(mid + vec3(0, 1.8, 0), 'CUT ' .. i, G_HUD.COL_RED, 1.4)
+    end
+  end
+end
+
 local function updateTrackCuts(me, dt)
+  local crossed = G_AI.cutCrossed(me)
   if not isCutSessionActive() then
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
@@ -2736,6 +2812,17 @@ local function updateTrackCuts(me, dt)
   if isRollingSessionActive() and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY or S.phase == PHASE_CAUTION) then
     cutTrack.offTime = 0
     cutTrack.countedThisOff = false
+    return
+  end
+
+  -- Une ligne tracee expres compte meme dans une zone sans cut. Un seul cut par
+  -- sortie : si les roues hors piste l'ont deja donne, la ligne n'en ajoute pas.
+  if crossed and me.speedKmh >= cfg.cutMinSpeedKmh and not cutTrack.countedThisOff
+    and (uiTime - cutTrack.lastCutAt) >= cfg.cutCooldownSec then
+    cutTrack.countedThisOff = true
+    cutTrack.lastCutAt = uiTime
+    safeLog('cut line #' .. crossed)
+    onCutDetected()
     return
   end
 
@@ -4115,6 +4202,7 @@ function script.drawUI()
 end
 
 function script.draw3D()
+  guard(G_AI.cutDraw)()
   guard(function()
     if isRollingSessionActive() and G_AI.ghostPit() then return end
     if not isRollingSessionActive() or (S.phase ~= PHASE_FORMATION and S.phase ~= PHASE_READY and S.phase ~= PHASE_CAUTION) then

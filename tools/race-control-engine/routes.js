@@ -6,6 +6,7 @@ const { createEventStore } = require('./events');
 const { SERVERS, createProfileStore, profileFromPreset, publicProfile } = require('./profiles');
 const { createRunner } = require('./runner');
 const build = require('./build');
+const cuts = require('./cut-lines');
 
 const SAFE = /^(Serveur inconnu\.|.*tourne déjà.*|.*ne tourne pas\.|Contenu introuvable.*|Un acServer inconnu.*|Impossible de lire.*|Lancement possible uniquement.*|Ports déjà utilisés.*|Une opération serveur est déjà en cours\.|Identité du processus indisponible\.|Arrêt non confirmé\.)$/;
 
@@ -18,6 +19,7 @@ function mountRaceControlEngine(app, deps) {
   } = deps;
   const events = createEventStore({ dir: path.join(dataDir, 'events') });
   const profiles = createProfileStore({ file: path.join(dataDir, 'servers.json') });
+  const cutLines = cuts.createCutLineStore({ file: path.join(dataDir, 'cut-lines.json') });
   let runner = null, runnerRoot = '';
   function getRunner() {
     const root = String(serverRoot() || '');
@@ -34,7 +36,7 @@ function mountRaceControlEngine(app, deps) {
     try { await handler(req, res); }
     catch (e) {
       const msg = String(e && e.message || '');
-      res.status(e.status || 409).json({ error: SAFE.test(msg) ? msg : 'Action refusée : ' + (msg.length < 160 && !/[\\/]/.test(msg) ? msg : 'erreur interne') });
+      res.status(e.status || 409).json({ error: e.status === 400 || SAFE.test(msg) ? msg : 'Action refusée : ' + (msg.length < 160 && !/[\\/]/.test(msg) ? msg : 'erreur interne') });
     }
   };
   const serverId = req => {
@@ -113,12 +115,26 @@ function mountRaceControlEngine(app, deps) {
     const out = await exclusive(() => getRunner().stop(id));
     res.json({ ok: true, ...out });
   }));
+  // Lignes de cut : plan du circuit et traits enregistrés pour cette variante.
+  app.get('/api/rc/cut-lines', guard(async (req, res) => {
+    const track = String(req.query.track || ''), layout = String(req.query.layout || '');
+    const lines = await cutLines.get(track, layout);
+    res.json({ track, layout, lines, map: await cuts.loadCutMap(sourceRoots(), track, layout) });
+  }));
+  app.put('/api/rc/cut-lines', guard(async (req, res) => {
+    const { track, layout, lines } = req.body || {};
+    const checked = cuts.normalizeLines(lines);
+    const map = await cuts.loadCutMap(sourceRoots(), String(track || ''), String(layout || ''));
+    res.json({ ok: true, lines: await cutLines.set(track, layout, cuts.withHeights(checked, map)) });
+  }));
   // Script Race Control d'un événement : public, chargé par CSP chez chaque pilote.
   app.get('/csp/rc/:file', async (req, res) => {
     const m = /^([a-z0-9][a-z0-9-]{0,47})\.lua$/.exec(String(req.params.file || ''));
     const ev = m ? await events.get(m[1]).catch(() => null) : null;
     if (!ev || !serveScript) return res.status(404).type('text/plain').send('-- événement Race Control inconnu');
-    serveScript(req, res, { label: ev.name, config: ev.raceControl.settings || {}, eventId: ev.id, track: ev.track, layout: ev.layout });
+    // Un fichier de lignes illisible ne doit pas priver les pilotes du script.
+    const lines = await cutLines.get(ev.track, ev.layout).catch(e => { console.error('Lignes de cut illisibles :', e.message); return []; });
+    serveScript(req, res, { label: ev.name, config: ev.raceControl.settings || {}, eventId: ev.id, track: ev.track, layout: ev.layout, cutLines: cuts.encodeLines(lines) });
   });
   app.get('/api/rc/servers/:id/log', guard(async (req, res) => {
     const id = serverId(req);

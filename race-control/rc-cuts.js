@@ -1,0 +1,191 @@
+/* GDSP Race Control — lignes de cut : plan du circuit, trait en deux touches,
+   liste. Gardées par circuit et variante, donc communes à tous les événements. */
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const MAX_M = 200;
+  let deps = null, st = null;
+
+  function svg(tag, attrs, text) {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+    if (text) n.textContent = text;
+    return n;
+  }
+  const path = (pts, close) => pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('') + (close ? 'Z' : '');
+  const length = l => Math.hypot(l.x2 - l.x1, l.z2 - l.z1);
+
+  /** Vrai si le trait coupe la trajectoire : tout le monde prendrait un cut. */
+  function crossesTrack(l, line) {
+    const side = (ax, az, bx, bz, px, pz) => Math.sign((bx - ax) * (pz - az) - (bz - az) * (px - ax));
+    for (let i = 0; i < line.length; i++) {
+      const a = line[i], b = line[(i + 1) % line.length];
+      if (side(a[0], a[1], b[0], b[1], l.x1, l.z1) !== side(a[0], a[1], b[0], b[1], l.x2, l.z2)
+        && side(l.x1, l.z1, l.x2, l.z2, a[0], a[1]) !== side(l.x1, l.z1, l.x2, l.z2, b[0], b[1])) return true;
+    }
+    return false;
+  }
+
+  // ── Vue : view = { x, z, w } en mètres, la hauteur suit la forme du cadre ──
+  const box = () => $('cutMap').getBoundingClientRect();
+  const perPx = () => st.view.w / (box().width || 1);
+  function toWorld(cx, cy) {
+    const b = box(), k = perPx();
+    return [st.view.x + (cx - b.left) * k, st.view.z + (cy - b.top) * k];
+  }
+  function applyView() {
+    const b = box(), k = perPx();
+    $('cutMap').setAttribute('viewBox', [st.view.x, st.view.z, st.view.w, b.height * k].join(' '));
+    for (const t of $('cutMap').querySelectorAll('text')) t.setAttribute('font-size', 13 * k);
+    for (const c of $('cutMap').querySelectorAll('circle')) c.setAttribute('r', 5 * k);
+  }
+  function fit(pts, margin) {
+    const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]), b = box();
+    const x0 = Math.min(...xs) - margin, x1 = Math.max(...xs) + margin, z0 = Math.min(...zs) - margin, z1 = Math.max(...zs) + margin;
+    const w = Math.max(x1 - x0, (z1 - z0) * b.width / (b.height || 1));
+    st.view = { w, x: (x0 + x1 - w) / 2, z: (z0 + z1 - w * b.height / (b.width || 1)) / 2 };
+    applyView();
+  }
+  function zoomAt(cx, cy, factor) {
+    const [x, z] = toWorld(cx, cy), w = Math.min(st.full * 2, Math.max(20, st.view.w * factor)), f = w / st.view.w;
+    st.view = { w, x: x - (x - st.view.x) * f, z: z - (z - st.view.z) * f };
+    applyView();
+  }
+  const zoomCenter = f => { const b = box(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, f); };
+
+  // ── Dessin ─────────────────────────────────────────────────────────────────
+  function drawMap() {
+    const m = st.map, kids = [];
+    if (m.left.length > 2 && m.right.length > 2) {
+      kids.push(svg('path', { class: 'cut-road', d: path(m.left, true) + path(m.right, true), 'fill-rule': 'evenodd' }),
+        svg('path', { class: 'cut-edge', d: path(m.left, true) }), svg('path', { class: 'cut-edge', d: path(m.right, true) }));
+    }
+    kids.push(svg('path', { class: 'cut-ideal', d: path(m.line, true) }));
+    for (const c of m.corners) kids.push(svg('text', { class: 'cut-corner', x: c.x, y: c.z, 'text-anchor': 'middle' }, c.name));
+    kids.push(svg('g', { id: 'cutLayer' }));
+    $('cutMap').replaceChildren(...kids);
+  }
+  function drawLines() {
+    const kids = [];
+    st.lines.forEach((l, i) => kids.push(
+      svg('line', { class: 'cut-line', x1: l.x1, y1: l.z1, x2: l.x2, y2: l.z2 }),
+      svg('text', { class: 'cut-num', x: (l.x1 + l.x2) / 2, y: (l.z1 + l.z2) / 2, dx: '.6em' }, String(i + 1))));
+    if (st.first) kids.push(svg('circle', { class: 'cut-first', cx: st.first[0], cy: st.first[1], r: 1 }));
+    $('cutLayer').replaceChildren(...kids);
+    applyView();
+  }
+  function renderList() {
+    const { el } = deps;
+    $('cutList').replaceChildren(...(st.lines.length ? st.lines.map((l, i) => {
+      const name = el('input', { value: l.name, maxlength: 40, 'aria-label': 'Nom de la ligne ' + (i + 1) });
+      name.addEventListener('input', () => { l.name = name.value; st.dirty = true; status(); });
+      return el('div', { class: 'cut-row' }, el('b', {}, i + 1), name, el('span', { class: 'hint' }, length(l).toFixed(1).replace('.', ',') + ' m'),
+        el('button', { class: 'btn btn-sm', type: 'button', onclick: () => fit([[l.x1, l.z1], [l.x2, l.z2]], 40) }, 'Voir'),
+        el('button', { class: 'btn btn-sm btn-red', type: 'button', onclick: () => { st.lines.splice(i, 1); st.dirty = true; refresh(); } }, 'Supprimer'));
+    }) : [el('p', { class: 'hint' }, 'Aucune ligne sur ce tracé.')]));
+  }
+  function status(text, isError) {
+    const s = $('cutStatus');
+    s.textContent = text || (st.adding ? (st.first ? 'Touche l’autre bout de la ligne.' : 'Touche le premier bout de la ligne.') : st.dirty ? 'Modifications non enregistrées.' : '');
+    s.classList.toggle('err', !!isError);
+    $('cutAdd').textContent = st.adding ? 'Annuler la ligne' : 'Ajouter une ligne';
+    $('cutAdd').disabled = !st.map;
+    $('cutSave').disabled = !st.dirty;
+    $('cutMap').classList.toggle('adding', st.adding);
+  }
+  function refresh() { if (st.map) drawLines(); renderList(); status(); }
+
+  function tap(cx, cy) {
+    if (!st.adding) return;
+    const [x, z] = toWorld(cx, cy).map(v => Math.round(v * 100) / 100);
+    if (!st.first) { st.first = [x, z]; return refresh(); }
+    const l = { name: 'Ligne ' + (st.lines.length + 1), x1: st.first[0], z1: st.first[1], x2: x, z2: z };
+    if (length(l) < 1 || length(l) > MAX_M) return status('La ligne doit faire entre 1 et ' + MAX_M + ' m. Touche un autre endroit.', true);
+    if (crossesTrack(l, st.map.line)) return status('Cette ligne traverse la trajectoire (pointillés) : tout le monde prendrait un cut. Touche un autre endroit.', true);
+    st.first = null; st.adding = false; st.lines.push(l); st.dirty = true;
+    refresh();
+  }
+
+  // ── Souris et doigts : glisser déplace, molette ou pincement zoome ─────────
+  const fingers = new Map();
+  let moved = 0;
+  function bindMap() {
+    const m = $('cutMap');
+    m.addEventListener('pointerdown', e => {
+      if (!st || !st.map) return;
+      try { m.setPointerCapture(e.pointerId); } catch (_) { /* pointeur déjà relâché */ }
+      if (!fingers.size) moved = 0;
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size > 1) moved = 99;
+    });
+    m.addEventListener('pointermove', e => {
+      const was = fingers.get(e.pointerId);
+      if (!was || !st || !st.map) return;
+      const now = [e.clientX, e.clientY], other = [...fingers].find(([id]) => id !== e.pointerId);
+      moved += Math.hypot(now[0] - was[0], now[1] - was[1]);
+      fingers.set(e.pointerId, now);
+      if (other) {
+        const o = other[1], d0 = Math.hypot(was[0] - o[0], was[1] - o[1]), d1 = Math.hypot(now[0] - o[0], now[1] - o[1]);
+        if (d0 > 5 && d1 > 5) zoomAt((now[0] + o[0]) / 2, (now[1] + o[1]) / 2, d0 / d1);
+      } else if (moved > 6) {
+        const k = perPx();
+        st.view.x -= (now[0] - was[0]) * k; st.view.z -= (now[1] - was[1]) * k;
+        applyView();
+      }
+    });
+    const up = e => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (e.type === 'pointerup' && !fingers.size && moved <= 6 && st && st.map) tap(e.clientX, e.clientY);
+    };
+    m.addEventListener('pointerup', up); m.addEventListener('pointercancel', up);
+    m.addEventListener('wheel', e => { if (!st || !st.map) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 1.2 : 1 / 1.2); }, { passive: false });
+  }
+
+  async function open(track, layout) {
+    if (!track) return deps.flash('Choisis d’abord le circuit.', true);
+    let data;
+    try { data = await deps.json('/api/rc/cut-lines?' + new URLSearchParams({ track, layout: layout || '' })); }
+    catch (e) { return deps.flash(e.message, true); }
+    fingers.clear();
+    st = { track, layout: layout || '', map: data.map, lines: data.lines, adding: false, first: null, dirty: false, view: { x: 0, z: 0, w: 100 }, full: 1000 };
+    $('cutTitle').textContent = track + (layout ? ' · ' + layout : '');
+    $('cutMapBox').hidden = !data.map; $('cutNoMap').hidden = !!data.map;
+    $('cutDialog').showModal();
+    if (data.map) {
+      $('cutCorner').replaceChildren(deps.el('option', { value: '' }, 'Tout le circuit'), ...data.map.corners.map((c, i) => deps.el('option', { value: i }, c.name)));
+      $('cutCorner').hidden = !data.map.corners.length;
+      drawMap(); fit(data.map.line, 30); st.full = st.view.w;
+    }
+    refresh();
+  }
+  async function save() {
+    $('cutSave').disabled = true;
+    try {
+      const out = await deps.post('/api/rc/cut-lines', { track: st.track, layout: st.layout, lines: st.lines }, 'PUT');
+      st.lines = out.lines; st.dirty = false; refresh();
+      status('Enregistré. Les pilotes déjà connectés doivent revenir sur le serveur pour les recevoir.');
+    } catch (e) { status(e.message, true); }
+  }
+  function close() {
+    if (st && st.dirty && !confirm('Quitter sans enregistrer les lignes ?')) return;
+    $('cutDialog').close();
+  }
+
+  function init(d) {
+    deps = d;
+    bindMap();
+    $('cutAdd').addEventListener('click', () => { st.adding = !st.adding; st.first = null; refresh(); });
+    $('cutSave').addEventListener('click', save);
+    $('cutClose').addEventListener('click', close);
+    $('cutDialog').addEventListener('cancel', e => { e.preventDefault(); close(); });
+    $('cutZoomIn').addEventListener('click', () => zoomCenter(1 / 1.5));
+    $('cutZoomOut').addEventListener('click', () => zoomCenter(1.5));
+    $('cutCorner').addEventListener('change', e => {
+      const c = e.target.value === '' ? null : st.map.corners[Number(e.target.value)];
+      if (c) fit([[c.x, c.z]], 110); else fit(st.map.line, 30);
+    });
+    window.addEventListener('resize', () => { if (st && st.map && $('cutDialog').open) applyView(); });
+  }
+  window.GDSPRcCuts = { init, open, crossesTrack };
+})();

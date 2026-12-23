@@ -357,6 +357,8 @@ function servedTrailer(meta = {}) {
     info.pitAt = Number(meta.pit.pitAt);
     info.pitPath = String(meta.pit.pitPath);
   }
+  // Lignes de cut du circuit : « x1,z1,x2,z2,y;… » en mètres.
+  if (/^[-0-9.,;]{1,3000}$/.test(String(meta.cutLines || ''))) info.cutLines = String(meta.cutLines);
   return `\n__GDSP_RS_SERVED__ = ${toLuaTable(info)} -- injecté par GDSP\n`;
 }
 

@@ -394,6 +394,8 @@
       welcome: f.welcome.value
     };
   }
+  window.GDSPRcCuts.init({ el, json, post, flash });
+  $('cutLinesBtn').addEventListener('click', () => window.GDSPRcCuts.open(S.track ? S.track.get() : '', $('eventForm').elements.layout.value));
   $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });
   $('addDriverBtn').addEventListener('click', () => { $('driverRows').append(driverRow({})); });
   $('eventForm').elements.gripPreset.addEventListener('change', applyGripPreset);
