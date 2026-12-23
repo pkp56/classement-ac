@@ -29,18 +29,20 @@
   }
   async function json(url, opts) {
     // Le site répond toujours en moins de 25 s ; au-delà, on le dit au lieu d'une page vide.
+    // Installer un mod est plus long : timeoutMs l'autorise.
+    const { timeoutMs = 25000, ...init } = opts || {};
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     let res;
-    try { res = await api(url, Object.assign({}, opts || {}, ctrl ? { signal: ctrl.signal } : {})); }
-    catch (e) { throw new Error(e && e.name === 'AbortError' ? 'Le site ne répond pas (plus de 25 s).' : 'Site injoignable : ' + (e && e.message || e)); }
+    try { res = await api(url, Object.assign({}, init, ctrl ? { signal: ctrl.signal } : {})); }
+    catch (e) { throw new Error(e && e.name === 'AbortError' ? 'Le site ne répond pas (plus de ' + (timeoutMs < 60000 ? Math.round(timeoutMs / 1000) + ' s' : Math.round(timeoutMs / 60000) + ' min') + ').' : 'Site injoignable : ' + (e && e.message || e)); }
     finally { if (timer) clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) { showLogin(); throw new Error('Connexion administrateur requise.'); }
     if (!res.ok) throw new Error(data.error || (res.status === 404 ? 'Page introuvable sur le site (404) : le site a-t-il bien redémarré après la mise à jour ?' : 'Erreur ' + res.status));
     return data;
   }
-  const post = (url, body, method) => json(url, { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const post = (url, body, method, timeoutMs) => json(url, { timeoutMs, method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 
   // ── Connexion ──────────────────────────────────────────────────────────────
   function showLogin() {
@@ -65,6 +67,7 @@
     document.querySelectorAll('.tab').forEach(t => { t.hidden = t.id !== 'tab-' + tab; });
     if (tab === 'servers') refreshLog();
     if (tab === 'journal') loadPenalties();
+    if (tab === 'mods') window.GDSPRcMods.open();
   }
   document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.tab === 'editor' && !S.editing) openEditor(null);
@@ -400,6 +403,11 @@
       welcome: f.welcome.value
     };
   }
+  window.GDSPRcMods.init({
+    el, json, post,
+    runningServers: () => loadState().catch(() => {}).then(() => S.servers.filter(s => ['running', 'starting', 'running-cm'].includes(s.status && s.status.phase)).map(s => s.label)),
+    contentChanged: () => { S.inventory = null; loadInventory(); }
+  });
   window.GDSPRcCuts.init({ el, json, post, flash });
   $('cutLinesBtn').addEventListener('click', () => window.GDSPRcCuts.open(S.track ? S.track.get() : '', $('eventForm').elements.layout.value));
   $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });

@@ -1616,7 +1616,7 @@ app.get('/api/server-manager/content/imports',async(req,res)=>{
     res.json({
       importRoot:ctx.importRoot,importRootReady:ready,writesEnabled:cmModsWritable(),
       archives:ready?await mods.listArchives(ctx.importRoot):[],
-      imports:ready?await mods.listImports(ctx.importRoot):[],
+      imports:ready?await mods.markInstalled(await mods.listImports(ctx.importRoot),ctx.contentRoot):[],
       history:path.isAbsolute(ctx.backupRoot)?await require('./tools/server-manager/mods/mod-replace').listHistory({dataRoot:ctx.backupRoot}):[]
     });
   }catch(e){cmModsError(res,e,'Liste des imports indisponible.');}
