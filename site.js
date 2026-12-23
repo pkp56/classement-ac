@@ -1000,6 +1000,7 @@ function hub(){
     .hero-lede{font-size:15px;color:#e8dfc5;margin:22px 0 14px;max-width:540px;line-height:1.7;border-left:3px solid #d8a347;padding-left:14px}
     /* Ombre : le texte reste lisible même sur une photo très claire */
     .hub-hero-text p,.hero-lede{text-shadow:0 1px 3px #000a}
+    .hub-hero:not(.hub-hero-default) .hub-hero-text{background:linear-gradient(90deg,rgba(14,34,40,.74),rgba(14,34,40,.6) 60%,transparent)}
     .hub-hero-text p{line-height:1.65;color:#d1cbbd;max-width:540px;margin:8px 0;font-size:14px}
     .hero-sign{font-family:'Playfair Display',serif;font-style:italic;color:#d8a347;margin-top:18px;font-size:15px}
 
@@ -1068,6 +1069,7 @@ function hub(){
       .hero.hub-hero{grid-template-columns:1fr!important}
       .hub-hero-side{padding:28px 26px;border-left:none!important;border-top:1px solid #d8a34740}
       .hub-hero-text{padding:34px 26px!important;background:rgba(14,34,40,.50)!important}
+      .hub-hero:not(.hub-hero-default) .hub-hero-text{background:rgba(14,34,40,.62)!important}
     }
   </style>
   <div id="hub-sections" style="margin-top:32px">
