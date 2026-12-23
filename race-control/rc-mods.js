@@ -26,8 +26,10 @@
 
   function render(d, running) {
     const { el } = deps, can = d.writesEnabled && d.importRootReady;
-    $('modRoot').replaceChildren('Tu peux aussi déposer le .zip à la main sur le PC serveur, avec un nom sans espace ni accent, dans : ', el('code', {}, d.importRoot || 'non configuré'),
+    $('modRoot').replaceChildren('Tu peux aussi déposer l’archive à la main sur le PC serveur, avec un nom sans espace ni accent, dans : ', el('code', {}, d.importRoot || 'non configuré'),
       d.importRootReady ? '' : ' (introuvable : crée-le, ou renseigne GDSP_CM_IMPORT_ROOT)');
+    const wr = d.winrar || {};
+    $('modWinrar').textContent = wr.ready ? 'WinRAR ' + wr.version + ' ouvre les .rar, les .7z et les gros .zip.' : 'Seuls les .zip de moins de 2 Go marchent pour l’instant. ' + (wr.reason || '');
     $('modSend').disabled = !can || busy;
     $('modWarn').hidden = d.writesEnabled && !running.length;
     $('modWarn').textContent = !d.writesEnabled ? 'Installation désactivée : elle demande le PC Windows des serveurs avec GDSP_CM_WRITES_ENABLED=1.'
@@ -36,7 +38,7 @@
     const imports = (d.imports || []).filter(i => i.error || (i.items || []).length);
     const extracted = new Set(imports.map(i => i.folder));
     fill('modArchives', (d.archives || []).map(a => row(el('b', {}, a.file), size(a.size),
-      !a.supported ? el('span', { class: 'badge warn' }, 'recompresse en .zip')
+      !a.supported ? el('span', { class: 'badge warn' }, /\.(rar|7z)$/i.test(a.file) ? 'demande WinRAR' : 'recompresse en .zip')
         : extracted.has(a.target) ? el('span', { class: 'badge ok' }, 'déjà extrait') : button('Extraire', () => extract(a.file), can))), 'Aucune archive déposée.');
 
     fill('modImports', imports.flatMap(imp => imp.error ? [row(el('b', {}, imp.folder), imp.error)] : imp.items.map(it => row(
@@ -87,7 +89,7 @@
     });
   }
 
-  // --- Envoi d'un .zip par morceaux. Le serveur dit où reprendre : renvoyer le même
+  // --- Envoi d'une archive par morceaux. Le serveur dit où reprendre : renvoyer le même
   // fichier après une coupure continue là où il s'était arrêté. ---
   const UPLOAD = '/api/server-manager/content/upload';
   const RETRY_MS = [1000, 2000, 5000, 10000, 20000, 30000];

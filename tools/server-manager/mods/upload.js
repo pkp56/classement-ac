@@ -1,5 +1,5 @@
 'use strict';
-// Envoi d'une archive .zip depuis le navigateur vers le dossier d'imports.
+// Envoi d'une archive (.zip, ou .rar et .7z si WinRAR est là) depuis le navigateur vers le dossier d'imports.
 // Le fichier arrive par morceaux, ajoutés à un fichier temporaire du même
 // dossier : sa taille dit où reprendre, même après un redémarrage du site.
 // L'archive n'apparaît sous son vrai nom qu'une fois complète. Rien n'est
@@ -9,6 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { VALID_ARCHIVE } = require('./imports');
 const { LIMITS } = require('./archive');
+const { magicMatches } = require('./winrar');
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
 const FREE_MARGIN = 2 * 1024 ** 3;          // place laissée libre sur le disque
@@ -18,10 +19,12 @@ const PARTIAL = /^\.gdsp-upload-[0-9a-f]{32}\.part$/;
 /** Nom accepté par l'extraction : sans accent, espace ni signe. */
 function archiveName(name) {
   const raw = String(name || '').split(/[\\/]/).pop();
-  if (!/\.zip$/i.test(raw)) throw new Error('Seuls les fichiers .zip sont acceptés : recompresse le mod en .zip.');
-  const base = raw.slice(0, -4).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const ext = (/\.(?:zip|rar|7z)$/i.exec(raw) || [''])[0].toLowerCase();
+  if (!ext) throw new Error('Seuls les fichiers .zip, .rar et .7z sont acceptés.');
+  if (/\.part\d+\.rar$/i.test(raw)) throw new Error('Archive en plusieurs parties : extrais-la sur ton PC et recompresse le mod en un seul fichier.');
+  const base = raw.slice(0, -ext.length).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 100);
-  const file = base + '.zip';
+  const file = base + ext;
   if (!VALID_ARCHIVE.test(file)) throw new Error('Nom d’archive invalide : renomme le fichier avec des lettres et des chiffres.');
   return file;
 }
@@ -35,7 +38,7 @@ function describe({ name, size, modified }) {
   return { file, total, id };
 }
 
-function createUploads({ importRoot, freeBytes }) {
+function createUploads({ importRoot, freeBytes, winrar = async () => null }) {
   const free = freeBytes || (async dir => { const s = await fs.statfs(dir); return s.bavail * s.bsize; });
   const partial = info => path.join(importRoot, '.gdsp-upload-' + info.id + '.part');
   const received = async file => {
@@ -56,6 +59,10 @@ function createUploads({ importRoot, freeBytes }) {
     /** Où en est cet envoi, et l'archive existe-t-elle déjà ? */
     async status(query) {
       const info = describe(query);
+      if (!/\.zip$/.test(info.file) || info.total >= 2 * 1024 ** 3) {
+        const tool = await winrar();
+        if (!tool || !tool.ready) throw new Error('Le PC serveur ne peut pas ouvrir ce fichier. ' + (tool && tool.reason || 'WinRAR est introuvable sur le PC serveur.'));
+      }
       await cleanup();
       const offset = await received(partial(info));
       if (await free(importRoot) < info.total - offset + FREE_MARGIN) throw new Error('Pas assez de place sur le disque du PC serveur pour cette archive.');
@@ -67,7 +74,7 @@ function createUploads({ importRoot, freeBytes }) {
       const info = describe(query), file = partial(info), offset = await received(file);
       if (Number(query.offset) !== offset) return { offset, resync: true };
       if (!Buffer.isBuffer(data) || !data.length || data.length > CHUNK_BYTES || offset + data.length > info.total) throw new Error('Morceau d’archive invalide.');
-      if (!offset && data.length >= 4 && data.readUInt32LE(0) !== 0x04034b50) throw new Error('Ce fichier n’est pas une archive .zip.');
+      if (!offset && !magicMatches(info.file, data)) throw new Error('Ce fichier n’est pas une archive ' + path.extname(info.file) + '.');
       await fs.appendFile(file, data);
       return { offset: offset + data.length };
     },
@@ -85,7 +92,7 @@ function createUploads({ importRoot, freeBytes }) {
 }
 
 /** Routes d'envoi. `context()` donne { importRoot } ou null, `exclusive` met la fin en file avec les autres opérations. */
-function mountModUploads(app, { verifyAdmin, writable, context, exclusive, onError, freeBytes }) {
+function mountModUploads(app, { verifyAdmin, writable, context, exclusive, onError, freeBytes, winrar }) {
   const express = require('express');
   const base = '/api/server-manager/content/upload';
   const raw = express.raw({ type: 'application/octet-stream', limit: CHUNK_BYTES, inflate: false });
@@ -98,7 +105,7 @@ function mountModUploads(app, { verifyAdmin, writable, context, exclusive, onErr
     if (!ctx || !path.isAbsolute(ctx.importRoot || '') || !(await fs.stat(ctx.importRoot).catch(() => null))?.isDirectory()) {
       return res.status(503).json({ error: 'Dossier d’imports introuvable sur le PC serveur.' });
     }
-    req.modUploads = createUploads({ importRoot: ctx.importRoot, freeBytes });
+    req.modUploads = createUploads({ importRoot: ctx.importRoot, freeBytes, winrar });
     next();
   };
   const run = fn => async (req, res) => {

@@ -249,10 +249,10 @@
     <section id="tab-mods" class="tab" hidden>
       <div class="card">
         <div class="row-between"><h2>Installer un circuit ou une voiture</h2><button class="btn btn-sm" type="button" id="modRefresh">Actualiser</button></div>
-        <p class="hint">1. Envoie le <code>.zip</code> du mod depuis ce PC ou ce téléphone (3 Go au maximum). 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
+        <p class="hint">1. Envoie le <code>.zip</code>, <code>.rar</code> ou <code>.7z</code> du mod depuis ce PC ou ce téléphone (3 Go au maximum). 2. Extrais-le. 3. Installe-le. Un mod déjà présent est sauvegardé avant d’être remplacé.</p>
         <div class="upload">
-          <input type="file" id="modFile" accept=".zip,application/zip" hidden>
-          <button class="btn btn-gold" type="button" id="modSend">Envoyer un .zip</button>
+          <input type="file" id="modFile" accept=".zip,.rar,.7z" hidden>
+          <button class="btn btn-gold" type="button" id="modSend">Envoyer un mod</button>
           <div id="modProgress" class="upload-state" hidden>
             <progress id="modBar" max="100" value="0" aria-label="Envoi du mod"></progress>
             <span id="modRate"></span>
@@ -260,6 +260,7 @@
           </div>
         </div>
         <p class="hint" id="modRoot"></p>
+        <p class="hint" id="modWinrar"></p>
         <p class="flash err" id="modWarn" hidden></p>
         <p class="flash" id="modStatus" role="status" hidden></p>
         <h3>Archives déposées</h3>
@@ -327,7 +328,7 @@
   <script src="/race-control/encoder.js"></script>
   <script src="/race-control/rc-settings.js?v=3"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
-  <script src="/race-control/rc-mods.js?v=2"></script>
+  <script src="/race-control/rc-mods.js?v=3"></script>
   <script src="/race-control/rc-console.js?v=14"></script>
 </body>
 </html>
