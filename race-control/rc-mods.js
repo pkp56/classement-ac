@@ -58,7 +58,10 @@
     try {
       const { disks } = await deps.json('/api/server-manager/disks');
       if (!disks.length) return hint('Aucun disque lisible.');
+      // Même règle que l'installation : le disque le plus libre parmi ceux qui ont un dossier content.
+      const best = use => disks.filter(d => d.uses.includes(use)).sort((a, b) => b.free - a.free)[0];
       $('modDisks').replaceChildren(...disks.map(d => {
+        const next = [['circuits', 'circuit'], ['voitures', 'voiture']].filter(([use]) => best(use) === d).map(([, one]) => one);
         const level = d.free < 5 * GO ? 'err' : d.free < 20 * GO ? 'warn' : '';
         const bar = el('span', {});
         bar.style.width = Math.min(100, Math.max(0, (1 - d.free / d.total) * 100)) + '%';
@@ -66,7 +69,8 @@
           el('div', { class: 'row-between' }, el('b', {}, d.name), level ? el('span', { class: 'badge ' + level }, level === 'err' ? 'presque plein' : 'à surveiller') : null),
           el('div', { class: 'disk-bar' }, bar),
           el('div', {}, el('b', {}, disk(d.free)), ' libres sur ' + disk(d.total)),
-          d.uses.length ? el('div', { class: 'meta' }, 'GDSP : ' + d.uses.join(', ')) : null);
+          d.uses.length ? el('div', { class: 'meta' }, 'GDSP : ' + d.uses.join(', ')) : null,
+          next.length ? el('div', { class: 'meta' }, el('b', {}, 'Prochain mod installé ici : ' + next.join(' ou '))) : null);
       }));
     } catch (e) { hint('Place des disques indisponible : ' + e.message); }
   }
@@ -100,7 +104,7 @@
       + ' Content Manager doit être fermé sur le PC serveur, et les deux serveurs arrêtés.')) return;
     run('/api/server-manager/content/install', { folder, kind, id, replace, confirmation: id, cmClosed: true }, (replace ? 'Remplacement de ' : 'Installation de ') + id + '…', d => {
       deps.contentChanged();
-      return d.replaced ? id + ' remplacé, ancienne version sauvegardée.' : id + ' installé. Il est dans la liste de l’éditeur à la prochaine ouverture d’un événement.';
+      return d.replaced ? id + ' remplacé, ancienne version sauvegardée.' : id + ' installé' + (d.drive ? ' sur ' + d.drive : '') + '. Il est dans la liste de l’éditeur à la prochaine ouverture d’un événement.';
     });
   }
   function rollback(h) {

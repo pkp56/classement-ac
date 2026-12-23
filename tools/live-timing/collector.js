@@ -184,9 +184,9 @@ class LiveTimingCollector extends EventEmitter {
     const key=JSON.stringify([track,layout||'']);
     if(this.pitGeometryKey===key)return;
     this.pitGeometryKey=key; this.pitGeometry=null;
-    const roots=require('../lib/content-roots').trackContentRoots();
+    const contentRoots=require('../lib/content-roots'),roots=contentRoots.trackContentRoots();
     if(!roots.length)return;
-    loadPitGeometry(roots,track,layout||'').then(geometry=>{
+    loadPitGeometry(roots,track,layout||'',contentRoots.modStorageRoots()).then(geometry=>{
       if(this.pitGeometryKey===key)this.pitGeometry=geometry;
     }).catch(()=>{});
   }

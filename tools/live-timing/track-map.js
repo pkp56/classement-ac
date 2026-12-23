@@ -7,10 +7,11 @@ const {buildOutline}=require('../lib/circuit-round');
 const {trackParts}=require('../server-manager/ini');
 const VALID=/^[a-zA-Z0-9_-]{1,120}$/;
 function within(parent,child){const rel=path.relative(parent,child);return rel!==''&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel);}
-async function trackMap(roots,trackRaw,layoutRaw){
+// linkRoots : autres dossiers de mods vers lesquels une jonction du dossier principal est admise.
+async function trackMap(roots,trackRaw,layoutRaw,linkRoots=[]){
  const id=trackParts(String(trackRaw||''))?.id,layout=String(layoutRaw||'');
  if(!id||!VALID.test(id)||(layout&&!VALID.test(layout)))throw Error('Circuit ou variante non reconnu');
- const found=new Set();
+ const found=new Set(),linked=(await Promise.all(linkRoots.map(r=>fs.realpath(r).catch(()=>null)))).filter(Boolean);
  for(const configured of roots){
   if(!configured)continue;
   if(!path.isAbsolute(configured))throw Error('Racine de contenu invalide');
@@ -19,7 +20,7 @@ async function trackMap(roots,trackRaw,layoutRaw){
   // Avec variante, ne jamais utiliser la ligne principale d'un autre tracé.
   const candidates=layout?[path.join(base,layout,'ai','fast_lane.ai'),path.join(base,'ai',layout,'fast_lane.ai')]:[path.join(base,'ai','fast_lane.ai')];
   for(const file of candidates){
-   try{const real=await fs.realpath(file);if(!within(root,real))throw Error('Chemin hors contenu');const stat=await fs.stat(real);if(stat.isFile())found.add(real);}
+   try{const real=await fs.realpath(file);if(![root,...linked].some(r=>within(r,real)))throw Error('Chemin hors contenu');const stat=await fs.stat(real);if(stat.isFile())found.add(real);}
    catch(e){if(e.code!=='ENOENT'&&e.code!=='ENOTDIR')throw e;}
   }
  }

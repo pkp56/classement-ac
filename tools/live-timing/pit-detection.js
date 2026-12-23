@@ -6,10 +6,11 @@ const {decodeFastLane} = require('../lib/drive-circuits');
 const {trackParts} = require('../server-manager/ini');
 const VALID = /^[a-zA-Z0-9_-]{1,120}$/;
 function inside(root, file) { const r=path.relative(root,file); return !!r && r!=='..' && !r.startsWith('..'+path.sep) && !path.isAbsolute(r); }
-async function loadPitGeometry(roots, track, layout) {
+// linkRoots : autres dossiers de mods vers lesquels une jonction du dossier principal est admise.
+async function loadPitGeometry(roots, track, layout, linkRoots=[]) {
   const id=trackParts(String(track||''))?.id;
   if(!id || !VALID.test(id) || (layout && !VALID.test(layout))) throw Error('Circuit ou variante invalide');
-  const pairs=[];
+  const pairs=[],linked=(await Promise.all(linkRoots.map(r=>fs.realpath(r).catch(()=>null)))).filter(Boolean);
   for(const root of roots.filter(Boolean)) {
     if(!path.isAbsolute(root)) throw Error('Racine invalide');
     const realRoot=await fs.realpath(root);
@@ -19,8 +20,8 @@ async function loadPitGeometry(roots, track, layout) {
       let fast,pit;
       try { fast=await fs.realpath(path.join(dir,'fast_lane.ai')); pit=await fs.realpath(path.join(dir,'pit_lane.ai')); }
       catch(e) { if(e.code==='ENOENT'||e.code==='ENOTDIR') continue; throw e; }
-      if(!inside(realRoot,fast)||!inside(realRoot,pit)) throw Error('Chemin hors contenu');
-      pairs.push([fast,pit]);
+      if(![fast,pit].every(f=>[realRoot,...linked].some(r=>inside(r,f)))) throw Error('Chemin hors contenu');
+      if(!pairs.some(p=>p[0]===fast&&p[1]===pit)) pairs.push([fast,pit]);
     }
   }
   if(pairs.length!==1) throw Error('Géométrie de stands absente ou ambiguë');

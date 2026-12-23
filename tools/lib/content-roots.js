@@ -39,4 +39,10 @@ function trackContentRoots(env=process.env){
   const {primary,extra}=contentRoots(env);
   return unique([primary,...extra]);
 }
-module.exports={contentRoots,allContentRoots,trackContentRoots,splitList};
+// Dossiers où un mod peut être installé : ceux de la gestion CM et ceux du catalogue
+// des événements (Steam, D:\content, E:\content par défaut). Une jonction du dossier
+// principal n'est suivie que vers l'un d'eux. Les dossiers absents sont ignorés à l'usage.
+function modStorageRoots(env=process.env){
+  return unique([...allContentRoots(env),...require('./local-mods').configuredRoots(env)]);
+}
+module.exports={contentRoots,allContentRoots,modStorageRoots,trackContentRoots,splitList};
