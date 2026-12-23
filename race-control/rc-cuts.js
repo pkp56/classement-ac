@@ -68,7 +68,7 @@
     kids.push(svg('g', { id: 'cutLayer' }));
     $('cutMap').replaceChildren(...kids);
   }
-  // Surfaces du jeu : gris = valable, rouge = interdit. Chargées après le plan.
+  // Surfaces du jeu : gris = piste, vert = toléré, rouge = non toléré. Chargées après le plan.
   async function loadZones() {
     const mine = st, note = $('cutZonesNote');
     $('cutZonesOn').disabled = true;
@@ -78,7 +78,7 @@
     catch (e) { error = e.message; }
     if (st !== mine) return;
     if (!z) { note.textContent = error || 'Surfaces illisibles sur ce circuit (fichier 3D absent ou protégé).'; return; }
-    note.textContent = z.hasInvalid ? 'Gris : valable. Rouge : interdit, le jeu y compte les roues hors piste.' : 'Ce circuit n’a aucune surface interdite : seules tes lignes peuvent compter un cut.';
+    note.textContent = z.hasInvalid ? 'Gris : la piste. Vert : hors piste mais toléré par le jeu, à fermer avec tes lignes. Rouge : non toléré.' : 'Gris : la piste. Vert : toléré. Ce circuit n’a aucune surface interdite : seules tes lignes peuvent compter un cut.';
     $('cutZonesOn').disabled = false;
     $('cutZones').replaceChildren(svg('image', { x: z.x, y: z.z, width: z.width, height: z.height, preserveAspectRatio: 'none', href: 'data:image/png;base64,' + z.png }));
     st.zones = true;

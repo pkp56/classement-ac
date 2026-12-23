@@ -35,7 +35,9 @@ function pixels(s) {
 
 test('Surfaces : valable ou interdite selon surfaces.ini, murs et décor ignorés', () => {
   const c = surfaceClassifier(INI + '[SURFACE_3]\nKEY=ROADOUT\nIS_VALID_TRACK=0\n');
-  assert.deepEqual(['1ROAD_1', '12road', '1ROADOUT1', '1OUT', '1WALL', 'ROAD', '1SAND'].map(c), [1, 1, 2, 2, 0, 0, 2]);
+  assert.deepEqual(['1ROAD_1', '12road', '1ROADOUT1', '1OUT', '1WALL', 'ROAD', '1SAND'].map(n => c(n)), [1, 1, 2, 2, 0, 0, 2]);
+  assert.equal(surfaceClassifier(INI, true)('1ROAD_1'), 3);
+  assert.equal(surfaceClassifier(INI, true)('1PIT'), 1);
 });
 
 test('Image : positions du parent appliquées, surface la plus haute gagnante', async () => {
@@ -46,11 +48,15 @@ test('Image : positions du parent appliquées, surface la plus haute gagnante', 
   fs.writeFileSync(path.join(base, 'casse.kn5'), SCENE.subarray(0, 300));
   fs.writeFileSync(path.join(base, 'models_gp.ini'), '[MODEL_0]\nFILE=casse.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n[MODEL_1]\nFILE=phy.kn5\nPOSITION=100,0,0\nROTATION=0,0,0\n[MODEL_2]\nFILE=../x.kn5\n[MODEL_3]\nFILE=phy.kn5\nROTATION=90,0,0\n');
   assert.equal(listModels(base, 'glen', 'gp').length, 2, 'chemin sortant et décor tourné écartés');
-  const ask = () => loadSurfaces({ base, track: 'glen', layout: 'gp', line: [[100, 0, 0], [140, 40, 0]], cacheDir });
+  // Piste de x=110 à x=115 : le reste de la route est toléré, l'herbe reste interdite.
+  const edges = { left: [[108, 0], [108, 20], [108, 40]], right: [[115, 0], [115, 20], [115, 40]] };
+  const ask = () => loadSurfaces({ base, track: 'glen', layout: 'gp', line: [[100, 0, 0], [140, 40, 0]], ...edges, cacheDir });
   const s = await ask(), at = pixels(s);
   assert.equal(at(105, 10), 2, 'herbe');
-  assert.equal(at(115, 10), 1, 'route');
-  assert.equal(at(115, 35), 2, 'surface au-dessus de la route');
+  assert.equal(at(112, 10), 3, 'piste');
+  assert.equal(at(109, 10), 2, 'herbe entre les bords');
+  assert.equal(at(118, 10), 1, 'route au-delà de la piste : tolérée');
+  assert.equal(at(112, 35), 2, 'surface au-dessus de la route');
   assert.equal(at(90, 10), 0, 'hors du circuit');
   assert.equal(fs.readdirSync(cacheDir).length, 1);
   assert.deepEqual(await ask(), s);

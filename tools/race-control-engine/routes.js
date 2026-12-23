@@ -127,7 +127,7 @@ function mountRaceControlEngine(app, deps) {
   app.get('/api/rc/cut-surfaces', guard(async (req, res) => {
     const track = String(req.query.track || ''), layout = String(req.query.layout || '');
     const map = await cuts.loadCutMap(sourceRoots(), track, layout);
-    const surfaces = map && await loadSurfaces({ base: map.base, track, layout, line: map.line, cacheDir: path.join(dataDir, 'cut-surfaces') });
+    const surfaces = map && await loadSurfaces({ base: map.base, track, layout, line: map.line, left: map.left, right: map.right, cacheDir: path.join(dataDir, 'cut-surfaces') });
     res.json({ surfaces: surfaces || null });
   }));
   app.put('/api/rc/cut-lines', guard(async (req, res) => {

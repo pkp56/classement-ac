@@ -108,6 +108,7 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 #rcCutsFine { margin-top: 10px; }
 #rcCutsFine summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 #cutZones { display: none; }
-#cutZones image { image-rendering: pixelated; opacity: .8; }
+#cutZones image { image-rendering: pixelated; opacity: .85; }
 #cutMap.zones #cutZones { display: inline; }
-#cutMap.zones .cut-road, #cutMap.zones .cut-edge { display: none; }
+#cutMap.zones .cut-road { display: none; }
+#cutMap text { user-select: none; -webkit-user-select: none; }
