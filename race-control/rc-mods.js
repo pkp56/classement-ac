@@ -50,7 +50,29 @@
       new Date(h.createdAt).toLocaleString('fr-FR') + ' · ' + h.status, h.canRollback ? button('Annuler', () => rollback(h), d.writesEnabled) : null)), 'Aucun remplacement.');
   }
 
+  // Même unité que l'Explorateur Windows (1 Go = 1024³ octets).
+  const GO = 1024 ** 3;
+  const disk = n => (n >= 1000 * GO ? (n / GO / 1024).toFixed(2) + ' To' : (n / GO).toFixed(n >= 100 * GO ? 0 : 1) + ' Go').replace('.', ',');
+  async function loadDisks() {
+    const { el } = deps, hint = t => $('modDisks').replaceChildren(el('p', { class: 'hint' }, t));
+    try {
+      const { disks } = await deps.json('/api/server-manager/disks');
+      if (!disks.length) return hint('Aucun disque lisible.');
+      $('modDisks').replaceChildren(...disks.map(d => {
+        const level = d.free < 5 * GO ? 'err' : d.free < 20 * GO ? 'warn' : '';
+        const bar = el('span', {});
+        bar.style.width = Math.min(100, Math.max(0, (1 - d.free / d.total) * 100)) + '%';
+        return el('div', { class: 'disk ' + level },
+          el('div', { class: 'row-between' }, el('b', {}, d.name), level ? el('span', { class: 'badge ' + level }, level === 'err' ? 'presque plein' : 'à surveiller') : null),
+          el('div', { class: 'disk-bar' }, bar),
+          el('div', {}, el('b', {}, disk(d.free)), ' libres sur ' + disk(d.total)),
+          d.uses.length ? el('div', { class: 'meta' }, 'GDSP : ' + d.uses.join(', ')) : null);
+      }));
+    } catch (e) { hint('Place des disques indisponible : ' + e.message); }
+  }
+
   async function load() {
+    loadDisks();
     try { render(...await Promise.all([deps.json('/api/server-manager/content/imports', { timeoutMs: 120000 }), deps.runningServers()])); }
     catch (e) { status(e.message, true); }
   }
