@@ -4975,3 +4975,16 @@ test('Calendrier : un format par circuit dans une manche à plusieurs circuits',
   vm.runInContext("eventContext.data.trackFormats={}",sandbox);
   assert.equal(vm.runInContext("roundFormatSummary('2027-03-10')",sandbox),'Sprint');
 });
+
+test('Calendrier : la fiche d’un circuit remplacé dans sa manche disparaît',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const f=(t,n)=>({id:'local:2027-01-21:'+t,round:3,label:'M3',name:n,trackId:t,localTrackId:t,date:'2027-01-21',status:'upcoming'});
+  vm.runInContext(`eventContext={slug:'x',name:'X',kind:'open',pointsConfig:{},data:{circuitRounds:${JSON.stringify([f('pt_bihoku_highland','Bihoku Highland'),f('vdc_bikernieki','VDC Bikernieki 2022')])}}};customCalendar={'2027-01-21':[{trackId:'vdc_bikernieki',trackName:'VDC Bikernieki 2022'}]};eventContext.data.customCalendar=customCalendar;currentSlug='x';sessions.length=0;circuitsCache=null;circuitsError=''`,sandbox);
+  await vm.runInContext('circuitsData()',sandbox);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(circuitsCache.rounds.map(r=>r.name))',sandbox)),['VDC Bikernieki 2022']);
+  vm.runInContext('adminAuth=true;adminToken=false',sandbox);
+  await vm.runInContext('loadAdminCode()',sandbox);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(orphanCircuitFiches().map(o=>o.row.name))',sandbox)),['Bihoku Highland']);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(adminSheetRounds(eventContext.data).map(r=>r.name))',sandbox)),['VDC Bikernieki 2022']);
+});

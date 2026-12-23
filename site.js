@@ -2442,10 +2442,20 @@ function setCircuitAlt(key){
  * persistées en PostgreSQL et partagées par tous les visiteurs, alors que
  * `data/circuits.json` est un fichier statique du dépôt.
  */
+// Fiche d'un circuit qui n'est plus dans la manche de sa date (circuit
+// remplacé ou retiré dans Gérer les manches) : elle n'est plus affichée.
+function staleCircuitFiche(row,data){
+  if(!row||typeof row!=='object')return false;
+  const d=String(row.date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return false;
+  const cal=(data&&eventContext&&data===eventContext.data&&customCalendar)||(data&&data.customCalendar)||null;
+  const tracks=calendarRoundTracks(cal&&cal[d]);if(!tracks.length)return false;
+  const tid=String(row.localTrackId||row.trackId||row.driverFolder||'').toLowerCase();if(!tid)return false;
+  return !tracks.some(t=>String(t.trackId||'').toLowerCase()===tid);
+}
 function importedCircuitRounds(){
   const d = (eventContext && eventContext.data) || {};
   const list = d.circuitRounds;
-  return Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && r.name) : [];
+  return Array.isArray(list) ? list.filter(r => r && typeof r === 'object' && r.name && !staleCircuitFiche(r, d)) : [];
 }
 /**
  * Fusionne les manches statiques et importées.
