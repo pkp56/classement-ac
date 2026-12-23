@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=13" />
+  <link rel="stylesheet" href="/race-control/app.css?v=14" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -119,8 +119,13 @@
             <label>Temps laissé aux autres après le vainqueur (s) <input name="overTime" type="number" min="0" max="600" value="180" /></label>
             <label>Arrêt obligatoire : à partir du tour (0 = aucun) <input name="pitStart" type="number" min="0" max="200" value="0" /></label>
             <label>… et avant le tour <input name="pitEnd" type="number" min="0" max="200" value="0" /></label>
+            <label>Deuxième course sans redémarrage <select name="reversed"><option value="0">non</option><option value="-1">oui, toute la grille inversée</option><option value="n">oui, les premiers inversés</option></select></label>
+            <label id="reversedCountLabel">Nombre de premiers inversés <input name="reversedCount" type="number" min="1" max="60" value="8" /></label>
+            <label id="race2ModeLabel">Format de cette deuxième course <select name="race2Mode"><option value="same">comme la première</option><option value="time">autre durée (à tester)</option><option value="laps">autre nombre de tours (à tester)</option></select></label>
+            <label id="race2ValueLabel">Minutes ou tours <input name="race2Value" type="number" min="1" max="600" value="20" /></label>
             <label>Faux départ <select name="startRule"><option value="0">voiture bloquée jusqu’au vert</option><option value="1">renvoyé au stand</option><option value="2">drive-through</option></select></label>
           </div>
+          <p class="hint" id="race2Hint" hidden>Un format différent est envoyé au serveur par le live timing à la fin de la première course. Rien ne garantit encore qu’AC l’applique : essaie d’abord en format court. Si le site redémarre pendant l’épreuve, le réglage est perdu.</p>
         </div>
 
         <div class="card">
@@ -278,6 +283,11 @@
         <p class="hint">Pénalités envoyées par le script. Les pénalités en temps et les DQ sont à reporter par la Commission.</p>
         <div id="penaltyList" class="list"></div>
       </div>
+      <div class="card">
+        <h2>Opérations</h2>
+        <p class="hint">Les 100 dernières actions faites sur les serveurs, les événements et les mods, réussies ou refusées.</p>
+        <div id="auditList" class="list"></div>
+      </div>
     </section>
   </main>
 
@@ -296,6 +306,38 @@
     <div id="ahDrivers"></div>
     <h3>3. Contenu à installer sur le serveur</h3>
     <ul id="ahMods" class="pen-list"></ul>
+  </dialog>
+
+  <dialog id="shareDialog">
+    <div class="row-between"><h2>Mods pour les pilotes · <span id="shareTitle"></span></h2><form method="dialog"><button class="btn btn-sm">Fermer</button></form></div>
+    <p class="hint">Le site prépare les archives et ouvre une page publique, avec un bouton qui installe tout dans Content Manager. Les pilotes téléchargent depuis ta connexion. Le contenu Kunos n’est jamais partagé.</p>
+    <p class="flash" id="shareStatus" role="status" hidden></p>
+    <div id="shareLinkBox" hidden>
+      <div class="copy-row"><input id="shareLink" readonly aria-label="Lien pour les pilotes" /><button class="btn btn-sm" type="button" data-copy="shareLink">Copier</button></div>
+      <p class="hint"><a id="shareOpen" target="_blank" rel="noopener">Voir la page des pilotes</a></p>
+    </div>
+    <div id="shareItems" class="list"></div>
+    <div class="actions"><button class="btn btn-gold" type="button" id="shareGo">Préparer et partager</button><button class="btn btn-red" type="button" id="shareStop">Fermer la page</button></div>
+  </dialog>
+
+  <dialog id="race2Dialog">
+    <div class="row-between"><h2>Course 2 · <span id="race2Title"></span></h2><form method="dialog"><button class="btn btn-sm">Fermer</button></form></div>
+    <p class="hint">Après la course 1 : crée un nouvel événement sans essais ni qualif, avec un autre format et une grille tirée des résultats. Chaque pilote garde sa voiture et sa place réservée. Le serveur redémarre, donc les pilotes doivent se reconnecter.</p>
+    <p class="flash" id="race2Status" role="status" hidden></p>
+    <form id="race2Form" hidden>
+      <div class="grid">
+        <label>Course 1 <select name="file"></select></label>
+        <label>Course 2 en <select name="mode"><option value="time">minutes</option><option value="laps">tours</option></select></label>
+        <label>Durée ou tours <input name="value" type="number" min="1" max="600" value="25" required /></label>
+        <label>Grille <select name="reverse"><option value="0">ordre d’arrivée</option><option value="-1">arrivée inversée</option><option value="n">premiers inversés</option></select></label>
+        <label id="race2First">Nombre de premiers inversés <input name="first" type="number" min="1" max="60" value="8" /></label>
+        <label>Classer par <select name="sort"><option value="finish">arrivée</option><option value="bestlap">meilleur tour</option></select></label>
+        <label>Temps pour revenir (s) <input name="wait" type="number" min="30" max="600" value="180" required /></label>
+      </div>
+      <button class="btn" type="submit">Voir la grille</button>
+    </form>
+    <div id="race2Grid"></div>
+    <div class="actions" id="race2Actions" hidden><button class="btn btn-gold" type="button" id="race2Launch">Créer et lancer</button><button class="btn" type="button" id="race2Create">Créer sans lancer</button></div>
   </dialog>
 
   <dialog id="cutDialog">
@@ -329,6 +371,7 @@
   <script src="/race-control/rc-settings.js?v=3"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
   <script src="/race-control/rc-mods.js?v=3"></script>
-  <script src="/race-control/rc-console.js?v=14"></script>
+  <script src="/race-control/rc-tools.js?v=1"></script>
+  <script src="/race-control/rc-console.js?v=15"></script>
 </body>
 </html>

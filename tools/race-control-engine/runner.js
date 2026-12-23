@@ -150,7 +150,14 @@ function createRunner({ serverRoot, adapter, platform = process.platform, now = 
     const state = await readState(id);
     return { file: state && state.log || '', text: await readLogTail(id, state) };
   }
-  return { status, start, stop, log, preview, dirFor };
+  /** Dernier lancement : état et liste des places telle qu'elle a été écrite. */
+  async function last(id) {
+    const state = await readState(id);
+    if (!state || !state.eventId) return null;
+    const entryText = await fs.readFile(path.join(dirFor(id), 'entry_list.ini'), 'utf8').catch(e => { if (e.code === 'ENOENT') return ''; throw e; });
+    return entryText ? { eventId: state.eventId, eventName: state.eventName, startedAt: state.startedAt, entryText } : null;
+  }
+  return { status, start, stop, log, preview, last, dirFor };
 }
 
 module.exports = { createRunner, READY };

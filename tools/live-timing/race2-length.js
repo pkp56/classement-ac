@@ -41,6 +41,9 @@ class Race2Length {
     return this.state();
   }
 
+  /** Serveur relancé : oublier la course précédente, sans rien lui envoyer. */
+  reset() { this.race = null; this.ended = 0; this.applied = false; }
+
   describe(f) { return f.mode === 'laps' ? f.value + ' tours' : f.value + ' min'; }
 
   note(action, detail) {

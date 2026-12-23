@@ -1269,17 +1269,17 @@ function cmAudit(){
   if(!cmAuditInstance||cmAuditRoot!==backupRoot){cmAuditInstance=require('./tools/server-manager/audit').createAudit({dataRoot:backupRoot});cmAuditRoot=backupRoot;}
   return cmAuditInstance;
 }
-app.use('/api/server-manager',(req,res,next)=>{
+app.use(['/api/server-manager','/api/rc'],(req,res,next)=>{
   const {actionFor,detailFor}=require('./tools/server-manager/audit');
-  const action=req.method==='POST'||req.method==='DELETE'?actionFor(req.method,req.path):null;
+  const action=['POST','PUT','DELETE'].includes(req.method)?actionFor(req.method,req.path):null;
   if(!action)return next();
-  const server=(String(req.path).match(/^\/presets\/(local1|local2)\//)||[])[1]||null;
+  const server=(String(req.path).match(/^\/(?:presets|servers)\/(local1|local2)\//)||[])[1]||null;
   const send=res.json.bind(res);let responseBody=null;
   res.json=body=>{responseBody=body;return send(body);};
   res.on('finish',()=>{
     if(res.statusCode===401)return;
     const audit=cmAudit();if(!audit)return;
-    audit.write({user:'admin',action,server,result:res.statusCode<400?'ok':'refus',detail:detailFor(req.body,action,responseBody),ip:req.ip}).catch(()=>{});
+    audit.write({user:'admin',action,server,result:res.statusCode<400?'ok':'refus',detail:detailFor(req.body,action,responseBody,req.path),ip:req.ip}).catch(()=>{});
   });
   next();
 });
@@ -1331,6 +1331,14 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
   controlEnabled:()=>process.env.GDSP_CM_CONTROL_ENABLED==='1',
   publicOrigin:req=>resolvePublicScriptOrigin(req),
   serveScript:(req,res,opts)=>sendRaceScript(req,res,opts),
+  // Deuxième course d'une autre durée : réglée au lancement, oubliée si l'événement n'en veut pas.
+  setRace2Format:(id,format)=>{
+    if(!format){const old=liveRace2[id];if(old){old.reset();old.configure(null);}return;}
+    if(!liveTimingEnabled()||getLivePush().current()||getLiveMirror()||liveSourceUrls().length)throw Error('live timing local inactif');
+    const controller=liveRace2For(id);
+    if(!controller)throw Error('live timing absent pour ce serveur');
+    controller.reset();controller.configure(format);
+  },
   presetConfig:async id=>{
     const root=String(process.env.GDSP_AC_SERVER_ROOT||'').trim();
     if(!root||!path.isAbsolute(root))return null;

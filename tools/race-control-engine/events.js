@@ -89,6 +89,13 @@ function normalizeEvent(raw = {}) {
     if (perModel[model] > room) return { error: 'Plus de pilotes inscrits que de places en ' + model + '.' };
     drivers.push({ name: dname, guid, team: text(d.team, 40), model, ballast: int(d.ballast, 0, 150, 0), restrictor: int(d.restrictor, 0, 100, 0) });
   }
+  // Ordre exact des places (course 2) : gardé seulement s'il correspond aux voitures.
+  const count = list => JSON.stringify(Object.entries(list.reduce((m, c) => ({ ...m, [c.model + '|' + c.skin]: (m[c.model + '|' + c.skin] || 0) + (c.count || 1) }), {})).sort());
+  let grid = (Array.isArray(raw.grid) ? raw.grid.slice(0, MAX_SLOTS) : []).map(g => ({
+    model: contentId(g && g.model), skin: contentId(g && g.skin), name: text(g && g.name, 40), guid: /^\d{17}$/.test(String(g && g.guid || '')) ? String(g.guid) : '',
+    team: text(g && g.team, 40), ballast: int(g && g.ballast, 0, 150, 0), restrictor: int(g && g.restrictor, 0, 100, 0)
+  }));
+  if (grid.some(g => !g.model || g.skin === null) || count(grid) !== count(cars)) grid = [];
   const s = raw.sessions || {};
   const p = s.practice || {}, q = s.qualify || {}, r = s.race || {};
   const sessions = {
@@ -105,7 +112,12 @@ function normalizeEvent(raw = {}) {
       isOpen: int(r.isOpen, 0, 2, 2),
       overTimeSec: int(r.overTimeSec, 0, 600, 180),
       pitWindowStart: int(r.pitWindowStart, 0, 200, 0),
-      pitWindowEnd: int(r.pitWindowEnd, 0, 200, 0)
+      pitWindowEnd: int(r.pitWindowEnd, 0, 200, 0),
+      // Deuxième course sans redémarrage : 0 non, -1 grille entière inversée, n premiers inversés.
+      reversedGrid: int(r.reversedGrid, -1, MAX_SLOTS, 0),
+      // Format de cette deuxième course, envoyé par le plugin UDP (prototype).
+      race2Mode: ['time', 'laps'].includes(r.race2Mode) ? r.race2Mode : 'same',
+      race2Value: int(r.race2Value, 1, 600, 20)
     }
   };
   if (sessions.race.pitWindowEnd && sessions.race.pitWindowEnd <= sessions.race.pitWindowStart) return { error: 'Fenêtre d’arrêt : le dernier tour doit suivre le premier.' };
@@ -173,6 +185,7 @@ function normalizeEvent(raw = {}) {
     cars,
     slots,
     drivers,
+    ...(grid.length ? { grid } : {}),
     sessions,
     weather,
     grip,
@@ -236,6 +249,11 @@ function createEventStore({ dir }) {
       const prev = from ? await readRaw(from) : null;
       if (!prev || !prev.rules.password) return { error: 'Saisis le mot de passe de l’événement.' };
       ev.rules.password = prev.rules.password;
+    }
+    // L'éditeur ne renvoie pas l'ordre des places : le garder tant que voitures et pilotes n'ont pas changé.
+    if (ev.id && raw.grid === undefined) {
+      const prev = await readRaw(ev.id);
+      if (prev && prev.grid && JSON.stringify([prev.cars, prev.drivers]) === JSON.stringify([ev.cars, ev.drivers])) ev.grid = prev.grid;
     }
     await fs.mkdir(dir, { recursive: true });
     if (!ev.id) {
