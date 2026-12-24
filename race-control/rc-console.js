@@ -134,7 +134,7 @@
     if (!ids.length) {
       const input = el('input', { value: value || '', placeholder, required: true });
       if (onchange) input.addEventListener('change', onchange);
-      return { node: input, get: () => input.value.trim() };
+      return { node: input, field: input, get: () => input.value.trim() };
     }
     const search = el('input', { type: 'search', placeholder: 'Chercher parmi ' + ids.length + '…', 'aria-label': 'Chercher' });
     const sel = el('select', { required: true });
@@ -152,7 +152,7 @@
     });
     if (onchange) sel.addEventListener('change', onchange);
     fill();
-    return { node: el('div', { class: 'picker' }, search, sel), get: () => sel.value };
+    return { node: el('div', { class: 'picker' }, search, sel), field: sel, get: () => sel.value };
   }
   function trackPicker(value) {
     S.track = picker((S.inventory.tracks || []).map(t => t.id), value, { placeholder: 'choisir le circuit', onchange: () => fillLayouts(S.track.get(), '') });
@@ -240,9 +240,8 @@
     }
     if (type === 'enum') input = el('select', { 'data-rc': key }, ...opt.map(([v, l]) => el('option', { value: v }, l)));
     else if (type === 'num') input = el('input', { type: 'number', 'data-rc': key, min: opt.min, max: opt.max, step: opt.step });
-    else if (type === 'car') {
-      input = el('input', { 'data-rc': key, list: 'rcCarList', maxlength: 64, placeholder: 'dossier content/cars' });
-    } else input = el('input', { 'data-rc': key, maxlength: opt && opt.max || 120 });
+    else if (type === 'car') input = el('div', { 'data-rc-car': key }); // rempli par setRcCar
+    else input = el('input', { 'data-rc': key, maxlength: opt && opt.max || 120 });
     return el('label', {}, label, input);
   }
   function buildRcForm() {
@@ -255,8 +254,6 @@
       if (sec.fine) body.append(el('details', { class: 'rc-fine' }, el('summary', {}, 'Réglages fins'), el('div', { class: 'grid' }, ...sec.fine.map(rcField))));
       $('rcSections').append(el('div', { class: 'rc-block', id: 'rc-' + sec.id }, head, el('p', { class: 'hint' }), body));
     }
-    const cars = el('datalist', { id: 'rcCarList' }, ...((S.inventory && S.inventory.cars) || []).map(c => el('option', { value: c.id })));
-    $('rcEventBox').append(cars);
     $('rcTemplate').append(...ENC.PRESETS.map(p => el('option', { value: p.id }, p.label)));
     $('rcTemplate').addEventListener('change', e => {
       const p = ENC.PRESETS.find(x => x.id === e.target.value);
@@ -284,18 +281,28 @@
     model.focus();
     throw new Error('Choisis le modèle du pace car fantôme : une voiture que tous les pilotes ont installée.');
   }
+  // Même sélecteur que les voitures de la grille, refait à chaque ouverture (mods installés entre-temps).
+  // Jamais « required » : un champ masqué bloquerait l'enregistrement (voir checkGhostModel).
+  function setRcCar(slot, value) {
+    const key = slot.dataset.rcCar;
+    // Modèle d'origine du script absent du contenu : champ vide, à choisir.
+    const car = value === ENC.CFG_DEFAULTS[key] && !hasCar(value) ? '' : value;
+    const p = picker(((S.inventory && S.inventory.cars) || []).map(c => c.id), car, { placeholder: 'choisir la voiture' });
+    p.field.required = false;
+    p.field.dataset.rc = key;
+    slot.replaceChildren(p.node);
+  }
   function setRcSettings(cfg) {
     const { cfg: all, notes } = RCS.load(cfg, ENC.CFG_DEFAULTS);
     $('rcMerged').hidden = !notes.length;
     $('rcMerged').textContent = notes.length ? 'Réglages réunis : « ' + notes.join(' », « ') + ' » avait des valeurs différentes selon la pénalité. La page garde celle des cuts, vérifie avant d’enregistrer.' : '';
+    for (const slot of document.querySelectorAll('[data-rc-car]')) setRcCar(slot, all[slot.dataset.rcCar]);
     for (const node of document.querySelectorAll('[data-rc]')) {
+      if (node.closest('[data-rc-car]')) continue;
       const v = all[node.dataset.rc];
       if (node.type === 'checkbox') node.checked = Number(v) === 1;
       else node.value = v === undefined || v === null ? '' : String(v);
     }
-    // Modèle d'origine du script absent du contenu : champ vide, à choisir.
-    const model = ghostModelInput();
-    if (model && model.value === ENC.CFG_DEFAULTS.aiPaceModel && !hasCar(model.value)) model.value = '';
     markRcChanges();
   }
   function readRcSettings() {
