@@ -810,3 +810,34 @@ test('Départ lancé : un pilote (re)connecté en pleine formation ne retarde pa
     if LOGGED(A, 'jump-start') or LOGGED(B, 'jump-start') then FAIL('départ anticipé compté à tort') end
   `);
 });
+
+// Déplace le pilote sid (part de tour) chez les deux clients.
+const MOVE = `function MOVE(sid, d, out)
+  for _, e in ipairs({ A, B }) do for i = 0, 1 do local c = e.CARS[i]
+    if c.sessionID == sid then c.splinePosition, c.wheelsOutside = (c.splinePosition + d) % 1, out or 0 end
+  end end
+end`;
+
+test('Formation : doublé après une sortie de piste, la place est perdue jusqu’au vert', () => {
+  twoDrivers({ before: `${MOVE}
+    RUN(50, 144) MOVE(0, 0, 4) RUN(1, 144) MOVE(0, -0.01, 0) RUN(5, 144)
+    if not LOGGED(A, 'place perdue') or not LOGGED(B, 'place perdue') then FAIL('sortie non reconnue') end
+    if table.concat(A.MESSAGES, '|'):find('PLACE PERDUE', 1, true) == nil then FAIL('pilote non prévenu') end
+    if table.concat(B.MESSAGES, '|'):find('PLACE PERDUE', 1, true) then FAIL('mauvais pilote prévenu') end
+    if LOGGED(B, 'Depassement') then FAIL('faute comptée à celui qui double une voiture sortie') end
+    -- Il redouble avant le vert : la faute est pour lui.
+    MOVE(0, 0.015, 0) RUN(4, 144)
+    if not LOGGED(A, 'restez au fond') or LOGGED(B, 'Depassement') then FAIL('remontée non sanctionnée') end
+    MOVE(0, -0.012, 0) RUN(39, 144)` }, `
+    RUN(2, 144)
+    if A.STATE().phase ~= 3 or B.STATE().phase ~= 3 then FAIL('vert non donné') end
+  `);
+});
+
+test('Formation : doublé sans incident, il garde sa place et la faute est à l’autre', () => {
+  twoDrivers({ before: `${MOVE}
+    RUN(50, 144) MOVE(1, 0.008, 0) RUN(5, 144)
+    if LOGGED(A, 'place perdue') or LOGGED(B, 'place perdue') then FAIL('place perdue à tort') end
+    if not LOGGED(B, 'Depassement') or LOGGED(A, 'Depassement') then FAIL('mauvais pilote en faute') end
+    MOVE(1, -0.008, 0) RUN(44, 144)` }, '');
+});

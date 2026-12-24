@@ -2238,7 +2238,8 @@ local function activeLeader(cars)
   local first, firstId = nil, nil
   for _, id in ipairs(S.order) do
     local c = cars[id]
-    if c and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
+    local lost = carTrackDist[id] and carTrackDist[id].lost
+    if c and not lost and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
       if not first then first, firstId = c, id end
       local tr, others, ahead, near = carTrackDist[id], 0, 0, 0
       for oid, o in pairs(cars) do
@@ -2501,6 +2502,80 @@ local function computeLateralNorm(c)
     return clamp(rel:dot(rightDir) / halfW, -1.5, 1.5)
   end)
   return ok and val or 0
+end
+
+-- ── Place perdue en formation ────────────────────────────────────────────────
+-- Un pilote double juste apres un incident (sortie, tete-a-queue, arret, stands, loin
+-- derriere au ralenti) perd sa place jusqu'au vert. Double sans incident, il la garde :
+-- la faute est a celui qui l'a double. Chaque client fait le meme calcul pour tous.
+function G_AI.inTrouble(c, id, cars)
+  if c.isInPitlane or c.isInPit then return true end
+  if (tonumber(c.wheelsOutside) or 0) >= 3 or math.abs(computeLateralNorm(c)) > 1.1 then return true end
+  local okY, spun = pcall(function()
+    -- Nez a plus de 60 degres de la trajectoire.
+    local v, l = c.velocity, c.look
+    local speed = math.sqrt(v.x * v.x + v.z * v.z)
+    return speed > 3 and (v.x * l.x + v.z * l.z) / speed < 0.5
+  end)
+  if okY and spun then return true end
+  if c.speedKmh >= cfg.paceKmh * 0.6 then return false end
+  -- Au ralenti : normal si les voitures proches ralentissent aussi (epingle, accordeon).
+  local tr, fastest, gapAhead = carTrackDist[id], 0, nil
+  for oid, o in pairs(cars) do
+    local ot = carTrackDist[oid]
+    if ot and oid ~= id and not o.isInPitlane and not o.isRetired and not G_AI.isOurCar(oid) then
+      local d = ot.distM - tr.distM
+      if math.abs(d) < 60 and o.speedKmh > fastest then fastest = o.speedKmh end
+      if d > 0 and (not gapAhead or d < gapAhead) then gapAhead = d end
+    end
+  end
+  return (c.speedKmh < 30 and fastest > c.speedKmh + 25) or (gapAhead ~= nil and gapAhead > 60)
+end
+
+function G_AI.updatePlaces(cars)
+  if S.phase == PHASE_CAUTION or RS.stage.stage == 'grid' and cfg.startLength == 'full' then return end
+  if uiTime - (G_AI.placesAt or -1) < 0.1 and uiTime >= (G_AI.placesAt or 0) then return end
+  G_AI.placesAt = uiTime
+  local me = ac.getCar(0)
+  for i, id in ipairs(S.order) do
+    local c, tr = cars[id], carTrackDist[id]
+    if c and tr and not tr.lost and not G_AI.isOurCar(id) then
+      if G_AI.inTrouble(c, id, cars) then tr.troubleAt = uiTime end
+      -- Script arrive en cours de formation : l'incident a pu avoir lieu avant.
+      if resync.late or (tr.troubleAt and uiTime - tr.troubleAt < 8) then
+        for j = i + 1, #S.order do
+          local o, ot = cars[S.order[j]], carTrackDist[S.order[j]]
+          if o and ot and not ot.lost and not o.isInPitlane and not o.isRetired and ot.distM - tr.distM > 8 then
+            tr.lost = true
+            safeLog(string.format('place perdue : voiture %d doublee par la voiture %d apres un incident', id, S.order[j]))
+            if me and me.sessionID == id then
+              pcall(ac.setMessage, 'PLACE PERDUE', 'Rejoignez le fond du peloton, sans doubler jusqu\'au vert', 'illegal', 6)
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Voiture du peloton la plus proche devant moi quand j'ai perdu ma place, et faute si je
+-- redouble quelqu'un qui etait passe devant. behind = il reste du monde a laisser passer.
+function G_AI.backOfPack(cars, me)
+  local mine = carTrackDist[me.sessionID]
+  local ahead, aheadId, best, passed, behind = nil, -1, nil, false, false
+  mine.wasAhead = mine.wasAhead or {}
+  for id, c in pairs(cars) do
+    local tr = carTrackDist[id]
+    if tr and id ~= me.sessionID and not tr.lost and not c.isInPitlane and not c.isRetired and not G_AI.isOurCar(id) then
+      local d = tr.distM - mine.distM
+      if d > 2.5 then mine.wasAhead[id] = true end
+      if d > 0 and (not best or d < best) then ahead, aheadId, best = c, id, d end
+      if d < -2.5 and mine.wasAhead[id] and not G_AI.inTrouble(c, id, cars) then passed = true end
+      if d < 0 and d > -300 then behind = true end
+    end
+  end
+  return ahead, aheadId, passed, behind
 end
 
 -- ── Formation Penalties (Rolling Start Infraction Ladder) ──────────────────────
@@ -3020,7 +3095,8 @@ local function updateLocalFormation(cars, dt)
   for i, id in ipairs(S.order) do
     if id == me.sessionID then idx = i; break end
   end
-  if idx == 0 then idx = #S.order + 1 end
+  -- Place perdue : derriere toute la grille.
+  if idx == 0 or (carTrackDist[me.sessionID] and carTrackDist[me.sessionID].lost) then idx = #S.order + 1 end
 
   local row, laneName, targetNormX, slotOffsetM = slotAssignment(idx, cfg)
   localState.mySlot = idx
@@ -3043,20 +3119,12 @@ local function updateLocalFormation(cars, dt)
   localState.prevSlotSpline = slotSpline
   localState.slotDeltaM = localState.relBuf
 
-  -- Un pilote arrete ou decroche a perdu sa place : le doubler n'est pas une faute, meme
-  -- s'il recolle ensuite derriere. Il la retrouve s'il repasse devant.
-  if localState.lostT ~= S.tStart then localState.lostT, localState.lost = S.tStart, {} end
   local function lostPlace(c)
-    local mine, his = carTrackDist[me.sessionID], carTrackDist[c.sessionID]
-    if not mine or not his then return false end
-    local gap = his.distM - mine.distM
-    if gap > 2.5 then
-      localState.lost[c.sessionID] = nil
-    elseif gap < -40 or (gap < 0 and c.speedKmh < 30 and me.speedKmh > 60) then
-      localState.lost[c.sessionID] = true
-    end
-    return localState.lost[c.sessionID] == true
+    local tr = carTrackDist[c.sessionID]
+    return tr ~= nil and tr.lost == true
   end
+  local iLost = lostPlace(me)
+  local passingPack, letPass = false, false
 
   local aheadCar, aheadId = nil, -1
   if cfg.formationMode == '2x2' then
@@ -3086,12 +3154,15 @@ local function updateLocalFormation(cars, dt)
     end
   end
 
+  if iLost then aheadCar, aheadId, passingPack, letPass = G_AI.backOfPack(cars, me) end
+  localState.placeLost = iLost
+
   local partnerCar, partnerId = nil, -1
-  if cfg.formationMode == '2x2' then
+  if cfg.formationMode == '2x2' and not iLost then
     local pIdx = (idx % 2 == 1) and (idx + 1) or (idx - 1)
     if pIdx >= 1 and pIdx <= #S.order then
       local c = cars[S.order[pIdx]]
-      if c and not c.isInPitlane and not c.isRetired then
+      if c and not c.isInPitlane and not c.isRetired and not lostPlace(c) then
         partnerCar, partnerId = c, S.order[pIdx]
       end
     end
@@ -3136,6 +3207,8 @@ local function updateLocalFormation(cars, dt)
   if aheadCar and aheadGapM < cfg.targetGapM * 0.72 then
     allowed = math.min(allowed, math.max(30, aheadCar.speedKmh - 8))
   end
+  -- Place perdue : au ralenti tant qu'il reste du monde a laisser passer.
+  if letPass then allowed = math.min(allowed, math.max(40, cfg.paceKmh - 25)) end
   localState.allowedKmh = allowed
 
   if cfg.limiterMode ~= 'off' then
@@ -3167,11 +3240,11 @@ local function updateLocalFormation(cars, dt)
 
   local graceActive = elapsedSec < cfg.launchGraceSec or (uiTime - lastContact < 3)
   local speeding = me.speedKmh > allowed + cfg.speedTolKmh
-  local passingAhead = aheadCar and aheadGapM < -2.5
-  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and not lostPlace(partnerCar) and partnerDeltaM < -math.min(4, cfg.rowAlignTolM))
+  local passingAhead = passingPack or (aheadCar and aheadGapM < -2.5)
+  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and partnerDeltaM < -math.min(4, cfg.rowAlignTolM))
   local passing = passingAhead or passingPole
   local lagging = (aheadCar and aheadGapM > cfg.targetGapM * 2.4 and me.speedKmh < cfg.paceKmh - 15) or (localState.slotDeltaM > 45 and me.speedKmh < cfg.paceKmh - 12)
-  local wrongLane = (cfg.formationMode == '2x2') and (math.abs(localState.lateralNorm - targetNormX) > (0.34 + cfg.laneTolNorm))
+  local wrongLane = (cfg.formationMode == '2x2') and not iLost and (math.abs(localState.lateralNorm - targetNormX) > (0.34 + cfg.laneTolNorm))
 
   localState.speedWarn = speeding
   localState.passWarn = passing
@@ -3219,7 +3292,7 @@ local function updateLocalFormation(cars, dt)
   if localState.passT >= 1.2 then
     localState.passT = 0
     local w = (S.phase == PHASE_READY or localState.inAccelZone) and 2 or 1
-    applyPenaltyStrike(passingPole and 'Depassement poleman avant drapeau vert' or 'Depassement en formation / Passed out of order', w)
+    applyPenaltyStrike(passingPack and 'Place perdue : restez au fond du peloton' or passingPole and 'Depassement poleman avant drapeau vert' or 'Depassement en formation / Passed out of order', w)
   end
 end
 
@@ -3940,6 +4013,7 @@ function script.update(dt)
 
     if cfg.enabled == 1 and (S.phase == PHASE_FORMATION or S.phase == PHASE_READY or S.phase == PHASE_CAUTION) then
       updateCarDistances(cars)
+      G_AI.updatePlaces(cars)
     end
 
     local rank = 0
@@ -4187,15 +4261,16 @@ function script.drawUI()
                      slow = string.format('REGROUPEMENT — %d km/h', ghost and cfg.paceKmh or cfg.slowKmh),
                      wait = 'VERT AU PASSAGE DE LA LIGNE DU LEADER' })[RS.stage.stage] or title
         end
-        if G_AI.ghost.pitIn and S.phase ~= PHASE_CAUTION then title = 'LE PACE CAR RENTRE — VERT A LA LIGNE' end
+        if localState.placeLost then title = 'PLACE PERDUE — RESTEZ AU FOND JUSQU\'AU VERT' end
+        if G_AI.ghost.pitIn and not localState.placeLost and S.phase ~= PHASE_CAUTION then title = 'LE PACE CAR RENTRE — VERT A LA LIGNE' end
         local bgHeader = localState.inAccelZone and G_HUD.COL_GREEN or G_HUD.COL_GOLD
         ui.drawRectFilled(vec2(bx, cy), vec2(bx + bw, cy + formH * kb), G_HUD.COL_TEAL, 8 * kb)
         ui.drawRect(vec2(bx, cy), vec2(bx + bw, cy + formH * kb), G_HUD.COL_GOLD, 8 * kb, 1.5)
         ui.drawRectFilled(vec2(bx, cy), vec2(bx + bw, cy + 24 * kb), bgHeader, 8 * kb)
         G_HUD.drawCentered(title, 14 * kb, cx, cy + 5 * kb, G_HUD.COL_DARK)
 
-        local laneLabel = localState.myLane == 1 and 'FILE GAUCHE' or (localState.myLane == 2 and 'FILE DROITE' or 'FILE INDIENNE')
-        local followTxt = localState.targetName and ('SUIVRE: ' .. localState.targetName) or 'VOUS MENEZ'
+        local laneLabel = localState.placeLost and 'LAISSEZ PASSER' or localState.myLane == 1 and 'FILE GAUCHE' or (localState.myLane == 2 and 'FILE DROITE' or 'FILE INDIENNE')
+        local followTxt = localState.placeLost and 'FOND DU PELOTON' or localState.targetName and ('SUIVRE: ' .. localState.targetName) or 'VOUS MENEZ'
         G_HUD.drawCentered(string.format('P%d  |  %s  |  %s', localState.mySlot, laneLabel, followTxt), 11 * kb, cx, cy + 30 * kb, G_HUD.COL_WHITE)
 
         -- Tour complet : pas de distance calculee, le vert tombe au passage de la ligne.

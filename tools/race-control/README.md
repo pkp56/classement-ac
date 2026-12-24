@@ -51,8 +51,12 @@ validé en situation réelle multi-pilotes avec le site et le serveur CM 2.
 - Pas de tour en plus : le vert tombe au premier passage du leader, même si des pilotes n'ont pas
   recollé. `bunchM` (300 m par défaut) ne sert plus qu'à l'affichage et à la zone d'accélération.
 - Seul un pilote qui passe la ligne du vert avant le leader est en départ anticipé.
-- La pole décroche (au moins la moitié des autres 25 m devant elle) : le suivant devient leader, tant qu’elle n’est pas revenue à sa hauteur.
-- Doubler un pilote arrêté ou décroché n'est pas une faute, même s'il recolle ensuite derrière.
+- Pilote doublé après un incident (sortie de piste, tête-à-queue, arrêt, passage aux stands, plus de
+  60 m de retard au ralenti) dans les 8 s : il perd sa place, voit « PLACE PERDUE » et reste au fond
+  jusqu'au vert. Celui qui le double n'est pas en faute ; lui l'est s'il redouble.
+- Pilote doublé sans incident : il garde sa place, la faute est à celui qui l'a doublé.
+- La pole perd sa place ou décroche (au moins la moitié des autres 25 m devant elle) : le suivant
+  devient leader.
 - Pole placée juste après la ligne : le premier passage compte comme un tour.
 - Script (re)lancé en pleine formation : ce pilote attend l'annonce du vert. Si c'est lui qui devait
   l'annoncer, le pilote suivant le fait (`GREEN relaye` dans le journal CSP).
