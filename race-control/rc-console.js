@@ -231,8 +231,7 @@
   }
   // ── Réglages du script (étape 3) ──
   const ENC = window.GDSPRaceEncoder || { CFG_DEFAULTS: {}, PRESETS: [] };
-  const RCS = window.GDSPRcSettings || { KEY: [], ADVANCED: [] };
-  const allRcFields = () => RCS.KEY.concat(...RCS.ADVANCED.map(g => g[1]));
+  const RCS = window.GDSPRcSettings;
   function rcField([key, label, type, opt]) {
     let input;
     if (type === 'bool') {
@@ -247,11 +246,15 @@
     return el('label', {}, label, input);
   }
   function buildRcForm() {
-    if ($('rcKey').childElementCount) return;
-    $('rcKey').append(...RCS.KEY.map(rcField));
-    $('rcCuts').append(...RCS.CUTS.map(f => { const n = rcField(f); if (f[4]) n.dataset.penalty = f[4]; return n; }));
-    $('rcCutsFineBody').append(...RCS.CUTS_FINE.map(rcField));
-    $('rcAdvancedBody').append(...RCS.ADVANCED.map(([title, fields]) => el('div', {}, el('h3', {}, title), el('div', { class: 'grid' }, ...fields.map(rcField)))));
+    if ($('rcSections').childElementCount) return;
+    for (const sec of RCS.SECTIONS) {
+      const head = el('div', { class: 'row-between' }, el('h3', {}, sec.title));
+      if (sec.on) head.append(el('label', { class: 'switch' }, el('input', { type: 'checkbox', 'data-rc': sec.on[0] }), el('span')));
+      const body = el('div', { class: 'rc-body' }, el('div', { class: 'grid' }, ...sec.fields.map(rcField)));
+      if (sec.id === 'cuts') body.append($('cutLinesActions'));
+      if (sec.fine) body.append(el('details', { class: 'rc-fine' }, el('summary', {}, 'Réglages fins'), el('div', { class: 'grid' }, ...sec.fine.map(rcField))));
+      $('rcSections').append(el('div', { class: 'rc-block', id: 'rc-' + sec.id }, head, el('p', { class: 'hint' }), body));
+    }
     const cars = el('datalist', { id: 'rcCarList' }, ...((S.inventory && S.inventory.cars) || []).map(c => el('option', { value: c.id })));
     $('rcEventBox').append(cars);
     $('rcTemplate').append(...ENC.PRESETS.map(p => el('option', { value: p.id }, p.label)));
@@ -282,7 +285,9 @@
     throw new Error('Choisis le modèle du pace car fantôme : une voiture que tous les pilotes ont installée.');
   }
   function setRcSettings(cfg) {
-    const all = { ...ENC.CFG_DEFAULTS, ...(cfg || {}) };
+    const { cfg: all, notes } = RCS.load(cfg, ENC.CFG_DEFAULTS);
+    $('rcMerged').hidden = !notes.length;
+    $('rcMerged').textContent = notes.length ? 'Réglages réunis : « ' + notes.join(' », « ') + ' » avait des valeurs différentes selon la pénalité. La page garde celle des cuts, vérifie avant d’enregistrer.' : '';
     for (const node of document.querySelectorAll('[data-rc]')) {
       const v = all[node.dataset.rc];
       if (node.type === 'checkbox') node.checked = Number(v) === 1;
@@ -301,7 +306,7 @@
       else if (node.type === 'number' || typeof def === 'number') { const n = Number(node.value); out[k] = node.value === '' || !Number.isFinite(n) ? def : n; }
       else out[k] = k === 'aiPaceModel' ? node.value.trim() || def : node.value;
     }
-    return out;
+    return RCS.expand(out, ENC.CFG_DEFAULTS);
   }
   // Seules les valeurs différentes du réglage d'origine du script sont enregistrées.
   function rcOverrides() {
@@ -311,17 +316,24 @@
   }
   function markRcChanges() {
     const cur = readRcSettings();
-    let n = 0;
-    for (const node of document.querySelectorAll('[data-rc]')) {
-      const changed = String(cur[node.dataset.rc]) !== String(ENC.CFG_DEFAULTS[node.dataset.rc]);
-      node.closest('label').classList.toggle('rc-changed', changed);
-      if (changed && $('rcAdvancedBody').contains(node)) n++;
+    for (const sec of RCS.SECTIONS) {
+      const box = $('rc-' + sec.id), hint = box.querySelector('.hint'), sw = box.querySelector('.switch span');
+      box.hidden = Boolean(sec.show) && !sec.show(cur);
+      hint.textContent = sec.hint ? sec.hint(cur) : '';
+      hint.hidden = !hint.textContent;
+      if (sw) sw.textContent = Number(cur[sec.on[0]]) === 1 ? sec.on[1] : sec.on[2];
+      box.querySelector('.rc-body').hidden = Boolean(sec.when) && !sec.when(cur);
+      for (const [key, , , , when] of sec.fields.concat(sec.fine || [])) {
+        const label = box.querySelector('[data-rc="' + key + '"]').closest('label');
+        label.hidden = Boolean(when) && !when(cur);
+        label.classList.toggle('rc-changed', String(cur[key]) !== String(ENC.CFG_DEFAULTS[key]));
+      }
+      const fine = box.querySelector('.rc-fine');
+      if (!fine) continue;
+      const labels = [...fine.querySelectorAll('label')].filter(l => !l.hidden), n = labels.filter(l => l.classList.contains('rc-changed')).length;
+      fine.hidden = !labels.length;
+      fine.querySelector('summary').textContent = 'Réglages fins' + (n ? ' (' + n + ' modifié' + (n > 1 ? 's' : '') + ')' : '');
     }
-    // Cuts : bouton marche/arrêt, et seulement la durée de la pénalité choisie.
-    $('cutSwitchText').textContent = $('cutSwitch').checked ? 'Cuts activés' : 'Cuts désactivés';
-    $('rcCutsBox').hidden = !$('cutSwitch').checked;
-    for (const node of $('rcCuts').querySelectorAll('[data-penalty]')) node.hidden = node.dataset.penalty !== cur.cutPenaltyType;
-    $('rcAdvanced').querySelector('summary').textContent = 'Avancé' + (n ? ' (' + n + ' réglage' + (n > 1 ? 's' : '') + ' modifié' + (n > 1 ? 's' : '') + ')' : '');
   }
   function syncRcMode() {
     const f = $('eventForm').elements, mode = f.rcMode.value;

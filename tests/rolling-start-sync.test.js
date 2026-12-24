@@ -238,7 +238,7 @@ test('Rolling start : le script envoie au site ce qu’il applique vraiment (pag
     if #POSTS ~= 2 then FAIL('second envoi absent après 30 s') end
   `);
   const body = JSON.parse(luaGlobalString(L, 'LAST_BODY'));
-  assert.equal(body.v, 'GDSP-RS 1.8.3');
+  assert.equal(body.v, 'GDSP-RS 1.8.4');
   assert.equal(body.slot, 2);
   assert.equal(body.label, 'GT3 dimanche');
   assert.equal(body.configHash, '0123456789ab');
@@ -840,4 +840,11 @@ test('Formation : doublé sans incident, il garde sa place et la faute est à l�
     if LOGGED(A, 'place perdue') or LOGGED(B, 'place perdue') then FAIL('place perdue à tort') end
     if not LOGGED(B, 'Depassement') or LOGGED(A, 'Depassement') then FAIL('mauvais pilote en faute') end
     MOVE(1, -0.008, 0) RUN(44, 144)` }, '');
+});
+
+test('Formation : l’avance tolérée du 2e sur la pole suit le réglage (8 m)', () => {
+  for (const [ahead, fault] of [[6, false], [10, true]]) twoDrivers({ gap: 0, before: `${MOVE}
+    RUN(50, 144) MOVE(1, ${ahead} / 4000, 0) RUN(5, 144)
+    if (LOGGED(B, 'Depassement poleman') or false) ~= ${fault} then FAIL('${ahead} m : mauvaise décision') end
+    MOVE(1, -${ahead} / 4000, 0) RUN(44, 144)` }, '');
 });

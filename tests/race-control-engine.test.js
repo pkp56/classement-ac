@@ -297,9 +297,9 @@ test('Réglages du script : la page couvre toutes les clés validées par le ser
   const ctx = { window: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'rc-settings.js'), 'utf8'), ctx);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', 'encoder.js'), 'utf8'), ctx);
-  const { KEY, CUTS, CUTS_FINE, ADVANCED } = ctx.window.GDSPRcSettings;
-  const fields = KEY.concat([['cutEnabled', 'bouton Cuts', 'bool']], CUTS, CUTS_FINE, ...ADVANCED.map(g => g[1]));
-  const keys = fields.map(f => f[0]);
+  const { SECTIONS, SAME, FIXED, fields: all } = ctx.window.GDSPRcSettings;
+  const fields = [...all()], switches = SECTIONS.filter(x => x.on).map(x => x.on[0]);
+  const keys = fields.map(f => f[0]).concat(switches, FIXED, ...Object.values(SAME));
   assert.equal(new Set(keys).size, keys.length, 'pas de doublon');
   const known = new Set([...presets.INT01, ...Object.keys(presets.ENUMS), ...Object.keys(presets.RANGES), ...Object.keys(presets.STRING_MAX)]);
   for (const k of known) assert.ok(keys.includes(k), k + ' absent de la page');
@@ -308,6 +308,24 @@ test('Réglages du script : la page couvre toutes les clés validées par le ser
     if (type === 'enum' && presets.ENUMS[k]) for (const [v] of opt) assert.ok(presets.ENUMS[k].includes(v), k + '=' + v + ' refusé par le serveur');
     if (type === 'num') assert.deepEqual([opt.min, opt.max], presets.RANGES[k], k + ' bornes');
   }
+});
+
+test('Réglages du script : champs réunis, réglages retirés et anciens événements', () => {
+  const vm = require('node:vm');
+  const ctx = { window: {} };
+  for (const f of ['rc-settings.js', 'encoder.js']) vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'race-control', f), 'utf8'), ctx);
+  const { load, expand } = ctx.window.GDSPRcSettings, D = ctx.window.GDSPRaceEncoder.CFG_DEFAULTS;
+  // Rien de réglé : la page n'enregistre aucune différence, et ne signale rien.
+  const base = load({}, D);
+  assert.deepEqual([...base.notes], []);
+  assert.deepEqual({ ...base.cfg }, { ...D });
+  // Un champ réglé une fois vaut pour toutes les pénalités.
+  const out = expand({ ...base.cfg, cutServeLaps: 2, cutStopGoSec: 15, cutEscPenalty: 'black_flag', everySession: 1 }, D);
+  assert.deepEqual([out.jumpServeLaps, out.driveLaps, out.jumpStopGoSec, out.cutEscStopGoSec, out.jumpEscStopGoSec, out.jumpEscPenalty, out.autoFormation], [2, 2, 15, 15, 15, 'black_flag', 1]);
+  // Ancien événement : valeurs différentes signalées, réglage sans effet abandonné, détection coupée gardée.
+  const old = load({ jumpServeLaps: 5, bunchM: 80, jumpRollingCatch: 0 }, D);
+  assert.deepEqual([...old.notes], ['À purger dans les X tours']);
+  assert.deepEqual([old.cfg.jumpServeLaps, old.cfg.bunchM, old.cfg.jumpRollingCatch, old.cfg.jumpEnabled], [3, 300, 1, 0]);
 });
 
 test('Export AssettoHosting : snippets, message d’accueil, récapitulatif, contenu', () => {

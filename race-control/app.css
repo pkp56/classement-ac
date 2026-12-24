@@ -70,8 +70,15 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .car-row .car-model { grid-column: 1 / -1; }
   .driver-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 }
-details#rcAdvanced { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
-details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.rc-block { border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); padding: 12px 14px; margin-top: 14px; }
+.rc-block h3 { margin: 0; }
+.rc-block .hint { margin: 6px 0 0; }
+.rc-body { margin-top: 10px; }
+.rc-body .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.rc-block .switch { background: var(--panel); }
+.rc-block .switch:has(input:checked) { background: var(--green); }
+.rc-fine { margin-top: 6px; }
+.rc-fine summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 .rc-changed { color: var(--red); font-weight: 700; }
 .inplace { border-left: 4px solid var(--gold); padding: 6px 10px; background: var(--panel-2); border-radius: 6px; margin: 8px 0; font-size: .86rem; }
 .inplace.ok { border-left-color: #2e7d4f; }
@@ -106,8 +113,6 @@ details#rcAdvanced summary { cursor: pointer; font-weight: 700; padding: 6px 0; 
 .switch { flex-direction: row; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; font-weight: 700; }
 .switch:has(input:checked) { background: var(--green); border-color: var(--green); color: var(--cream); }
 .switch input { accent-color: var(--gold); }
-#rcCutsFine { margin-top: 10px; }
-#rcCutsFine summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 #cutZones { display: none; }
 #cutZones image { image-rendering: pixelated; opacity: .85; }
 #cutMap.zones #cutZones { display: inline; }

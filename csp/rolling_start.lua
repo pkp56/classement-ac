@@ -12,7 +12,7 @@
 --   * Optional ghost pace car (aiPaceMode = 'ghost'): the chosen content/cars model drawn at the virtual pace car
 --   * Network sync via ac.OnlineEvent (<=175B packets) + IPC bridge to GDSP_RollingStart CM App
 
-local VERSION = 'GDSP-RS 1.8.3'
+local VERSION = 'GDSP-RS 1.8.4'
 local ORDER_MAX = 48
 local NONE = 255
 local SEND_INTERVAL = 0.25
@@ -2614,7 +2614,7 @@ local function issueJumpStartPenalty(why)
     cfg.jumpStopGoSec,
     cfg.jumpEscPenalty,
     cfg.jumpEscStopGoSec,
-    cfg.jumpTimePenaltySec,
+    cfg.cutFinishTimeSec, -- non purgee a l'arrivee : meme regle pour toutes les penalites
     cfg.jumpTimePenaltySec,
     why
   )
@@ -3241,7 +3241,7 @@ local function updateLocalFormation(cars, dt)
   local graceActive = elapsedSec < cfg.launchGraceSec or (uiTime - lastContact < 3)
   local speeding = me.speedKmh > allowed + cfg.speedTolKmh
   local passingAhead = passingPack or (aheadCar and aheadGapM < -2.5)
-  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and partnerDeltaM < -math.min(4, cfg.rowAlignTolM))
+  local passingPole = (cfg.formationMode == '2x2' and idx == 2 and partnerCar and partnerDeltaM < -cfg.rowAlignTolM)
   local passing = passingAhead or passingPole
   local lagging = (aheadCar and aheadGapM > cfg.targetGapM * 2.4 and me.speedKmh < cfg.paceKmh - 15) or (localState.slotDeltaM > 45 and me.speedKmh < cfg.paceKmh - 12)
   local wrongLane = (cfg.formationMode == '2x2') and not iLost and (math.abs(localState.lateralNorm - targetNormX) > (0.34 + cfg.laneTolNorm))

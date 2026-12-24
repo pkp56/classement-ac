@@ -250,3 +250,14 @@ contrôle : il bride seulement la vitesse avec des appels indexés
 (`setAITopSpeed`, `setAIThrottleLimit`, `setAIAggression`), qui ne peuvent pas
 toucher une autre voiture. `setCarAutopilot` reste réservé au cas où la pace car
 est la voiture du joueur local.
+
+## Réglages dans l'éditeur (un bloc par sujet)
+
+`race-control/rc-settings.js` décrit la page : Départ, Pace car, Faux départ, Cuts, Purge des pénalités,
+Affichage. Un champ n'apparaît que si ses conditions sont remplies.
+
+- `SAME` : un seul champ pour plusieurs réglages du script (purge commune aux cuts, au faux départ et à la
+  formation). Un ancien événement aux valeurs différentes garde celle des cuts, et la page le signale.
+- `FIXED` : réglages sans effet ou remplacés, toujours à leur valeur d'origine.
+- GDSP-RS 1.8.4 : `rowAlignTolM` est appliqué en entier (il était plafonné à 4 m), et un faux départ non purgé
+  à l'arrivée ajoute `cutFinishTimeSec`, comme les autres pénalités.
