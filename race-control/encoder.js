@@ -30,7 +30,7 @@ const CFG_DEFAULTS = Object.freeze({
   fastKmh: 160,
   fastPct: 75,
   slowKmh: 80,
-  bunchM: 80,
+  bunchM: 300,
   speedTolKmh: 6,
   targetGapM: 16,
   rowAlignTolM: 8,
@@ -297,7 +297,7 @@ function sanitizeConfig(input = {}) {
   c.fastKmh = clamp(Math.round(numOr(c.fastKmh, 160)), 40, 200);
   c.fastPct = clamp(Math.round(numOr(c.fastPct, 75)), 25, 100);
   c.slowKmh = clamp(Math.round(numOr(c.slowKmh, 80)), 30, 150);
-  c.bunchM = clamp(Math.round(numOr(c.bunchM, 80)), 20, 300);
+  c.bunchM = clamp(Math.round(numOr(c.bunchM, 300)), 20, 300);
   c.speedTolKmh = clamp(Math.round(numOr(c.speedTolKmh, 6)), 1, 30);
   c.targetGapM = clamp(Math.round(numOr(c.targetGapM, 16)), 6, 60);
   c.rowAlignTolM = clamp(Math.round(numOr(c.rowAlignTolM, 8)), 2, 25);
