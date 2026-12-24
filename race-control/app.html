@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=15" />
+  <link rel="stylesheet" href="/race-control/app.css?v=16" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -172,16 +172,9 @@
               <label>Partir d’un modèle <select id="rcTemplate"><option value="">— choisir —</option></select></label>
               <label>Reprendre les réglages d’un emplacement <select id="rcFromSlot"><option value="">— choisir —</option></select></label>
             </div>
-            <h3>Réglages clés</h3>
-            <div class="grid" id="rcKey"></div>
-            <div class="row-between"><h3>Cuts</h3>
-              <label class="switch"><input type="checkbox" data-rc="cutEnabled" id="cutSwitch" /><span id="cutSwitchText"></span></label></div>
-            <div id="rcCutsBox">
-              <div class="grid" id="rcCuts"></div>
-              <div class="actions"><button class="btn btn-sm" type="button" id="cutLinesBtn">Lignes de cut du circuit</button></div>
-              <details id="rcCutsFine"><summary>Réglages fins des cuts</summary><div class="grid" id="rcCutsFineBody"></div></details>
-            </div>
-            <details id="rcAdvanced"><summary>Avancé</summary><div id="rcAdvancedBody"></div></details>
+            <p class="inplace" id="rcMerged" hidden></p>
+            <div id="rcSections"></div>
+            <div class="actions" id="cutLinesActions"><button class="btn btn-sm" type="button" id="cutLinesBtn">Lignes de cut du circuit</button></div>
           </div>
         </div>
 
@@ -372,10 +365,10 @@
 
   <script src="/assets/admin-session.js"></script>
   <script src="/race-control/encoder.js?v=2"></script>
-  <script src="/race-control/rc-settings.js?v=4"></script>
+  <script src="/race-control/rc-settings.js?v=5"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
   <script src="/race-control/rc-mods.js?v=5"></script>
   <script src="/race-control/rc-tools.js?v=1"></script>
-  <script src="/race-control/rc-console.js?v=15"></script>
+  <script src="/race-control/rc-console.js?v=16"></script>
 </body>
 </html>
