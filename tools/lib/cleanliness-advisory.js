@@ -46,6 +46,9 @@ function normalizeVerdict(raw, nowIso = new Date().toISOString()) {
       relSpeedKmh: cleanNumber(raw.relSpeedKmh, 0, 600),
       depthM: cleanNumber(raw.depth ?? raw.depthM, 0, 10),
       score: cleanNumber(raw.score, 0, 1000),
+      severity: ['light', 'medium', 'heavy'].includes(raw.severity) ? raw.severity : '',
+      // Faute présumée : à vérifier par la Commission, jamais comptée comme agression.
+      review: status === 'fault' && raw.review === true,
       sessionTimeMs,
       serverName: cleanText(raw.serverName, 120),
       track: cleanText(raw.track, 120),
@@ -80,14 +83,20 @@ function summarizeByDriver(items) {
   function touch(name) {
     let row = map.get(name);
     if (!row) {
-      row = { driver: name, aggressorCount: 0, victimCount: 0, sharedCount: 0, totalContacts: 0 };
+      row = { driver: name, aggressorCount: 0, victimCount: 0, sharedCount: 0, reviewCount: 0, totalContacts: 0 };
       map.set(name, row);
     }
     return row;
   }
   for (const it of items) {
     if (!it) continue;
-    if (it.status === 'fault') {
+    if (it.status === 'fault' && it.review) {
+      for (const name of [it.aggressor, it.victim]) {
+        const row = touch(name);
+        row.reviewCount++;
+        row.totalContacts++;
+      }
+    } else if (it.status === 'fault') {
       const a = touch(it.aggressor);
       a.aggressorCount++;
       a.totalContacts++;
