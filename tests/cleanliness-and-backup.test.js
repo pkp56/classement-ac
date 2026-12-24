@@ -9,7 +9,7 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const bcrypt = require('bcryptjs');
-const { createCleanlinessAdvisoryStore } = require('../tools/lib/cleanliness-advisory');
+const { createCleanlinessAdvisoryStore, normalizeVerdict } = require('../tools/lib/cleanliness-advisory');
 
 const root = path.resolve(__dirname, '..');
 
@@ -70,9 +70,19 @@ test('cleanliness-advisory : normalisation, dédoublonnage temporel et agrégati
   const spaOnly = store.list({ track: 'spa' });
   assert.equal(spaOnly.total, 1);
 
+  // Faute présumée : gardée avec sa gravité, comptée à part
+  clock += 20000;
+  assert.equal(store.record({ status: 'fault', review: true, severity: 'medium', aggressor: 'PiloteD', victim: 'PiloteE', track: 'spa' }).ok, true);
+  const last = store.list();
+  assert.equal(last.items[0].review, true);
+  assert.equal(last.items[0].severity, 'medium');
+  assert.equal(normalizeVerdict({ aggressor: 'X', victim: 'Y', severity: '<b>' }).item.severity, '');
+  const d = last.drivers.find(x => x.driver === 'PiloteD');
+  assert.deepEqual([d.aggressorCount, d.reviewCount, d.totalContacts], [0, 1, 1]);
+
   // Persistance sur disque et relecture
   const reopened = createCleanlinessAdvisoryStore({ filePath, now: () => clock });
-  assert.equal(reopened.list().total, 2);
+  assert.equal(reopened.list().total, 3);
   reopened.clear();
   assert.equal(reopened.list().total, 0);
   fs.rmSync(dir, { recursive: true, force: true });

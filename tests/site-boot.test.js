@@ -3522,7 +3522,7 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
       return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'600':null},async json(){return {error:'Trop de tentatives.'};}};
     }
     if(url.startsWith('/api/admin/cleanliness-advisory')){
-      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
+      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:01:00Z',status:'fault',review:true,severity:'heavy',aggressor:'PiloteC',victim:'PiloteA',reasonLabel:'dépasseur présumé fautif',relSpeedKmh:46},{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
     }
     return null;
   });
@@ -3541,6 +3541,9 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
   assert.match(adjustHtml,/Pont consultatif <code>cleanliness\.lua<\/code> → Commission/);
   assert.match(adjustHtml,/Strictement consultatif/);
   assert.match(adjustHtml,/PiloteB/);
+
+  assert.match(adjustHtml,/À vérifier : PiloteC présumé fautif \/ PiloteA/);
+  assert.match(adjustHtml,/<b>Lourd<\/b><br>46\.0 km\/h/);
 
   vm.runInContext("adminTab='fullbackup';",sandbox);
   const backupHtml=vm.runInContext('admin()',sandbox);
@@ -3761,7 +3764,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=258/);
+  assert.match(indexSource, /site\.js\?v=259/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3807,7 +3810,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=258/);
+  assert.match(indexSource, /site\.js\?v=259/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

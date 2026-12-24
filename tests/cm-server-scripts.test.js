@@ -199,6 +199,92 @@ test('Lua cleanliness.lua : détection collision, règles FIA agresseur/agressé
   runLuaWithPrelude('csp/cleanliness.lua', prelude, assertions);
 });
 
+// Deux voitures (et une troisième pour les suites d'accrochage) sur une ligne droite, 60 images/s.
+// drive(t) place les voitures ; hit = instant du choc entre 0 et 1.
+function contact(drive, { hit = 5, before = '' } = {}) {
+  const prelude = `
+    CHATS, POSTS, CBS = {}, {}, {}
+    local function v(x, y, z) return { x = x, y = y, z = z } end
+    vec3 = v
+    SIM = { carsCount = 3, currentSessionIndex = 0, currentSessionTime = 0, isOnlineRace = false }
+    CARS = {}
+    for i = 0, 2 do CARS[i] = { index = i, sessionID = i, isConnected = true, driverName = 'P' .. i, id = 'lola',
+      gas = 0.5, brake = 0, wheelsOutside = 0, collidedWith = -1, collisionDepth = 0.05, splinePosition = 0.5 } end
+    function PUT(i, x, z, kmh, o)
+      o = o or {}
+      local c, yaw = CARS[i], math.rad(o.yaw or 0)
+      c.position, c.velocity = v(x, 0, z), v(o.vx or 0, 0, kmh / 3.6)
+      c.look, c.side, c.speedKmh = v(math.sin(yaw), 0, math.cos(yaw)), v(math.cos(yaw), 0, -math.sin(yaw)), kmh
+      c.wheelsOutside, c.brake, c.gas = o.off or 0, o.brake or 0, o.gas or 0.5
+    end
+    __GDSP_CLEANLINESS_NET__ = { url = 'https://exemple.test/push', token = '' }
+    web = { post = function(_, _, body) POSTS[#POSTS + 1] = body end }
+    ac = {
+      getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
+      trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
+      onCarCollision = function(i, cb) CBS[i] = cb end, onSessionStart = function() end,
+      sendChatMessage = function(m) CHATS[#CHATS + 1] = m end,
+    }`;
+  const run = `
+    local C, T = __GDSP_CLEANLINESS__, 0
+    local function DRIVE(t) PUT(2, 0, -500, 0) ${drive} end
+    local function RUN(sec) for _ = 1, math.floor(sec * 60 + 0.5) do T = T + 1 / 60 DRIVE(T) script.update(1 / 60) end end
+    ${before || `RUN(${hit})`}
+    CBS[0](1) RUN(1.5)
+    local V = C.state.verdicts[#C.state.verdicts]
+    error('RESULT' .. table.concat({ V.status, V.reason, V.severity, V.aggressor and V.aggressor.name or '-',
+      tostring(V.review == true), tostring(math.floor(V.relSpeedKmh + 0.5)), V.aggressor and tostring(C.state.scores[V.aggressor.name].points) or '-',
+      tostring(#CHATS), POSTS[#POSTS]:match('"relSpeedKmh":(%d+)') }, '|') .. 'END', 0)`;
+  try { runLuaWithPrelude('csp/cleanliness.lua', prelude, run); } catch (e) {
+    const m = /RESULT(.*)END/s.exec(e.message);
+    if (!m) throw e;
+    const [status, reason, severity, aggressor, review, kmh, points, chats, posted] = m[1].split('|');
+    return { status, reason, severity, aggressor, review: review === 'true', kmh: Number(kmh), points, chats: Number(chats), posted: Number(posted) };
+  }
+  throw new Error('aucun verdict');
+}
+const pick = (o, ...keys) => keys.map(k => o[k]);
+
+test('Propreté 1.1 : perte de contrôle, retour en piste, voiture arrêtée et suite d’accrochage', () => {
+  // Percuter par l'arrière une voiture normale : fautif, comme avant.
+  const rear = (o, z = '90 + t * 25', kmh = 90) => `PUT(0, 0, ${z} + 4, ${kmh}, ${o}) PUT(1, 0, 90 + t * 25, 120)`;
+  assert.deepEqual(pick(contact(rear('{}')), 'reason', 'aggressor', 'review'), ['rear_end', 'P1', false]);
+  // La voiture de devant est en travers depuis une seconde : c'est elle qui est fautive.
+  assert.deepEqual(pick(contact(rear('{ yaw = t > 4 and 90 or 0 }')), 'reason', 'aggressor', 'points'), ['lost_control', 'P0', '1']);
+  // En travers à cause du choc lui-même : rien ne change.
+  assert.equal(contact(rear('{ yaw = t > 4.95 and 90 or 0 }')).aggressor, 'P1');
+  // Revenue en piste juste avant : présumée fautive, sans point.
+  assert.deepEqual(pick(contact(rear('{ off = (t > 3 and t < 4) and 4 or 0 }')), 'reason', 'aggressor', 'review', 'points'), ['unsafe_rejoin', 'P0', true, '0']);
+  // Un passage de 0,2 s sur le bas-côté ne compte pas.
+  assert.equal(contact(rear('{ off = (t > 3.8 and t < 4) and 4 or 0 }')).reason, 'rear_end');
+  assert.equal(contact(rear('{}', '90 + 125', 0)).reason, 'trouble_shared');
+  // P2 envoie P0 en travers, puis P1 arrive dessus : incident partagé.
+  const chain = contact(rear('{ yaw = t > 3.1 and 90 or 0 }'), { before: 'RUN(3) CBS[0](2) RUN(2)' });
+  assert.deepEqual(pick(chain, 'status', 'reason'), ['both', 'trouble_shared']);
+});
+
+test('Propreté 1.1 : zigzag, rabattement et dépasseur présumé', () => {
+  const weave = (f, yaw = 0) => `PUT(0, ${f}, 104 + t * 40, 144, { yaw = ${yaw} }) PUT(1, 0, 100 + t * 40, 160, { yaw = ${yaw} })`;
+  // Droite, gauche, droite : zigzag. Une seule défense, même avec retour sur la trajectoire : non.
+  assert.deepEqual(pick(contact(weave('2.5 * math.sin(t * 2.6) * (t < 5 and 1 or 0)')), 'reason', 'aggressor'), ['weaving', 'P0']);
+  assert.equal(contact(weave('t < 2 and 0 or t < 4 and 3 or 0.2')).reason, 'rear_end');
+  // P0 vient de doubler P1 et se rabat sur son aile avant.
+  assert.deepEqual(pick(contact(`PUT(0, 1.8, 90 + t * 42.4, 150, { vx = t > 4.5 and -2 or 0 }) PUT(1, 0, 100 + t * 40, 144)`), 'reason', 'aggressor'), ['cut_in', 'P0']);
+  // Côte à côte, contact peu clair : celui qui double est présumé fautif, sans point ni certitude.
+  const side = contact(`PUT(0, 0, 100 + t * 40, 144) PUT(1, 1.8, 80 + t * 43.9, 160)`);
+  assert.deepEqual(pick(side, 'reason', 'aggressor', 'review', 'points', 'chats'), ['overtaker_presumed', 'P1', true, '0', 1]);
+  // Côte à côte depuis longtemps : partagé.
+  assert.deepEqual(pick(contact(`PUT(0, 0, 100 + t * 40, 144) PUT(1, 1.8, 99.5 + t * 40, 152)`), 'status', 'reason'), ['both', 'both_contributed']);
+});
+
+test('Propreté 1.1 : gravité et vitesse du choc envoyées au site', () => {
+  const hit = (kmh, o = '{}') => contact(`PUT(0, 0, 104 + t * 25, 90, ${o}) PUT(1, 0, 100 + t * 25, ${90 + kmh})`);
+  assert.deepEqual(pick(hit(12), 'severity', 'posted'), ['light', 12]);
+  assert.deepEqual(pick(hit(25), 'severity', 'posted'), ['medium', 25]);
+  assert.deepEqual(pick(hit(45), 'severity', 'posted'), ['heavy', 45]);
+  assert.equal(hit(12, '{ off = t > 5.5 and 4 or 0 }').severity, 'medium');
+});
+
 test('Lua rollingstart.lua : rampe progressive en course, annonce chat et relâchement propre au reset', () => {
   const prelude = `
     CHATS = {}

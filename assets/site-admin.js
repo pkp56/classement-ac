@@ -3068,13 +3068,14 @@ async function clearCleanlinessAdvisoryLog(){
 function renderCleanlinessAdvisoryPanel(){
   if(!adminAuth)return '';
   const st=cleanlinessAdvisoryState;
-  const drvRows=(st.drivers||[]).slice(0,15).map(d=>`<tr><td><b>${esc(d.driver)}</b></td><td>${d.aggressorCount>0?`<span class="penalty">${d.aggressorCount}</span>`:'0'}</td><td>${d.victimCount}</td><td>${d.sharedCount}</td><td>${d.totalContacts}</td></tr>`);
+  const drvRows=(st.drivers||[]).slice(0,15).map(d=>`<tr><td><b>${esc(d.driver)}</b></td><td>${d.aggressorCount>0?`<span class="penalty">${d.aggressorCount}</span>`:'0'}</td><td>${d.victimCount}</td><td>${d.sharedCount}</td><td>${d.reviewCount||0}</td><td>${d.totalContacts}</td></tr>`);
   const itemRows=(st.items||[]).slice(0,40).map((it,idx)=>{
     const dt=it.receivedAt?new Date(it.receivedAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-    const verdictTxt=it.status==='both'?`Incident partagé : ${it.aggressor} / ${it.victim}`:`Agresseur présumé : ${it.aggressor} → Agressé : ${it.victim}`;
+    const verdictTxt=it.review?`À vérifier : ${it.aggressor} présumé fautif / ${it.victim}`:it.status==='both'?`Incident partagé : ${it.aggressor} / ${it.victim}`:`Agresseur présumé : ${it.aggressor} → Agressé : ${it.victim}`;
     const ctx=[it.track,it.serverName].filter(Boolean).join(' · ')||'—';
-    const spd=typeof it.relSpeedKmh==='number'?it.relSpeedKmh.toFixed(1)+' km/h':'—';
-    return `<tr><td>#${idx+1}</td><td>${esc(dt)}</td><td><b>${esc(verdictTxt)}</b><br><small class="muted">${esc(it.reasonLabel||'')}</small></td><td>${esc(spd)}</td><td>${esc(ctx)}</td></tr>`;
+    const spd=it.relSpeedKmh>0?it.relSpeedKmh.toFixed(1)+' km/h':'—'; // 0 : anciens relevés sans vitesse
+    const sev={light:'Léger',medium:'Moyen',heavy:'Lourd'}[it.severity]||'';
+    return `<tr><td>#${idx+1}</td><td>${esc(dt)}</td><td><b>${esc(verdictTxt)}</b><br><small class="muted">${esc(it.reasonLabel||'')}</small></td><td>${sev?`<b>${sev}</b><br>`:''}${esc(spd)}</td><td>${esc(ctx)}</td></tr>`;
   });
   return `<div class="panel" style="border-left:4px solid #cd9a42"><h3>Pont consultatif <code>cleanliness.lua</code> → Commission</h3>`
     +`<p class="note"><b>Strictement consultatif (lecture seule) :</b> les contacts détectés en piste par le script CSP <code>cleanliness.lua</code> sont résumés ici pour éclairer les commissaires. <b>Aucun point, aucune sanction et aucun score du classement Global officiel ne sont modifiés automatiquement</b> tant qu’un commissaire ne saisit pas lui-même une décision ci-dessous.</p>`
@@ -3084,7 +3085,7 @@ function renderCleanlinessAdvisoryPanel(){
     +`</div>`
     +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
     +(st.loaded?(st.total===0?`<p class="note">Aucun contact consultatif reçu depuis <code>cleanliness.lua</code> pour ce filtre.</p>`
-      :`<p class="note"><b>${st.total}</b> contact(s) consultatif(s) reçu(s). Synthèse indicative par pilote :</p>${table(['Pilote','Agresseur présumé','Agressé','Partagé','Contacts'],drvRows)}<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Détail chronologique des ${itemRows.length} derniers contacts</summary>${table(['#','Reçu (Paris)','Analyse FIA / FFSA indicative','Vitesse rel.','Circuit / Serveur'],itemRows)}</details>`):'')
+      :`<p class="note"><b>${st.total}</b> contact(s) consultatif(s) reçu(s). Synthèse indicative par pilote :</p>${table(['Pilote','Agresseur présumé','Agressé','Partagé','À vérifier','Contacts'],drvRows)}<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Détail chronologique des ${itemRows.length} derniers contacts</summary>${table(['#','Reçu (Paris)','Analyse FIA / FFSA indicative','Gravité','Circuit / Serveur'],itemRows)}</details>`):'')
     +`</div>`;
 }
 let adminSecurityStatusState={loaded:false,loading:false,error:'',data:null};

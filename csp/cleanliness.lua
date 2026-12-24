@@ -38,6 +38,14 @@
 --          choc permet de repérer un pilote contraint de sortir de piste
 --          (`wheelsOutside >= 3`) pour éviter ou sous l'effet direct du choc ;
 --          s'il n'était pas déjà fautif, l'autre est désigné agresseur.
+--       6. Règles des courses historiques (Annexe L 2003, clubs VHC), depuis 1.1.0 :
+--            - perte de contrôle ou retour en piste gênant : la voiture en perdition
+--              est fautive, même tapée par l'arrière (retour en piste : à vérifier) ; si elle venait d'être
+--              touchée par une autre, c'est une suite d'accrochage (partagé) ;
+--            - zigzag : trois écarts de ligne ou plus en ligne droite avant le choc ;
+--            - rabattement trop tôt de celui qui vient de doubler ;
+--            - contact peu clair : « dépasseur présumé fautif, à vérifier », sans point.
+--       7. Gravité (léger / moyen / lourd) selon la vitesse du choc et la sortie de piste.
 --   * Barème :
 --       - Agresseur : +1 point d'agressivité au classement propreté ;
 --       - Agressé : +`victimBonus` (0 par défaut) ;
@@ -50,7 +58,7 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.0.0'
+local VERSION = 'GDSP-CLEANLINESS 1.1.0'
 
 local CFG_DEFAULTS = {
   enabled = 1,
@@ -66,6 +74,10 @@ local CFG_DEFAULTS = {
   brakeMoveLatMps = 1.10,      -- déport latéral sous freinage (m/s)
   hardBrake = 0.45,            -- seuil de freinage franc (0..1)
   fullGas = 0.55,              -- seuil de maintien d'accélérateur (0..1)
+  lostAngleDeg = 45,           -- angle nez / trajectoire d'une perte de contrôle (degrés)
+  weaveM = 1.5,                -- écart de ligne minimal compté pour un zigzag (m)
+  mediumKmh = 20,              -- vitesse de choc d'un contact moyen (km/h)
+  heavyKmh = 40,               -- vitesse de choc d'un contact lourd (km/h)
   victimBonus = 0,             -- 0 par défaut (optionnel, conformément au cahier des charges)
   announceChat = 1,            -- message chat sur verdict agresseur / agressé
   announceShared = 0,          -- annoncer aussi les faits de course partagés (0 = silencieux)
@@ -329,6 +341,8 @@ local function snapshotCar(car, idx)
     inPit = safeBool(car, 'isInPit') or safeBool(car, 'isInPitlane'),
     brakingSince = hist.brakingSince,
     latDriftUnderBraking = hist.latDrift or 0,
+    trouble = hist.trouble,      -- 'spin' / 'rejoin' / 'stopped' / 'chain', établi avant le choc
+    zigzags = hist.zigzags or 0,
   }
 end
 
@@ -430,7 +444,7 @@ local function postAdvisoryVerdict(verdict, scoreVal)
   local carA = verdict.status == 'fault' and verdict.aggressor.model or verdict.carA.model
   local carB = verdict.status == 'fault' and verdict.victim.model or verdict.carB.model
   local body = string.format(
-    '{"status":"%s","aggressor":"%s","victim":"%s","car":"%s","carB":"%s","reason":"%s","reasonLabel":"%s","relSpeedKmh":%.1f,"depth":%.4f,"score":%d,"sessionTimeMs":%d,"serverName":"%s","track":"%s","trackConfig":"%s","advisoryOnly":true}',
+    '{"status":"%s","aggressor":"%s","victim":"%s","car":"%s","carB":"%s","reason":"%s","reasonLabel":"%s","relSpeedKmh":%.1f,"depth":%.4f,"score":%d,"severity":"%s","review":%s,"sessionTimeMs":%d,"serverName":"%s","track":"%s","trackConfig":"%s","advisoryOnly":true}',
     jsonEscape(verdict.status),
     jsonEscape(agName),
     jsonEscape(viName),
@@ -441,6 +455,8 @@ local function postAdvisoryVerdict(verdict, scoreVal)
     tonumber(verdict.relSpeedKmh) or 0,
     tonumber(verdict.depth) or 0,
     tonumber(scoreVal) or 0,
+    jsonEscape(verdict.severity or ''),
+    verdict.review and 'true' or 'false',
     math.floor(tonumber(verdict.sessionTimeMs) or 0),
     jsonEscape(serverName),
     jsonEscape(trackId),
@@ -460,9 +476,30 @@ local function postAdvisoryVerdict(verdict, scoreVal)
   end
 end
 
+local SEVERITY = { light = 'contact léger', medium = 'contact moyen', heavy = 'contact lourd' }
+
 local function emitVerdict(verdict)
   state.verdicts[#state.verdicts + 1] = verdict
-  if verdict.status == 'fault' then
+  local severity = SEVERITY[verdict.severity] or 'contact'
+  if verdict.status == 'fault' and verdict.review then
+    -- Faute seulement présumée : signalée à la Commission, jamais comptée au score.
+    local ag, vi = verdict.aggressor, verdict.victim
+    for _, side in ipairs({ ag, vi }) do
+      local e = state.scores[side.name] or { name = side.name, car = side.model, points = 0, victimCount = 0, sharedCount = 0, incidents = 0 }
+      e.car = side.model
+      e.incidents = e.incidents + 1
+      state.scores[side.name] = e
+    end
+    persistScores()
+    if shouldBroadcastForPair(ag, vi) then
+      postAdvisoryVerdict(verdict, state.scores[ag.name].points)
+      if cfg.announceChat == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
+        pcall(ac.sendChatMessage, string.format(
+          '[Propreté] À vérifier : %s / %s (%s, %s)', ag.name, vi.name, verdict.reasonLabel, severity
+        ))
+      end
+    end
+  elseif verdict.status == 'fault' then
     local ag = verdict.aggressor
     local vi = verdict.victim
     local eA = state.scores[ag.name] or { name = ag.name, car = ag.model, points = 0, victimCount = 0, sharedCount = 0, incidents = 0 }
@@ -495,8 +532,8 @@ local function emitVerdict(verdict)
       end
       if cfg.announceChat == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
         pcall(ac.sendChatMessage, string.format(
-          '[Propreté] Agresseur : %s — Agressé : %s (%s · score propreté : %d)',
-          ag.name, vi.name, verdict.reasonLabel, eA.points
+          '[Propreté] Agresseur : %s — Agressé : %s (%s, %s · score propreté : %d)',
+          ag.name, vi.name, verdict.reasonLabel, severity, eA.points
         ))
       end
     end
@@ -526,9 +563,10 @@ end
 --
 -- Fonction pure : peut être appelée directement par les tests unitaires Lua
 -- avec deux instantanés `snapA`, `snapB`, la profondeur `depth` et un état
--- post-impact optionnel `after = { aForcedOff = bool, bForcedOff = bool }`.
+-- post-impact optionnel `after = { aForcedOff = bool, bForcedOff = bool,
+-- overtaker = index de la voiture qui double, 'none' si côte à côte depuis longtemps }`.
 -------------------------------------------------------------------------------
-local function classifyCollision(snapA, snapB, depth, after)
+local function judgeCollision(snapA, snapB, depth, after)
   if not snapA or not snapB then return { status = 'ignored', reason = 'missing_car' } end
   if snapA.inPit or snapB.inPit then return { status = 'ignored', reason = 'pitlane' } end
 
@@ -560,6 +598,27 @@ local function classifyCollision(snapA, snapB, depth, after)
     defender, attacker = snapB, snapA
     forcedDef = after and after.bForcedOff == true or false
     forcedAtt = after and after.aForcedOff == true or false
+  end
+
+  -- 0. Voiture en perdition avant le choc : c'est elle qui répond du contact, même
+  --    percutée par l'arrière. Les deux en perdition, voiture arrêtée ou suite d'un
+  --    premier accrochage : incident partagé.
+  if snapA.trouble or snapB.trouble then
+    local lost, other = snapA, snapB
+    if not lost.trouble then lost, other = snapB, snapA end
+    local shared = nil
+    if other.trouble then shared = 'deux voitures en perdition'
+    elseif lost.trouble == 'chain' then shared = 'suite d’un premier accrochage'
+    elseif lost.trouble == 'stopped' then shared = 'voiture arrêtée en piste' end
+    if shared then
+      return { status = 'both', carA = defender, carB = attacker, reason = 'trouble_shared', reasonLabel = shared }
+    end
+    return {
+      status = 'fault', aggressor = lost, victim = other,
+      review = lost.trouble == 'rejoin' or nil, -- il a pu être poussé dehors sans contact
+      reason = lost.trouble == 'spin' and 'lost_control' or 'unsafe_rejoin',
+      reasonLabel = lost.trouble == 'spin' and 'perte de contrôle' or 'retour en piste gênant',
+    }
   end
 
   -- Coordonnées de l'attaquant dans le repère local du défenseur :
@@ -601,6 +660,14 @@ local function classifyCollision(snapA, snapB, depth, after)
   local defPushing = (defender.gas >= cfg.fullGas and defender.brake < 0.1)
   local attPushing = (attacker.gas >= cfg.fullGas and attacker.brake < 0.1)
 
+  -- Zigzag du pilote de devant pour bloquer.
+  if (defender.zigzags or 0) >= 3 then
+    return {
+      status = 'fault', aggressor = defender, victim = attacker,
+      reason = 'weaving', reasonLabel = 'zigzag pour bloquer',
+    }
+  end
+
   -- 1. Choc arrière caractérisé (pare-chocs arrière du défenseur, aucune superposition) :
   --    l'attaquant qui percute par derrière est l'agresseur, sauf brake-check
   --    manifeste en ligne droite hors zone de freinage non détecté ici.
@@ -608,6 +675,15 @@ local function classifyCollision(snapA, snapB, depth, after)
     return {
       status = 'fault', aggressor = attacker, victim = defender,
       reason = 'rear_end', reasonLabel = 'choc arrière sans superposition',
+    }
+  end
+
+  -- Celui de devant vient de doubler et se rabat avant d'avoir fini.
+  if after and after.overtaker == defender.index
+    and defLatVel >= cfg.convergeMps and attLatVel < cfg.convergeMps then
+    return {
+      status = 'fault', aggressor = defender, victim = attacker,
+      reason = 'cut_in', reasonLabel = 'rabattement trop tôt après le dépassement',
     }
   end
 
@@ -686,12 +762,32 @@ local function classifyCollision(snapA, snapB, depth, after)
     }
   end
 
-  -- 6. Sinon : les deux pilotes ont contribué ou l'incident est symétrique ->
-  --    aucun point (« both contributed »).
+  -- 6. Contact peu clair : la charge revient à celui qui double, à vérifier par la
+  --    Commission. Côte à côte depuis longtemps, personne ne double : partagé.
+  if after and after.overtaker == 'none' then
+    return {
+      status = 'both', carA = defender, carB = attacker,
+      reason = 'both_contributed', reasonLabel = 'incident partagé',
+    }
+  end
+  local passer, passed = attacker, defender
+  if after and after.overtaker == defender.index then passer, passed = defender, attacker end
   return {
-    status = 'both', carA = defender, carB = attacker,
-    reason = 'both_contributed', reasonLabel = 'incident partagé',
+    status = 'fault', review = true, aggressor = passer, victim = passed,
+    reason = 'overtaker_presumed', reasonLabel = 'dépasseur présumé fautif',
   }
+end
+
+-- Verdict complet : la faute, plus la vitesse du choc et la gravité.
+local function classifyCollision(snapA, snapB, depth, after)
+  local v = judgeCollision(snapA, snapB, depth, after)
+  if v.status == 'ignored' then return v end
+  v.depth = tonumber(depth) or 0
+  v.relSpeedKmh = math.max(vecLen(vecSub(snapA.vel, snapB.vel)) * 3.6, after and after.impactKmh or 0)
+  local level = v.relSpeedKmh >= cfg.heavyKmh and 3 or v.relSpeedKmh >= cfg.mediumKmh and 2 or 1
+  if after and (after.aForcedOff or after.bForcedOff) then level = math.min(3, level + 1) end
+  v.severity = ({ 'light', 'medium', 'heavy' })[level]
+  return v
 end
 
 -------------------------------------------------------------------------------
@@ -700,6 +796,26 @@ end
 local function pairKey(a, b)
   if a < b then return tostring(a) .. ':' .. tostring(b) end
   return tostring(b) .. ':' .. tostring(a)
+end
+
+-- Relevé d'il y a `age` secondes (ou le plus proche avant), nil s'il n'existe pas.
+local function sampleAgo(idx, age)
+  local list = state.carHist[idx] and state.carHist[idx].samples
+  if not list then return nil end
+  for i = #list, 1, -1 do
+    if state.now - list[i].t >= age then return list[i] end
+  end
+  return nil
+end
+
+-- Qui double ? Celui qui était derrière deux secondes plus tôt.
+local function findOvertaker(idxA, idxB)
+  local a, b = sampleAgo(idxA, 2), sampleAgo(idxB, 2)
+  if not a or not b then return nil end
+  local fwd = vecNorm({ x = a.look.x + b.look.x, y = a.look.y + b.look.y, z = a.look.z + b.look.z })
+  local leadA = vecDot(vecSub(a.pos, b.pos), fwd)
+  if math.abs(leadA) < 2 then return 'none' end
+  return leadA > 0 and idxB or idxA
 end
 
 local function recordCollision(idxA, idxB, depthHint)
@@ -726,10 +842,23 @@ local function recordCollision(idxA, idxB, depthHint)
   if depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then return end
 
   state.pairCooldown[key] = state.now
+  -- La vitesse lue au moment du choc est souvent déjà réduite : on garde aussi celle d'avant.
+  local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
+  local context = {
+    overtaker = findOvertaker(idxA, idxB),
+    impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0,
+  }
+  for _, i in ipairs({ idxA, idxB }) do
+    local h = state.carHist[i]
+    if h then
+      h.contactAt = state.now
+      if h.spinFrom and state.now - h.spinFrom < 0.3 then h.spinPushed = true end
+    end
+  end
   local sessionTimeMs = safeNum(sim, 'currentSessionTime', state.now * 1000)
 
   if cfg.evalWindowSec <= 0 then
-    local v = classifyCollision(snapA, snapB, depth, nil)
+    local v = classifyCollision(snapA, snapB, depth, context)
     v.sessionTimeMs = sessionTimeMs
     emitVerdict(v)
     return
@@ -740,6 +869,7 @@ local function recordCollision(idxA, idxB, depthHint)
     snapA = snapA,
     snapB = snapB,
     depth = depth,
+    context = context,
     sessionTimeMs = sessionTimeMs,
     aWasOff = (snapA.wheelsOutside or 0) >= 3,
     bWasOff = (snapB.wheelsOutside or 0) >= 3,
@@ -774,6 +904,77 @@ local function ensureCollisionHooks()
         end
       end)
     end
+  end
+end
+
+-- Écart latéral au milieu de la piste (m), nil si la piste ne le donne pas.
+local function trackOffset(car, pos)
+  local ok, off = pcall(function()
+    local l = ac.trackCoordinateToWorld(vec3(-1, 0, car.splinePosition))
+    local r = ac.trackCoordinateToWorld(vec3(1, 0, car.splinePosition))
+    local dir, width = vecNorm({ x = r.x - l.x, y = 0, z = r.z - l.z })
+    if width < 2 then return nil end
+    return (pos.x - (l.x + r.x) / 2) * dir.x + (pos.z - (l.z + r.z) / 2) * dir.z
+  end)
+  return ok and off or nil
+end
+
+-- Nombre d'écarts de ligne alternés (gauche, droite, gauche…) sur les relevés, en
+-- ligne droite et à bonne vitesse seulement : en virage, la trajectoire suffit à bouger.
+local function countZigzags(samples)
+  local last = samples[#samples]
+  local moves, dir, low, high = 0, 0, nil, nil
+  for i = 1, #samples do
+    local x = samples[i]
+    if not x.off or x.speedKmh < 80 or vecDot(x.look, last.look) < 0.966 then return 0 end
+    low, high = math.min(low or x.off, x.off), math.max(high or x.off, x.off)
+    if dir <= 0 and x.off - low >= cfg.weaveM then
+      moves, dir, high = moves + 1, 1, x.off
+    elseif dir >= 0 and high - x.off >= cfg.weaveM then
+      moves, dir, low = moves + 1, -1, x.off
+    end
+    if dir == 1 then low = high elseif dir == -1 then high = low end
+  end
+  return moves
+end
+
+-- Perte de contrôle, sortie de piste et zigzag : tout est établi avant le choc.
+local function updateBehaviour(h, car)
+  local vel, look, pos = safeVec(car, 'velocity'), safeVec(car, 'look'), safeVec(car, 'position')
+  if not vel or not look or not pos then return end
+  look = vecNorm(look)
+  local speed = vecLen(vel)
+  local spinning = speed > 4 and vecDot(vel, look) / speed < math.cos(math.rad(cfg.lostAngleDeg))
+  local touched = h.contactAt ~= nil and state.now - h.contactAt < 3 -- effet probable d'un premier choc
+  if spinning then
+    if not h.spinFrom then h.spinFrom, h.spinPushed = state.now, touched end
+    h.spinAt = state.now
+  elseif h.spinAt and state.now - h.spinAt > 1.5 and speed > 8 then
+    h.spinFrom, h.spinAt = nil, nil
+  end
+  local off = safeNum(car, 'wheelsOutside', 0) >= 4
+  if off then
+    if not h.offAt or state.now - h.offAt > 0.3 then h.offFrom, h.offPushed = state.now, touched end
+    h.offAt = state.now
+  elseif h.offAt and state.now - h.offAt > 2 then
+    h.offFrom, h.offAt = nil, nil
+  end
+  if speed > 3 then h.stoppedFrom = nil else h.stoppedFrom = h.stoppedFrom or state.now end
+
+  -- Installée depuis assez longtemps pour ne pas être l'effet du choc lui-même.
+  h.trouble = nil
+  if h.stoppedFrom and state.now - h.stoppedFrom >= 1 then h.trouble = 'stopped'
+  elseif h.spinFrom and state.now - h.spinFrom >= 0.3 then h.trouble = h.spinPushed and 'chain' or 'spin'
+  elseif not off and h.offFrom and h.offAt - h.offFrom >= 0.5 then h.trouble = h.offPushed and 'chain' or 'rejoin' end
+
+  if not h.sampleAt or state.now - h.sampleAt >= 0.1 then
+    h.sampleAt = state.now
+    h.samples = h.samples or {}
+    h.samples[#h.samples + 1] = {
+      t = state.now, pos = pos, vel = vel, look = look, speedKmh = speed * 3.6, off = speed * 3.6 >= 80 and trackOffset(car, pos) or nil,
+    }
+    while state.now - h.samples[1].t > 5 do table.remove(h.samples, 1) end
+    h.zigzags = countZigzags(h.samples)
   end
 end
 
@@ -814,6 +1015,9 @@ local function updateCarHistories(dt)
         end
       end
       h.prevCollided = cw
+      updateBehaviour(h, c)
+    elseif state.carHist[i] then
+      state.carHist[i] = nil
     end
   end
 end
@@ -831,6 +1035,8 @@ local function flushPending()
       local v = classifyCollision(p.snapA, p.snapB, p.depth, {
         aForcedOff = p.aForcedOff,
         bForcedOff = p.bForcedOff,
+        overtaker = p.context.overtaker,
+        impactKmh = p.context.impactKmh,
       })
       v.sessionTimeMs = p.sessionTimeMs
       emitVerdict(v)
