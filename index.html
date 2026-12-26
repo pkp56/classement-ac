@@ -15,7 +15,7 @@
 <a id="mobile-admin-back" href="/mobile/" hidden>← Retour à l’application mobile</a>
 <header>
   <div class="top">
-    <div class="brand-group" onclick="goHome()">
+    <div class="brand-group" data-shell="home">
       <img class="brand-logo" src="/assets/logo.png" alt="Logo GDSP">
       <div class="brand-title">GENTLEMEN<br>DRIVERS<br>PROJECT</div>
     </div>
@@ -27,7 +27,7 @@
   </div>
 </header>
 <div class="page" id="app"></div>
-<div id="poster-lightbox" class="poster-lightbox" onclick="closePosterLightbox()"><button type="button" class="poster-lightbox-close" onclick="closePosterLightbox()">✕ FERMER</button><img id="poster-lightbox-img" src="" alt="Affiche de l'événement" onclick="event.stopPropagation()"></div>
+<div id="poster-lightbox" class="poster-lightbox"><button type="button" class="poster-lightbox-close">✕ FERMER</button><img id="poster-lightbox-img" src="" alt="Affiche de l'événement"></div>
 <footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires. <a href="/mobile/">Version mobile installable</a> · <span>Drapeaux : <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener noreferrer">Twemoji</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span></footer>
 <!-- Scripts principaux : infobulles de profil, application, calculs et pénalités. -->
 <script src="/assets/global-rating.js?v=9"></script>
@@ -37,7 +37,7 @@
 <script src="/assets/trueskill-gdsp.js?v=1"></script>
 <script src="/assets/admin-session.js?v=1"></script>
 <script src="/assets/mod-sheets.js?v=3"></script>
-<script src="/site.js?v=259"></script>
+<script src="/site.js?v=260"></script>
 <script src="/patches-v71.js?v=98"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 test('Live : deux tableaux distincts, carte récente et archive sans tableau en direct',async()=>{
  const page=fs.readFileSync(path.join(__dirname,'../live-timing.html'),'utf8');
- const code=page.slice(page.lastIndexOf('<script>')+8,page.lastIndexOf('</script>')).replace('})();',"window.__liveTest={render:render,history:function(v){viewingHistory=v;}};})();");
+ const code=fs.readFileSync(path.join(__dirname,'../assets/live-timing-page.js'),'utf8').replace('})();',"window.__liveTest={render:render,history:function(v){viewingHistory=v;}};})();");
  const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',style:{},dataset:{},value:'',listeners:{},addEventListener(type,fn){this.listeners[type]=fn;}});return elements.get(id);};
  const storage={};
  class Source{addEventListener(){} close(){}}
@@ -26,7 +26,7 @@ test('Live : deux tableaux distincts, carte récente et archive sans tableau en 
 
 test('En-têtes : déplacement et redimensionnement persistent malgré les mises à jour du direct',async()=>{
  const page=fs.readFileSync(path.join(__dirname,'../live-timing.html'),'utf8');
- const code=page.slice(page.lastIndexOf('<script>')+8,page.lastIndexOf('</script>')).replace('})();',"window.__liveTest={render:render};})();");
+ const code=fs.readFileSync(path.join(__dirname,'../assets/live-timing-page.js'),'utf8').replace('})();',"window.__liveTest={render:render};})();");
  const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',style:{},dataset:{},listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},contains(){return true;},setPointerCapture(){this.captured=true;},hasPointerCapture(){return this.captured;},releasePointerCapture(){this.captured=false;},querySelector(){return this.table;},querySelectorAll(){return this.cols;}});return elements.get(id);};
  let hit=null;const storage={};class Source{addEventListener(){} close(){}}
  const blank={status:{status:'waiting',mode:'offline'},server:{},session:{},cars:[],events:[],updatedAt:new Date().toISOString()};
@@ -52,7 +52,7 @@ test('Visiteurs : aucun détail technique ; administrateur connecté : affichage
  for(const id of ['pitHint','copyCmd'])assert.match(page,new RegExp('class="[^"]*admin-only[^"]*" id="'+id+'"'));
  assert.match(page,/<div class="panel admin-only"[^>]*>\s*<h3>Diagnostic/);
  assert.equal((page.match(/<details class="admin-only"[^>]*><summary>Nettoyer/g)||[]).length,2);
- const code=page.slice(page.lastIndexOf('<script>')+8,page.lastIndexOf('</script>')).replace('})();',"window.__liveTest={render:render};})();");
+ const code=fs.readFileSync(path.join(__dirname,'../assets/live-timing-page.js'),'utf8').replace('})();',"window.__liveTest={render:render};})();");
  const run=async session=>{
   const elements=new Map(),classes=new Set(),get=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',style:{},dataset:{},addEventListener(){}});return elements.get(id);};
   class Source{addEventListener(){} close(){}}

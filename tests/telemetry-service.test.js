@@ -1162,7 +1162,13 @@ test('HTTP : jeton exigé à l\'envoi, admin exigé à la lecture, rapport servi
   // 6. la page existe et pointe vers l'API de télémétrie
   const page = await fetch(`${base}/telemetry`);
   assert.equal(page.status, 200);
-  const telemetryPage = await page.text();
+  const telemetryHtml = await page.text();
+  // Le code de la page est un fichier séparé (CSP sans <script> en ligne).
+  assert.match(telemetryHtml, /<script src="\/assets\/telemetry-page\.js\?v=\d+"><\/script>/);
+  assert.doesNotMatch(telemetryHtml, /<script>/);
+  const pageScript = await fetch(`${base}/assets/telemetry-page.js?v=1`);
+  assert.equal(pageScript.status, 200);
+  const telemetryPage = await pageScript.text();
   assert.match(telemetryPage, /api\/telemetry\/summary/);
   assert.match(telemetryPage, /var summary = res\[2\]/, 'le tableau doit consommer le troisième résultat (résumé), pas la liste de séances');
 

@@ -4739,6 +4739,16 @@ function closePosterLightbox(){
   else box.className='poster-lightbox';
   if(img)img.src='';
 }
+// Coque statique d'index.html : écouteurs posés ici plutôt qu'en attributs
+// onclick, pour une politique CSP sans gestionnaires inline.
+(function bindStaticShell(){
+  if(typeof document==='undefined'||typeof document.querySelector!=='function')return;
+  const brand=document.querySelector('[data-shell="home"]');
+  if(brand&&brand.addEventListener)brand.addEventListener('click',()=>goHome());
+  const box=document.getElementById('poster-lightbox');
+  // Un clic sur l'affiche elle-même ne ferme pas ; le fond et le bouton, si.
+  if(box&&box.addEventListener)box.addEventListener('click',ev=>{if(!ev||ev.target!==document.getElementById('poster-lightbox-img'))closePosterLightbox();});
+})();
 if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('keydown',ev=>{if(ev&&ev.key==='Escape')closePosterLightbox();});
 }

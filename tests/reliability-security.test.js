@@ -160,7 +160,7 @@ test('headers compatibles inline, PDF stable, fichiers internes interdits et err
   const r=await call('/');assert.equal(r.status,503); // pas de DB dans ce scénario de test
   assert.equal(r.headers.get('x-content-type-options'),'nosniff');assert.equal(r.headers.get('x-powered-by'),null);
   assert.equal(r.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
-  const csp=r.headers.get('content-security-policy');assert.match(csp,/object-src 'none'/);assert.doesNotMatch(csp,/script-src/);
+  const csp=r.headers.get('content-security-policy');assert.match(csp,/object-src 'none'/);assert.match(csp,/script-src-elem 'self'/);assert.match(csp,/form-action 'self'/);assert.doesNotMatch(csp,/(^|; )script-src /);
   assert.equal(r.headers.get('strict-transport-security'),null);
   const https=await call('/healthz',{headers:{'x-forwarded-proto':'https'}});assert.equal(https.headers.get('strict-transport-security'),'max-age=86400');
   for(const p of ['/tools/events/api.js','/%74ools/events/api.js','/assets/..%2ftools/events/api.js','/data/%67lobal-exclusions.json','/tools/lib/local-mods.js','/app.js','/.git/config','/data/global-exclusions.json','/data/global-drivers.json','/data/%67lobal-drivers.json','/data/layout-settings.json','/data/telemetry-store.json','/data/live-history.json'])assert.equal((await call(p)).status,404,p);
