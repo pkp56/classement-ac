@@ -31,8 +31,16 @@ test('benchmark : aucune prédiction n’utilise la course prédite ni les suiva
 });
 
 test('benchmark : les pilotes exclus du Global sont retirés', () => {
-  const report = runBenchmark({events: season(8, () => stable), exclusions: ['p0', 'p1']});
+  const report = runBenchmark({events: season(8, () => stable), exclusions: {p0: true, p1: true}});
   assert.equal(report.data.drivers, 6);
+});
+
+test('benchmark : une course importée dans deux événements ne compte qu’une fois', () => {
+  const [event] = season(8, () => stable);
+  const copy = {...event, slug: 'copie', data: {sessions: event.data.sessions.slice(0, 3), penMap: {}}};
+  const report = runBenchmark([copy, event]);
+  assert.equal(report.data.races, 8);
+  assert.deepEqual(report.duplicates.map(d => [d.ignored, d.kept]), Array(3).fill(['copie', 'saison']));
 });
 
 test('benchmark : le verdict suit les critères figés', () => {

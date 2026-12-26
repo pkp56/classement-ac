@@ -44,10 +44,10 @@ const clampProbability = p => Math.min(1 - 1e-9, Math.max(1e-9, p));
 const logistic = x => 1 / (1 + Math.exp(-x));
 
 function normalizeInput(raw) {
-  if (Array.isArray(raw)) return { events: raw, exclusions: [] };
-  if (raw && Array.isArray(raw.events)) return { events: raw.events, exclusions: raw.exclusions || [] };
+  if (Array.isArray(raw)) return { events: raw, exclusions: {} };
+  if (raw && Array.isArray(raw.events)) return { events: raw.events, exclusions: raw.exclusions || {} };
   if (raw && raw.event && Array.isArray(raw.sessions)) {
-    return { exclusions: [], events: [{ slug: raw.event.slug, name: raw.event.slug, kind: 'championship', points_config: raw.event.points_config || {}, data: { sessions: raw.sessions, penMap: raw.penMap || {} } }] };
+    return { exclusions: {}, events: [{ slug: raw.event.slug, name: raw.event.slug, kind: 'championship', points_config: raw.event.points_config || {}, data: { sessions: raw.sessions, penMap: raw.penMap || {} } }] };
   }
   throw new Error('Format non reconnu : tableau d’événements, { events, exclusions } ou { event, sessions, penMap } attendu.');
 }
@@ -63,8 +63,29 @@ async function loadFromSite(base) {
   for (const item of Array.isArray(list) ? list : list.events || []) {
     events.push({ ...item, ...await get('/api/events/' + encodeURIComponent(item.slug)) });
   }
-  const exclusions = (await get('/api/global-exclusions')).ids || [];
+  const exclusions = (await get('/api/global-exclusions')).ids || {};
   return { events, exclusions };
+}
+
+/* Une course importée dans deux événements serait « prédite » après avoir déjà
+ * servi à la mise à jour. On garde l'exemplaire de l'événement le plus suivi
+ * (décisions Commission, puis nombre de sessions). La session écartée reste en
+ * place, sous un autre type : les décisions Commission sont indexées par position. */
+function neutralizeDuplicates(events) {
+  const kept = new Map(), duplicates = [];
+  const byCare = events.slice().sort((a, b) => Object.keys(b.data?.penMap || {}).length - Object.keys(a.data?.penMap || {}).length
+    || (b.data?.sessions?.length || 0) - (a.data?.sessions?.length || 0));
+  for (const event of byCare) {
+    for (const session of event.data?.sessions || []) {
+      if (!session || session.type !== 'RACE') continue;
+      const signature = JSON.stringify([Date.parse(session.date), (session.results || []).map(r => [r.id, r.laps, r.time]).sort()]);
+      if (kept.has(signature)) {
+        duplicates.push({ date: session.date, track: session.track, ignored: event.slug, kept: kept.get(signature) });
+        session.type = 'DUPLICATE';
+      } else kept.set(signature, event.slug);
+    }
+  }
+  return duplicates;
 }
 
 /* Mêmes fichiers que l'application mobile : aucune règle n'est recopiée ici. */
@@ -245,8 +266,10 @@ function judge(gap, calibrationError) {
 
 function runBenchmark(input, { beta = DEFAULT_BETA } = {}) {
   const { events, exclusions } = normalizeInput(input);
-  const hidden = Object.fromEntries(exclusions.map(id => [id, true]));
-  const { courses, globalScoresBefore } = loadSiteRules(JSON.parse(JSON.stringify(events)), hidden);
+  const hidden = exclusions; // { id: true }, format de /api/global-exclusions
+  const copy = JSON.parse(JSON.stringify(events));
+  const duplicates = neutralizeDuplicates(copy);
+  const { courses, globalScoresBefore } = loadSiteRules(copy, hidden);
   const races = prepareRaces(courses, hidden);
   const { results, skill } = walkForward(races, globalScoresBefore, beta);
   const established = pair => pair.fewest >= CRITERIA.establishedRaces;
@@ -267,6 +290,7 @@ function runBenchmark(input, { beta = DEFAULT_BETA } = {}) {
       from: races.length ? new Date(races[0].ts).toISOString().slice(0, 10) : null,
       to: races.length ? new Date(races.at(-1).ts).toISOString().slice(0, 10) : null
     },
+    duplicates,
     verdict: judge(gap, calibrated.error),
     gap,
     established: table(established),
@@ -292,6 +316,7 @@ function print(report) {
   const { data, gap } = report;
   console.log('GDSP — benchmark walk-forward TrueSkill (expérimental)');
   console.log(`${data.races} courses, ${data.evenings} soirées, ${data.drivers} pilotes, du ${data.from} au ${data.to} · β = ${report.beta}`);
+  if (report.duplicates.length) console.log(`${report.duplicates.length} course(s) en double ignorée(s) : ` + [...new Set(report.duplicates.map(d => `${d.ignored} (gardée dans ${d.kept})`))].join(', '));
   for (const [key, title] of [['established', `Duels entre pilotes ayant ≥ ${CRITERIA.establishedRaces} courses`], ['newcomers', 'Duels avec au moins un nouveau'], ['everyone', 'Tous les duels']]) {
     console.log('\n' + title);
     row('', 'bien prédits', 'log-loss');

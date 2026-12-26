@@ -298,6 +298,8 @@ Les seuils sont gelés avant le benchmark pour éviter de choisir après coup la
 - **Défavorable :** la borne haute est sous −2 points. Entre les deux : non concluant.
 - **Probabilités fiables :** écart moyen de calibration de 5 points au plus.
 
+Une course présente dans deux événements ne compte qu'une fois (règle ajoutée avant lecture des résultats, après avoir trouvé des doublons dans l'export).
+
 Les autres mesures (vainqueur, podium, position, nouveaux pilotes, autres valeurs de β) sont indicatives et ne changent pas le verdict. Le Global note aussi la propreté et la régularité : prédire l'ordre d'arrivée n'est pas son seul but.
 
 ## 9. Architecture technique
