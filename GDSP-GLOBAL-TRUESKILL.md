@@ -7,10 +7,10 @@
 - `assets/trueskill-gdsp.js` — adaptateur sessions GDSP → courses TrueSkill (RACE uniquement, coefficient Global > 0, corrections Commission appliquées, DNF non qualifiés / DNS / services exclus, DQ Commission incluse en bas, `hidden` admin respecté). Fonctions PC/mobile injectées : zéro divergence de règles.
 - PC : section repliable « Indice TrueSkill — expérimental » en bas du classement Global + panneau sur la fiche pilote Global (`index.html` charge `trueskill-rating.js?v=1` et `trueskill-gdsp.js?v=1`, `site.js?v=135`).
 - Mobile : parité PC/mobile — même section et même panneau via `profile-engine` / `profile-views`, coque PWA passée en `gdsp-mobile-shell-v6`.
-- `tools/trueskill-benchmark.js` — walk-forward vs Elo pairwise et baseline « plus expérimenté ». Usage : `node tools/trueskill-benchmark.js <export.json> [--beta=5.5]`.
+- `tools/trueskill-benchmark.js` — walk-forward vs Global actuel, Elo et expérience. Usage : `node tools/trueskill-benchmark.js <export.json | adresse du site> [--beta=5.5] [--json=rapport.json]`.
 - Tests : `tests/trueskill-rating.test.js`, `tests/trueskill-gdsp.test.js` ; parité PC/mobile de l'indice dans `tests/site-boot.test.js`.
 
-**Reste à faire avant adoption :** benchmark walk-forward sur l'export complet de l'historique (fixtures disponibles = trop partielles), gel des seuils AVANT lecture des métriques, revue Commission/pilotes, décision sur les 7 questions de la section 13. Le Global officiel n'est pas modifié et l'indice n'apparaît pas dans le classement sportif.
+**Reste à faire avant adoption :** benchmark walk-forward sur l'export complet de l'historique (seuils gelés en section 8), revue Commission/pilotes, décision sur les 7 questions de la section 13. Le Global officiel n'est pas modifié et l'indice n'apparaît pas dans le classement sportif.
 
 **Source principale :** Ralf Herbrich, Tom Minka et Thore Graepel, *TrueSkill™: A Bayesian Skill Rating System*, NIPS 2006.  
 **Objectif :** ajouter un indicateur expérimental de niveau qui complète le Global GDSP actuel sans modifier le classement officiel, les championnats, les sanctions ni les résultats.
@@ -286,7 +286,19 @@ Pour adoption publique :
 - meilleure calibration ou meilleure précision prédictive, ou
 - avantage clair sur les rookies et les échantillons courts, sans dégrader les pilotes confirmés.
 
-Les seuils numériques seront gelés avant le benchmark pour éviter de choisir après coup la métrique la plus favorable.
+Les seuils sont gelés avant le benchmark pour éviter de choisir après coup la métrique la plus favorable.
+
+### Seuils gelés le 26 décembre 2026, avant lecture des résultats
+
+- **Mesure principale :** part des duels bien prédits. Un duel oppose deux pilotes d'une même course ; il est bien prédit si le mieux noté avant la course finit devant. Chaque course compte autant, quelle que soit sa grille.
+- **Duels retenus :** les deux pilotes ont déjà au moins 5 courses, seuil d'affichage des deux classements.
+- **Versions comparées :** l'indice affiché (`μ − 3σ`, β = 5,5) et le Global actuel recalculé juste avant chaque course.
+- **Historique suffisant :** au moins 20 courses et 10 soirées contenant de tels duels. Sinon, pas de verdict.
+- **Favorable :** la borne basse de l'intervalle à 95 % de l'écart TrueSkill − Global dépasse −2 points. Meilleur que le Global si elle dépasse 0.
+- **Défavorable :** la borne haute est sous −2 points. Entre les deux : non concluant.
+- **Probabilités fiables :** écart moyen de calibration de 5 points au plus.
+
+Les autres mesures (vainqueur, podium, position, nouveaux pilotes, autres valeurs de β) sont indicatives et ne changent pas le verdict. Le Global note aussi la propreté et la régularité : prédire l'ordre d'arrivée n'est pas son seul but.
 
 ## 9. Architecture technique
 
