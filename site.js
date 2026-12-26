@@ -2929,35 +2929,41 @@ function circuitChoiceOf(r){
   return opt?{choice,opt,state:choice.states[opt.key]||'open'}:null;
 }
 const CIRCUIT_CHOICE_STATE={open:'Au choix',chosen:'Retenue',dropped:'Non retenue',out:'Hors parcours'};
-// Arbre du parcours (comme l'affiche) : une ligne par manche, flèches selon les options ouvertes.
+// Format court comme sur l'affiche : « 3 × 20 minutes » → 3×20, « 1 × 1 heure » → 1h00.
+function shortRoundFormat(f){
+  const v=String(f||'').trim();if(!v)return '';
+  const m=v.match(/^(\d+)\s*[×x]\s*(\d+)\s*(min|minutes?|h|heures?)\b/i);
+  if(!m)return v.length>14?v.slice(0,13)+'…':v;
+  return /^h/i.test(m[3])?(m[1]==='1'?m[2]+'h00':m[1]+'×'+m[2]+'h'):m[1]+'×'+m[2];
+}
+function circuitRoundFormat(r){
+  return r&&r.date?trackFormatFor(String(r.date).slice(0,10),r.trackId||r.localTrackId||r.driverFolder,r.layoutId||r.localLayoutId):'';
+}
+// Programme du championnat façon affiche : une ligne par manche, une carte par
+// circuit (options côte à côte), badge de format, « Ouvre 4A · 4B » sous l'option.
 function circuitChoiceTree(rounds,idx){
   const groups=[];
   rounds.forEach((r,i)=>{let g=groups.find(x=>x.round===r.round);if(!g){g={round:r.round,label:r.label,items:[]};groups.push(g);}g.items.push({r,i,c:circuitChoiceOf(r)});});
-  const byCode=(a,b)=>String(a.c?.opt.code||'').localeCompare(String(b.c?.opt.code||''),'fr',{numeric:true});
-  groups.forEach(g=>g.items.sort(byCode));
   if(!groups.some(g=>g.items.some(it=>it.c)))return '';
-  const W=1000,rowH=76,boxH=48,top=8,H=groups.length*rowH;
-  const pos=new Map();
-  groups.forEach((g,gi)=>{const n=g.items.length,bw=Math.min(300,(W-40)/n-24);g.items.forEach((it,k)=>{const cx=(k+.5)*W/n;pos.set(it.i,{x:cx-bw/2,y:top+gi*rowH,w:bw,cx});});});
-  const dim=it=>it.c&&(it.c.state==='out'||it.c.state==='dropped');
-  const linked=(a,b)=>{const next=a.c?a.c.opt.next:[];if(!next.length)return true;return !b.c||!b.c.opt.code||next.includes(b.c.opt.code);};
-  let edges='';
-  for(let gi=0;gi+1<groups.length;gi++)for(const a of groups[gi].items)for(const b of groups[gi+1].items){
-    if(!linked(a,b))continue;
-    const pa=pos.get(a.i),pb=pos.get(b.i),y1=pa.y+boxH,y2=pb.y,mid=(y1+y2)/2;
-    edges+=`<path class="cir-tree-edge${dim(a)||dim(b)?' is-off':''}" d="M${pa.cx.toFixed(1)} ${y1}C${pa.cx.toFixed(1)} ${mid} ${pb.cx.toFixed(1)} ${mid} ${pb.cx.toFixed(1)} ${y2-6}" marker-end="url(#cir-tree-arrow)"/>`;
-  }
-  const cut=(v,n)=>{v=String(v||'');return v.length>n?v.slice(0,n-1)+'…':v;};
-  const nodes=groups.flatMap(g=>g.items.map(it=>{
-    const p=pos.get(it.i),st=it.c?it.c.state:(it.r.status==='done'?'chosen':'single');
-    const code=it.c&&it.c.opt.code?it.c.opt.code:g.label;
-    const chars=Math.max(10,Math.floor(p.w/9.5));
-    return `<g class="cir-tree-node is-${st}${it.i===idx?' is-selected':''}" role="button" tabindex="0" onclick="setCircuitRound(${it.i+1})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setCircuitRound(${it.i+1})}" aria-label="${esc(code+' · '+(it.r.shortName||it.r.name)+(it.c?' · '+CIRCUIT_CHOICE_STATE[it.c.state]:''))}">`
-      +`<rect x="${p.x.toFixed(1)}" y="${p.y}" width="${p.w.toFixed(1)}" height="${boxH}" rx="6"/>`
-      +`<text class="cir-tree-code" x="${(p.x+12).toFixed(1)}" y="${p.y+20}">${esc(code)}${it.c?` · ${esc(CIRCUIT_CHOICE_STATE[it.c.state].toUpperCase())}`:''}</text>`
-      +`<text class="cir-tree-name" x="${(p.x+12).toFixed(1)}" y="${p.y+39}">${esc(cut(it.r.shortName||it.r.name,chars))}</text></g>`;
-  })).join('');
-  return `<div class="cir-tree"><div class="eyebrow">Parcours du championnat</div><svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Arbre du parcours : manches et options au choix"><defs><marker id="cir-tree-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${edges}${nodes}</svg></div>`;
+  const byCode=(a,b)=>String(a.c?.opt.code||'').localeCompare(String(b.c?.opt.code||''),'fr',{numeric:true});
+  const num=label=>String(label||'').replace(/^M/i,'');
+  const rows=groups.map((g,gi)=>{
+    g.items.sort(byCode);
+    const cards=g.items.map(it=>{
+      const st=it.c?it.c.state:(it.r.status==='done'?'done':'single');
+      const code=it.c&&it.c.opt.code?it.c.opt.code:num(g.label);
+      const fmt=circuitRoundFormat(it.r),short=shortRoundFormat(fmt);
+      const where=[it.r.country,it.r.city].map(v=>String(v||'').trim()).find(v=>v&&!/^à confirmer$/i.test(v))||'';
+      const next=it.c&&it.c.opt.next.length?'Ouvre '+it.c.opt.next.join(' · '):'';
+      const tag=it.c?CIRCUIT_CHOICE_STATE[it.c.state]:(it.r.status==='done'?'Disputée':'');
+      return `<button type="button" class="cir-prog-card is-${st}${it.i===idx?' selected':''}" onclick="setCircuitRound(${it.i+1})" title="${esc(it.r.name)}${fmt?' · '+esc(fmt):''}">`
+        +`<span class="cir-prog-head"><b>Manche ${esc(code)}</b>${tag?`<em>${esc(tag)}</em>`:''}</span>`
+        +`<span class="cir-prog-body"><span class="cir-prog-name"><b>${esc(it.r.shortName||it.r.name)}</b>${where?`<small>${esc(where)}</small>`:''}</span>${short?`<span class="cir-prog-fmt" aria-label="Format ${esc(fmt)}">${esc(short)}</span>`:''}</span>`
+        +`<span class="cir-prog-foot">${esc(circuitDateLabel(it.r))}${next?' · '+esc(next):''}</span></button>`;
+    }).join('');
+    return `<div class="cir-prog-row${g.items.length>1?' is-choice':''}">${g.items.some(it=>it.c)&&g.items.length>1?`<div class="cir-prog-choice">${esc(g.label)} · ${g.items.some(it=>it.c&&it.c.state==='chosen')?'circuit retenu':'au choix des pilotes'}</div>`:''}<div class="cir-prog-cards">${cards}</div></div>${gi+1<groups.length?'<div class="cir-prog-arrow" aria-hidden="true">▼</div>':''}`;
+  }).join('');
+  return `<div class="cir-prog"><div class="cir-prog-title"><span class="eyebrow">Programme du championnat</span><small>Format de course : 3×20, 2×30 ou 1h00 · « Ouvre » : options possibles à la manche suivante</small></div>${rows}</div>`;
 }
 function circuitStatusLabel(round){
   return round.status === 'done' ? 'Disputée' : round.status === 'unconfirmed' ? 'À vérifier' : 'À venir';
@@ -3229,7 +3235,7 @@ function circuit(){
       const opts = rounds.map((x, j) => ({ x, j, c: circuitChoiceOf(x) })).filter(o => o.x.round === r.round && o.c).sort((a, b) => String(a.c.opt.code || '').localeCompare(String(b.c.opt.code || ''), 'fr', { numeric: true }));
       const head = info.choice.chosen ? 'circuit retenu' : 'au choix des pilotes';
       return `<div class="cir-round-group"><div class="cir-round-group-head"><b>${esc(r.label)}</b> · ${esc(head)} · ${esc(circuitDateLabel(r))}</div><div class="cir-round-group-opts">`
-        + opts.map(o => `<button type="button" class="cir-round-opt is-${o.c.state}${o.j === idx ? ' selected' : ''}" onclick="setCircuitRound(${o.j + 1})" title="${esc(o.x.name)}"><b>${esc(o.c.opt.code || r.label)}</b><span>${esc(o.x.shortName || o.x.name)}</span><span class="cir-round-state">${esc(CIRCUIT_CHOICE_STATE[o.c.state])}</span></button>`).join('')
+        + opts.map(o => `<button type="button" class="cir-round-opt is-${o.c.state}${o.j === idx ? ' selected' : ''}" onclick="setCircuitRound(${o.j + 1})" title="${esc(o.x.name)}"><b>${esc(o.c.opt.code || r.label)}${shortRoundFormat(circuitRoundFormat(o.x)) ? ` <i class="cir-pill-fmt">${esc(shortRoundFormat(circuitRoundFormat(o.x)))}</i>` : ''}</b><span>${esc(o.x.shortName || o.x.name)}</span><span class="cir-round-state">${esc(CIRCUIT_CHOICE_STATE[o.c.state])}</span></button>`).join('')
         + `</div></div>`;
     }
     const cls = ['cir-round-pill',
@@ -3238,7 +3244,7 @@ function circuit(){
     const peers = rounds.filter(item => item.round === r.round);
     const peerLabel = peers.length > 1 ? `${r.label} · ${peers.indexOf(r) + 1}/${peers.length}` : r.label;
     return `<button type="button" class="${cls}" onclick="setCircuitRound(${i + 1})" title="${esc(r.name)}">`
-      + `<b>${esc(peerLabel)}</b><span>${esc(r.shortName || r.name)}</span>`
+      + `<b>${esc(peerLabel)}${shortRoundFormat(circuitRoundFormat(r)) ? ` <i class="cir-pill-fmt">${esc(shortRoundFormat(circuitRoundFormat(r)))}</i>` : ''}</b><span>${esc(r.shortName || r.name)}</span>`
       + `<span class="cir-round-state">${esc(circuitStatusLabel(r))} · ${esc(circuitDateLabel(r))}</span></button>`;
   }).join('');
 

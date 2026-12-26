@@ -701,17 +701,27 @@ button.round-poll-opt{cursor:pointer}button.round-poll-opt:hover{border-color:#9
 .cir-round-opt.is-chosen{background:var(--ink);border-color:var(--ink)}.cir-round-opt.is-chosen b{color:#d7a347}.cir-round-opt.is-chosen span{color:#cfc8b6}
 .cir-round-opt.is-out,.cir-round-opt.is-dropped{opacity:.5}.cir-round-opt.is-out span:not(.cir-round-state),.cir-round-opt.is-dropped span:not(.cir-round-state){text-decoration:line-through}
 .cir-round-opt.selected{outline:2px solid #9c3021;outline-offset:1px}
-.cir-tree{margin:2px 0 14px;padding:12px 14px;border:1px solid #c3b79f;background:#f8f2e4}
-.cir-tree svg{display:block;width:100%;height:auto;max-height:620px}
-.cir-tree-edge{fill:none;stroke:#d06a2c;stroke-width:3}.cir-tree-edge.is-off{stroke:#c9bfa9;stroke-dasharray:6 5;stroke-width:2}
-#cir-tree-arrow path{fill:#d06a2c}
-.cir-tree-node{cursor:pointer}.cir-tree-node rect{fill:#fffaf0;stroke:#5a3b2a;stroke-width:1.5}
-.cir-tree-node.is-single rect,.cir-tree-node.is-open rect{fill:#fffaf0}
-.cir-tree-node.is-chosen rect{fill:#102a32;stroke:#102a32}.cir-tree-node.is-chosen text{fill:#fff}.cir-tree-node.is-chosen .cir-tree-code{fill:#d7a347}
-.cir-tree-node.is-out,.cir-tree-node.is-dropped{opacity:.45}
-.cir-tree-node.is-selected rect{stroke:#9c3021;stroke-width:4}
-.cir-tree-node:focus{outline:none}.cir-tree-node:focus-visible rect{stroke:#d7a347;stroke-width:4}
-.cir-tree-code{font:400 17px Impact,'Arial Narrow',sans-serif;fill:#9c3021;letter-spacing:.6px}
-.cir-tree-name{font:700 15px Arial,sans-serif;fill:#102a32}
+.cir-prog{margin:2px 0 14px;padding:14px 16px;border:1px solid #c3b79f;background:#f8f2e4}
+.cir-prog-title{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px;margin-bottom:10px}
+.cir-prog-title small{font-size:11.5px;color:#6d726c}
+.cir-prog-row{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cir-prog-choice{font-size:10.5px;letter-spacing:.6px;font-weight:700;text-transform:uppercase;color:#9c3021}
+.cir-prog-cards{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:100%}
+.cir-prog-card{display:flex;flex-direction:column;flex:0 1 300px;min-width:210px;padding:0;border:2px solid #4a2a1e;border-radius:7px;background:#fffaf0;font:inherit;text-align:left;color:#102a32;cursor:pointer;overflow:hidden;box-shadow:0 2px 0 rgba(74,42,30,.25)}
+.cir-prog-card:hover{border-color:#9c3021}
+.cir-prog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 10px;background:linear-gradient(90deg,#4a2a1e,#8c2c1c);color:#fff}
+.cir-prog-head b{font-family:Impact,'Arial Narrow',sans-serif;font-weight:400;font-size:16px;letter-spacing:.8px;text-transform:uppercase;font-style:italic}
+.cir-prog-head em{font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#f3b35c}
+.cir-prog-body{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 4px}
+.cir-prog-name{display:flex;flex-direction:column;min-width:0}
+.cir-prog-name b{font-size:15px;font-style:italic;line-height:1.2}
+.cir-prog-name small{font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#6d726c}
+.cir-prog-fmt{flex:none;padding:3px 8px;border:2px solid #fff;outline:2px solid #9c3021;border-radius:4px;background:#9c3021;color:#fff;font:400 17px Impact,'Arial Narrow',sans-serif;letter-spacing:.5px;font-style:italic}
+.cir-prog-foot{padding:2px 10px 7px;font-size:11px;color:#6d726c}
+.cir-prog-card.is-chosen{border-color:#102a32;box-shadow:0 0 0 2px #d7a347}.cir-prog-card.is-chosen .cir-prog-head{background:#102a32}
+.cir-prog-card.is-out,.cir-prog-card.is-dropped{opacity:.45;filter:grayscale(.7)}
+.cir-prog-card.selected{box-shadow:0 0 0 3px #d06a2c}
+.cir-prog-arrow{text-align:center;color:#d06a2c;font-size:18px;line-height:1;margin:4px 0}
+.cir-pill-fmt{font-style:normal;margin-left:4px;padding:0 5px;background:#9c3021;color:#fff;border-radius:3px;font-size:11px}
 .cir-choice-compare{margin:14px 0}.cir-choice-compare tr.is-out,.cir-choice-compare tr.is-dropped{opacity:.55}.cir-choice-compare tr.is-current td{background:#fff1d9}
 .link-btn{background:none;border:0;padding:0;font:inherit;color:#9c3021;text-decoration:underline;cursor:pointer}
