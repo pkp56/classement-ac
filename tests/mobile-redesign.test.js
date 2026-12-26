@@ -146,3 +146,13 @@ test('maquette : en cours, événement, direct, palmarès et recherche', async()
   const src=fs.readFileSync(path.join(__dirname,'../mobile/mobile.js'),'utf8');
   assert.match(src,/data-live-pick/);assert.match(src,/class="rule-tiles"/);assert.match(src,/class="cal-num">M\$\{i\+1\}/);assert.match(src,/function homeEventCard/);assert.match(src,/function searchView/);
 });
+
+test('règlement : tous les formats de manche (règlement + calendrier) et barème en grille', ()=>{
+  const m=require('../mobile/mobile');
+  assert.equal(typeof m.sportingFormats,'function');
+  const ev={slug:'x',kind:'championship',points_config:{pointsScale:[25,18,15]},data:{eventInfo:{sportingStructured:{formats:['2 × 30 minutes','1 × 1 heure']}},roundFormats:{'2027-01-10':'3 × 20 minutes','2027-02-10':'2 × 30 minutes'},trackFormats:{'2027-03-01|spa/':'1 × 1 heure'}}};
+  assert.equal(m.sportingFormats(ev).join(' | '),'2 × 30 minutes | 1 × 1 heure | 3 × 20 minutes');
+  const html=m.structuredSportingPanel(ev);
+  assert.match(html,/Manche<\/b><span>2 × 30 minutes · 1 × 1 heure · 3 × 20 minutes/);
+  assert.match(html,/<div class="rule-row rule-row-wide"><b>Distribution des points<\/b><span class="points-scale"><span><small>P1<\/small>25<\/span><span><small>P2<\/small>18<\/span><span><small>P3<\/small>15<\/span><\/span>/);
+});

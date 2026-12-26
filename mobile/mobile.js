@@ -280,18 +280,26 @@
     const driver=found.length===1?Object.assign({},found[0],{model:text(entrant?.car)||found[0].model,skin:text(entrant?.skin)||found[0].skin}):{id:'',name:text(entrant?.name),model:text(entrant?.car),skin:text(entrant?.skin)};
     try{return views.driverImage(ev,driver,drivers)||'';}catch(_){return skinUrl(data,text(entrant?.car),text(entrant?.skin));}
   }
+  // Formats de manche : ceux du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
+  function sportingFormats(ev){
+    const data=ev?.data||{},st=data.eventInfo?.sportingStructured||{},seen=new Set(),out=[];
+    const add=v=>{const f=text(v).slice(0,100);if(!f||f==='Aucune')return;const k=f.toLocaleLowerCase('fr');if(seen.has(k))return;seen.add(k);out.push(f);};
+    (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(add);
+    for(const map of [data.roundFormats,data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(add);
+    return out.slice(0,8);
+  }
   function structuredSportingPanel(ev){
     const info=ev?.data?.eventInfo||{},st=info.sportingStructured;if(!st||typeof st!=='object')return '';
     const cfg=ev.points_config||{},lola=['lola-t290-2026','lola-t290-gdsp-championnat-2026'].includes(ev.slug),scale=Array.isArray(cfg.pointsScale)?cfg.pointsScale:[41,38,35,32,30,28,26,24,22,20,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1];
     const fastest=Number(cfg.fastestLapPoints)>0?Number(cfg.fastestLapPoints):Number(cfg.bestLapPoints)||0,pole=cfg.polePoints===undefined?1:Number(cfg.polePoints)||0,jokerCount=cfg.jokerCount??5;
     const joker=typeof cfg.jokerEnabled==='boolean'?cfg.jokerEnabled:(lola?true:!['open','fiesta','trackday'].includes(ev.kind)&&Number(jokerCount)>0);
-    const format=(Array.isArray(st.formats)?st.formats.slice(0,6).map(text):[text(st.standard),text(st.long)&&st.long!=='Aucune'?'Longue : '+text(st.long):'']).filter(Boolean).join(' · ');
+    const format=sportingFormats(ev).join(' · ');
     const rows=[{label:'Événement',value:kindLabel(ev.kind)},{label:'Voiture',value:text(info.car)||'À renseigner'}];if(format)rows.push({label:'Manche',value:format});
-    rows.push({label:'Distribution des points',value:scale.join(' - ')},{label:'Manche à course unique',value:ev.slug==='lola-t290-gdsp-championnat-2026'||cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:pole?'+'+pole+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:fastest?'+'+fastest+' point(s)':'Aucun'},{label:'Règle Joker',value:!joker?'Sans Joker':lola?'1 pire manche décomptée':Number(jokerCount)>0?jokerCount+' meilleures manches':'Toutes les manches'});
+    rows.push({label:'Distribution des points',scale},{label:'Manche à course unique',value:ev.slug==='lola-t290-gdsp-championnat-2026'||cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:pole?'+'+pole+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:fastest?'+'+fastest+' point(s)':'Aucun'},{label:'Règle Joker',value:!joker?'Sans Joker':lola?'1 pire manche décomptée':Number(jokerCount)>0?jokerCount+' meilleures manches':'Toutes les manches'});
     const clean=a=>(Array.isArray(a)?a:[]).slice(0,12).filter(r=>r&&typeof r==='object'&&(text(r.label)||text(r.value)));
     rows.push(...clean(st.extra));if(st.free&&typeof st.free==='object')for(const r of clean(st.free.rows))rows.push({label:(text(st.free.title)||'Rubrique libre')+' · '+text(r.label),value:r.value});
-    const tiles=[[format?'Format':'Événement',format||kindLabel(ev.kind)],['Victoire',(scale[0]||0)+' pts'],['Joker',!joker?'Sans':lola?'1 manche':Number(jokerCount)>0?jokerCount+' meilleures':'Aucune']];
-    return `<section class="panel sporting"><div class="eyebrow">Règlement sportif</div><div class="rule-tiles">${tiles.map(([k,v])=>`<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div><details class="session-detail"><summary>Barème, bonus et règles complètes</summary>${rows.map(r=>`<div class="row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</details></section>`;
+    const formats=sportingFormats(ev),tiles=[...(formats.length?formats.map((f,i)=>[formats.length>1?'Format '+(i+1):'Format',f]):[['Événement',kindLabel(ev.kind)]]),['Victoire',(scale[0]||0)+' pts'],['Joker',!joker?'Sans':lola?'1 manche':Number(jokerCount)>0?jokerCount+' meilleures':'Aucune']];
+    return `<section class="panel sporting"><div class="eyebrow">Règlement sportif</div><div class="rule-tiles">${tiles.map(([k,v])=>`<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div><details class="session-detail"><summary>Barème, bonus et règles complètes</summary>${rows.map(r=>r.scale?`<div class="rule-row rule-row-wide"><b>${esc(r.label)}</b><span class="points-scale">${r.scale.map((v,i)=>`<span><small>P${i+1}</small>${esc(v)}</span>`).join('')}</span></div>`:`<div class="rule-row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</details></section>`;
   }
   // Bouton « Partager » : menu de partage du téléphone, sinon copie du lien.
   function shareButton(title){return `<button type="button" class="btn secondary share-btn" data-share data-share-title="${esc(title)}">Partager</button>`;}
@@ -544,7 +552,7 @@
       +`<section class="panel">${menuRow('/commission','scale','Commission de course','Signaler ou examiner un incident',true,'gold')}${menuRow('/','monitor','Site complet','Version ordinateur de GDSP',true,'paper')}</section>`
       +`<section class="panel"><h2>Installer l’application</h2><p class="muted">Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${canInstall?`<button class="btn" type="button" data-install>${icon('download',18)} Installer GDSP</button>`:''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={nextRound,lastRace,hallOfFame,hofView,menuView,liveBanner,lapTime,esc,validSlug,icsFor,shareButton,afterTitle,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
+  if(typeof module!=='undefined'&&module.exports)module.exports={sportingFormats,structuredSportingPanel,nextRound,lastRace,hallOfFame,hofView,menuView,liveBanner,lapTime,esc,validSlug,icsFor,shareButton,afterTitle,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-cache',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};

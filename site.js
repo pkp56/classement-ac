@@ -4788,7 +4788,11 @@ async function saveEventHomePatch(slug,mutator,okMessage){
 
 function structuredRulesRows(ev,info,cfg){
   const st=ev?.data?.eventInfo?.sportingStructured;if(!st||typeof st!=='object')return null;
-  const raw=ev.data.eventInfo, format=(Array.isArray(st.formats)?st.formats.slice(0,6).map(v=>String(v||'').trim()):[st.standard,st.long&&st.long!=='Aucune'?'Longue : '+st.long:'']).filter(Boolean).join(' · ');
+  // Formats du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
+  const seen=new Set(),formats=[],addFormat=v=>{const f=String(v||'').trim().slice(0,100);if(!f||f==='Aucune'||seen.has(f.toLocaleLowerCase('fr')))return;seen.add(f.toLocaleLowerCase('fr'));formats.push(f);};
+  (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(addFormat);
+  for(const map of [ev.data.roundFormats,ev.data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(addFormat);
+  const raw=ev.data.eventInfo, format=formats.slice(0,8).join(' · ');
   const rows=[{label:'Événement',value:eventKindMeta(ev.kind).label},{label:'Voiture',value:raw.car||info.car}];
   if(format)rows.push({label:'Manche',value:format});
   rows.push({label:'Distribution des points',value:(cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(' - ')},{label:'Manche à course unique',value:cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:cfg.polePoints?'+'+cfg.polePoints+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:cfg.fastestLapPoints?'+'+cfg.fastestLapPoints+' point(s)':'Aucun'});
