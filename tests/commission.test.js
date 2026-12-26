@@ -282,7 +282,21 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   // État mutable en mémoire du mock backend des événements pour vérifier la synchronisation directe penMap
   const backendState = new Map(sampleEvents().map(ev => [ev.slug, JSON.parse(JSON.stringify(ev))]));
 
+  const steamChecks = [];
   const mockBackend = http.createServer((req, res) => {
+    // Faux point OpenID Steam : vérifie la demande check_authentication.
+    if (req.method === 'POST' && req.url === '/openid/login') {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        const body = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+        steamChecks.push(body);
+        const ok = body.get('openid.mode') === 'check_authentication' && body.get('openid.sig') === 'good-signature';
+        res.setHeader('Content-Type', 'text/plain');
+        res.end('ns:http://specs.openid.net/auth/2.0\nis_valid:' + (ok ? 'true' : 'false') + '\n');
+      });
+      return;
+    }
     res.setHeader('Content-Type', 'application/json');
     if (req.method === 'GET' && req.url === '/api/events') {
       const list = [...backendState.values()].map(e => ({
@@ -342,6 +356,8 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
       EVENTS_DATABASE_URL: '',
       COMMISSION_DATABASE_URL: '',
       COMMISSION_STORE_FILE: commissionFile,
+      COMMISSION_PILOT_LEGACY_LOGIN: '1',
+      COMMISSION_STEAM_OPENID_URL: `http://127.0.0.1:${mockBackend.address().port}/openid/login`,
       GLOBAL_EXCLUSIONS_FILE: excFile,
       ADMIN_USERNAME: 'adminchef',
       ADMIN_PASSWORD: adminHash,
@@ -370,6 +386,58 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
   const redirRes = await fetch(`${base}/commission.html?event=champ-lola-2026`, { redirect: 'manual' });
   assert.equal(redirRes.status, 301);
   assert.equal(redirRes.headers.get('location'), '/commission?event=champ-lola-2026');
+
+  // 2 bis. Connexion Pilote par Steam OpenID (parcours complet avec un faux Steam)
+  const steamEndpoint = `http://127.0.0.1:${mockBackend.address().port}/openid/login`;
+  const steamStart = await fetch(`${base}/api/commission/pilot/steam`, { redirect: 'manual' });
+  assert.equal(steamStart.status, 302);
+  const steamRedirect = new URL(steamStart.headers.get('location'));
+  assert.equal(steamRedirect.origin + steamRedirect.pathname, steamEndpoint);
+  assert.equal(steamRedirect.searchParams.get('openid.mode'), 'checkid_setup');
+  const returnTo = steamRedirect.searchParams.get('openid.return_to');
+  assert.ok(returnTo.startsWith(`${base}/api/commission/pilot/steam/return?state=`));
+  const stateCookie = steamStart.headers.get('set-cookie').split(';')[0];
+  assert.match(stateCookie, /^gdsp_dev_steam_state=/);
+  const steamAnswer = (steamId, sig) => {
+    const q = new URLSearchParams({
+      'openid.ns': 'http://specs.openid.net/auth/2.0',
+      'openid.mode': 'id_res',
+      'openid.op_endpoint': steamEndpoint,
+      'openid.claimed_id': 'https://steamcommunity.com/openid/id/' + steamId,
+      'openid.identity': 'https://steamcommunity.com/openid/id/' + steamId,
+      'openid.return_to': returnTo,
+      'openid.response_nonce': '2026-12-26T12:00:00Zabc',
+      'openid.assoc_handle': '1234567890',
+      'openid.signed': 'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',
+      'openid.sig': sig
+    });
+    return returnTo + '&' + q.toString();
+  };
+  // Signature refusée par Steam -> pas de session
+  let steamBack = await fetch(steamAnswer(STEAM_ALICE, 'bad-signature'), { redirect: 'manual', headers: { Cookie: stateCookie } });
+  assert.equal(steamBack.status, 303);
+  assert.equal(steamBack.headers.get('location'), '/commission?pilot=invalid');
+  assert.doesNotMatch(String(steamBack.headers.get('set-cookie') || ''), /gdsp_dev_pilot=[^;]/);
+  // Sans le cookie d'état (lien rejoué ou forgé) -> expiré, sans appel à Steam
+  const checksBefore = steamChecks.length;
+  steamBack = await fetch(steamAnswer(STEAM_ALICE, 'good-signature'), { redirect: 'manual' });
+  assert.equal(steamBack.headers.get('location'), '/commission?pilot=expired');
+  assert.equal(steamChecks.length, checksBefore);
+  // Parcours valide -> session Pilote d'Alice, sans saisir de nom
+  steamBack = await fetch(steamAnswer(STEAM_ALICE, 'good-signature'), { redirect: 'manual', headers: { Cookie: stateCookie } });
+  assert.equal(steamBack.headers.get('location'), '/commission?pilot=ok');
+  const steamPilotCookie = steamBack.headers.get('set-cookie').split(',').map(c => c.trim()).find(c => c.startsWith('gdsp_dev_pilot=')).split(';')[0];
+  const steamSession = await (await fetch(`${base}/api/commission/session`, { headers: { Cookie: steamPilotCookie } })).json();
+  assert.equal(steamSession.pilot.authenticated, true);
+  assert.equal(steamSession.pilot.driverId, ID_ALICE);
+  assert.equal(steamChecks.at(-1).get('openid.mode'), 'check_authentication');
+  // Compte Steam inconnu des résultats -> refus explicite
+  const start2 = await fetch(`${base}/api/commission/pilot/steam`, { redirect: 'manual' });
+  const state2 = start2.headers.get('set-cookie').split(';')[0];
+  const returnTo2 = new URL(start2.headers.get('location')).searchParams.get('openid.return_to');
+  const unknownUrl = steamAnswer('76561198999999999', 'good-signature').replace(returnTo, returnTo2).replace(encodeURIComponent(returnTo), encodeURIComponent(returnTo2));
+  steamBack = await fetch(unknownUrl, { redirect: 'manual', headers: { Cookie: state2 } });
+  assert.equal(steamBack.headers.get('location'), '/commission?pilot=unknown');
 
   // 2. Connexion Pilote Alice (Nom + SteamID64)
   const badPilotLogin = await fetch(`${base}/api/commission/pilot/login`, {
@@ -788,4 +856,20 @@ test('PgCommissionStore : requêtes SQL paramétrées pour settings et cases', a
   assert.equal((await store.listCases()).length, 1);
   assert.equal(await store.deleteCase(created.id), true);
   assert.equal((await store.listCases()).length, 0);
+});
+
+test('Commission : connexion Nom + SteamID64 désactivée par défaut (Steam OpenID obligatoire)', async t => {
+  const express = require('express');
+  const { mountCommissionRoutes } = require('../tools/commission/api');
+  const app = express();
+  app.use(express.json());
+  mountCommissionRoutes(app, { env: { JWT_SECRET: 'x'.repeat(40) }, getCommissionStore: async () => null, loadFullEvents: async () => [], saveEventData: async () => null });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const r = await fetch(`http://127.0.0.1:${server.address().port}/api/commission/pilot/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Alice Martin', steamId: STEAM_ALICE })
+  });
+  assert.equal(r.status, 410);
+  assert.equal((await r.json()).code, 'steam-login-required');
 });

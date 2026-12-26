@@ -242,9 +242,21 @@ function buildDriverDirectory(fullEvents = []) {
 }
 
 /**
- * Vérifie l'identité d'un pilote à partir de son Nom + SteamID64 (17 chiffres).
- * Ne révèle jamais aucun SteamID64 et vérifie la correspondance cryptographique
- * avec l'identifiant pseudonymisé dans les résultats GDSP.
+ * Pilote correspondant à un SteamID64 déjà prouvé (connexion Steam OpenID) :
+ * pas de nom à saisir, l'identité vient de Steam.
+ */
+function findPilotBySteamId(steamId, fullEvents = []) {
+  const rawSteam = String(steamId || '').trim();
+  if (!/^7656119\d{10}$/.test(rawSteam)) return { ok: false, error: 'Identifiant Steam invalide.' };
+  const directory = buildDriverDirectory(fullEvents);
+  const candidate = directory.get(pseudonymizeGuid(rawSteam)) || directory.get(rawSteam);
+  if (!candidate) return { ok: false, error: 'Aucun pilote correspondant à ce compte Steam n’a encore pris le départ d’une session importée sur le portail.' };
+  return { ok: true, pilot: { driverId: candidate.id, name: candidate.name, team: candidate.team || '', events: [...candidate.events] } };
+}
+
+/**
+ * Ancienne vérification Nom + SteamID64 (17 chiffres), utilisée seulement si
+ * COMMISSION_PILOT_LEGACY_LOGIN=1 : ni le nom ni le SteamID64 ne sont secrets.
  */
 function verifyPilotIdentity({ name, steamId }, fullEvents = []) {
   const cleanName = cleanSingleLine(name, 100);
@@ -894,6 +906,7 @@ module.exports = {
   sessionDisplayLabel,
   buildDriverDirectory,
   verifyPilotIdentity,
+  findPilotBySteamId,
   computeWarningSummary,
   filterCasesForViewer,
   FileCommissionStore,

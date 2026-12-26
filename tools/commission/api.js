@@ -1,7 +1,7 @@
 'use strict';
 
 // Routes Express de la Commission de course GDSP :
-// - Connexion Pilote (Nom + SteamID64 vérifié contre les résultats pseudonymisés)
+// - Connexion Pilote par Steam OpenID (compte Steam prouvé, rapproché des résultats pseudonymisés)
 // - Connexion Commissaire (session Direction de course ou compte STEWARD_PASSWORD dédié)
 // - Confidentialité des réclamations en attente (`public_decisions_private_pending`)
 // - Suivi des avertissements par championnat & Global avec alerte visuelle au seuil (`alert_only`)
@@ -23,6 +23,7 @@ const {
   sessionDisplayLabel,
   buildDriverDirectory,
   verifyPilotIdentity,
+  findPilotBySteamId,
   computeWarningSummary,
   filterCasesForViewer
 } = require('./store');
@@ -32,6 +33,12 @@ const PILOT_DEV_COOKIE = 'gdsp_dev_pilot';
 const STEWARD_COOKIE = '__Host-gdsp_steward';
 const STEWARD_DEV_COOKIE = 'gdsp_dev_steward';
 const PILOT_TTL_SECONDS = 12 * 3600;
+const STEAM_STATE_COOKIE = '__Host-gdsp_steam_state';
+const STEAM_STATE_DEV_COOKIE = 'gdsp_dev_steam_state';
+const STEAM_STATE_TTL_SECONDS = 10 * 60;
+const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
+const OPENID_NS = 'http://specs.openid.net/auth/2.0';
+const OPENID_SELECT = 'http://specs.openid.net/auth/2.0/identifier_select';
 const STEWARD_TTL_SECONDS = 8 * 3600;
 const CONDUCT_SEVERITIES = new Set(['warning', 'minor', 'major', 'severe', 'dq']);
 
@@ -325,7 +332,7 @@ function mountCommissionRoutes(app, deps = {}) {
     }
     const pilot = resolvePilotAuth(req);
     if (!pilot.ok) {
-      res.status(401).json({ error: 'Connexion Pilote requise (Nom + SteamID).' });
+      res.status(401).json({ error: 'Connexion Pilote requise (Se connecter avec Steam).' });
       return null;
     }
     const header = req.headers['x-gdsp-commission-csrf'] || req.headers['x-gdsp-csrf'];
@@ -351,9 +358,104 @@ function mountCommissionRoutes(app, deps = {}) {
     });
   });
 
-  // --- Connexion Pilote par Nom + SteamID64 ---
+  // --- Connexion Pilote par Steam (OpenID 2.0) ---
+  // Steam prouve que la personne possède le compte : le SteamID64 n'est plus
+  // un « mot de passe » que n'importe qui peut lire sur un profil public.
+  const steamEndpoint = String(env.COMMISSION_STEAM_OPENID_URL || STEAM_OPENID_ENDPOINT);
+  const steamFetch = deps.fetch || ((...a) => fetch(...a));
+  function siteOrigin(req) {
+    const configured = (!localHttp(req) && deps.publicOrigin) ? String(deps.publicOrigin(req) || '') : '';
+    return (configured || (req.protocol + '://' + req.get('host'))).replace(/\/+$/, '');
+  }
+  function steamReturnTo(req, stateValue) {
+    return siteOrigin(req) + '/api/commission/pilot/steam/return?state=' + encodeURIComponent(stateValue);
+  }
+  function backToPortal(res, code) {
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(303, '/commission?pilot=' + encodeURIComponent(code));
+  }
+
+  app.get('/api/commission/pilot/steam', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.secure && !localHttp(req)) return res.status(400).json({ error: 'Utilise HTTPS pour te connecter.' });
+    const stateValue = crypto.randomBytes(24).toString('hex');
+    // SameSite=Lax : le retour depuis Steam est une navigation de premier niveau.
+    res.cookie(localHttp(req) ? STEAM_STATE_DEV_COOKIE : STEAM_STATE_COOKIE, stateValue, {
+      httpOnly: true, secure: !localHttp(req), sameSite: 'lax', path: '/', maxAge: STEAM_STATE_TTL_SECONDS * 1000
+    });
+    const origin = siteOrigin(req);
+    const params = new URLSearchParams({
+      'openid.ns': OPENID_NS,
+      'openid.mode': 'checkid_setup',
+      'openid.return_to': steamReturnTo(req, stateValue),
+      'openid.realm': origin + '/',
+      'openid.identity': OPENID_SELECT,
+      'openid.claimed_id': OPENID_SELECT
+    });
+    return res.redirect(302, steamEndpoint + '?' + params.toString());
+  });
+
+  app.get('/api/commission/pilot/steam/return', async (req, res) => {
+    const expectedState = readNamedCookie(req, STEAM_STATE_COOKIE, STEAM_STATE_DEV_COOKIE);
+    clearNamedCookie(req, res, STEAM_STATE_COOKIE, STEAM_STATE_DEV_COOKIE);
+    if (!req.secure && !localHttp(req)) return backToPortal(res, 'https');
+    const rate = loginLimiter(req.ip || 'unknown');
+    if (!rate.allowed) return backToPortal(res, 'rate');
+    const q = req.query || {};
+    const stateValue = String(q.state || '');
+    if (!expectedState || !equalSafe(stateValue, expectedState)) return backToPortal(res, 'expired');
+    if (q['openid.mode'] === 'cancel') return backToPortal(res, 'cancel');
+    const claimed = String(q['openid.claimed_id'] || '');
+    const match = /^https:\/\/steamcommunity\.com\/openid\/id\/(7656119\d{10})$/.exec(claimed);
+    if (q['openid.ns'] !== OPENID_NS || q['openid.mode'] !== 'id_res' || !match ||
+        String(q['openid.identity'] || '') !== claimed ||
+        String(q['openid.op_endpoint'] || '') !== steamEndpoint ||
+        String(q['openid.return_to'] || '') !== steamReturnTo(req, stateValue)) {
+      return backToPortal(res, 'invalid');
+    }
+    // Vérification directe auprès de Steam (signature et nonce à usage unique).
+    let valid = false;
+    try {
+      const body = new URLSearchParams();
+      for (const [k, v] of Object.entries(q)) if (k.startsWith('openid.') && typeof v === 'string') body.set(k, v);
+      body.set('openid.mode', 'check_authentication');
+      const check = await steamFetch(steamEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000)
+      });
+      const text = check.ok ? await check.text() : '';
+      valid = /^is_valid\s*:\s*true\s*$/m.test(text);
+    } catch (e) {
+      console.error('commission steam check:', e.message);
+      return backToPortal(res, 'steam-unavailable');
+    }
+    if (!valid) return backToPortal(res, 'invalid');
+    try {
+      const found = findPilotBySteamId(match[1], await loadFullEvents());
+      if (!found.ok) return backToPortal(res, 'unknown');
+      const token = signRoleToken(
+        { role: 'pilot', driverId: found.pilot.driverId, name: found.pilot.name, team: found.pilot.team, via: 'steam' },
+        PILOT_TTL_SECONDS,
+        env
+      );
+      setNamedCookie(req, res, PILOT_COOKIE, PILOT_DEV_COOKIE, token, PILOT_TTL_SECONDS);
+      return backToPortal(res, 'ok');
+    } catch (e) {
+      console.error('commission steam login:', e.message);
+      return backToPortal(res, 'error');
+    }
+  });
+
+  // Ancienne connexion Nom + SteamID64 : rien de secret, donc désactivée par défaut.
+  // COMMISSION_PILOT_LEGACY_LOGIN=1 la rétablit (essais locaux, transition).
   app.post('/api/commission/pilot/login', async (req, res) => {
     res.set('Cache-Control', 'no-store');
+    if (String(env.COMMISSION_PILOT_LEGACY_LOGIN || '') !== '1') {
+      return res.status(410).json({ error: 'Connexion par SteamID retirée : utilise « Se connecter avec Steam ».', code: 'steam-login-required' });
+    }
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de connexion refusée.' });
     if (!req.secure && !localHttp(req)) return res.status(400).json({ error: 'Utilise HTTPS pour te connecter.' });
     const rate = loginLimiter(req.ip || 'unknown');
