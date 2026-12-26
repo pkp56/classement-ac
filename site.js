@@ -2920,6 +2920,45 @@ function circuitBadgeLabel(){
   const where = String(r.city || r.country || '').trim().toUpperCase();
   return where ? `${r.label} · ${where}` : String(r.label || 'À VENIR');
 }
+// Option de manche au choix que représente une fiche Circuit (null sinon).
+function circuitChoiceOf(r){
+  const day=String(r&&r.date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return null;
+  const choice=roundChoiceFor(day);if(!choice)return null;
+  const tid=String(r.trackId||r.localTrackId||r.driverFolder||'').toLowerCase(),lid=String(r.layoutId||r.localLayoutId||'').toLowerCase();
+  const opt=choice.options.find(o=>o.trackId.toLowerCase()===tid&&(!lid||!o.layoutId||o.layoutId.toLowerCase()===lid))||choice.options.find(o=>o.trackId.toLowerCase()===tid);
+  return opt?{choice,opt,state:choice.states[opt.key]||'open'}:null;
+}
+const CIRCUIT_CHOICE_STATE={open:'Au choix',chosen:'Retenue',dropped:'Non retenue',out:'Hors parcours'};
+// Arbre du parcours (comme l'affiche) : une ligne par manche, flèches selon les options ouvertes.
+function circuitChoiceTree(rounds,idx){
+  const groups=[];
+  rounds.forEach((r,i)=>{let g=groups.find(x=>x.round===r.round);if(!g){g={round:r.round,label:r.label,items:[]};groups.push(g);}g.items.push({r,i,c:circuitChoiceOf(r)});});
+  const byCode=(a,b)=>String(a.c?.opt.code||'').localeCompare(String(b.c?.opt.code||''),'fr',{numeric:true});
+  groups.forEach(g=>g.items.sort(byCode));
+  if(!groups.some(g=>g.items.some(it=>it.c)))return '';
+  const W=1000,rowH=76,boxH=48,top=8,H=groups.length*rowH;
+  const pos=new Map();
+  groups.forEach((g,gi)=>{const n=g.items.length,bw=Math.min(300,(W-40)/n-24);g.items.forEach((it,k)=>{const cx=(k+.5)*W/n;pos.set(it.i,{x:cx-bw/2,y:top+gi*rowH,w:bw,cx});});});
+  const dim=it=>it.c&&(it.c.state==='out'||it.c.state==='dropped');
+  const linked=(a,b)=>{const next=a.c?a.c.opt.next:[];if(!next.length)return true;return !b.c||!b.c.opt.code||next.includes(b.c.opt.code);};
+  let edges='';
+  for(let gi=0;gi+1<groups.length;gi++)for(const a of groups[gi].items)for(const b of groups[gi+1].items){
+    if(!linked(a,b))continue;
+    const pa=pos.get(a.i),pb=pos.get(b.i),y1=pa.y+boxH,y2=pb.y,mid=(y1+y2)/2;
+    edges+=`<path class="cir-tree-edge${dim(a)||dim(b)?' is-off':''}" d="M${pa.cx.toFixed(1)} ${y1}C${pa.cx.toFixed(1)} ${mid} ${pb.cx.toFixed(1)} ${mid} ${pb.cx.toFixed(1)} ${y2-6}" marker-end="url(#cir-tree-arrow)"/>`;
+  }
+  const cut=(v,n)=>{v=String(v||'');return v.length>n?v.slice(0,n-1)+'…':v;};
+  const nodes=groups.flatMap(g=>g.items.map(it=>{
+    const p=pos.get(it.i),st=it.c?it.c.state:(it.r.status==='done'?'chosen':'single');
+    const code=it.c&&it.c.opt.code?it.c.opt.code:g.label;
+    const chars=Math.max(10,Math.floor(p.w/9.5));
+    return `<g class="cir-tree-node is-${st}${it.i===idx?' is-selected':''}" role="button" tabindex="0" onclick="setCircuitRound(${it.i+1})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setCircuitRound(${it.i+1})}" aria-label="${esc(code+' · '+(it.r.shortName||it.r.name)+(it.c?' · '+CIRCUIT_CHOICE_STATE[it.c.state]:''))}">`
+      +`<rect x="${p.x.toFixed(1)}" y="${p.y}" width="${p.w.toFixed(1)}" height="${boxH}" rx="6"/>`
+      +`<text class="cir-tree-code" x="${(p.x+12).toFixed(1)}" y="${p.y+20}">${esc(code)}${it.c?` · ${esc(CIRCUIT_CHOICE_STATE[it.c.state].toUpperCase())}`:''}</text>`
+      +`<text class="cir-tree-name" x="${(p.x+12).toFixed(1)}" y="${p.y+39}">${esc(cut(it.r.shortName||it.r.name,chars))}</text></g>`;
+  })).join('');
+  return `<div class="cir-tree"><div class="eyebrow">Parcours du championnat</div><svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Arbre du parcours : manches et options au choix"><defs><marker id="cir-tree-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>${edges}${nodes}</svg></div>`;
+}
 function circuitStatusLabel(round){
   return round.status === 'done' ? 'Disputée' : round.status === 'unconfirmed' ? 'À vérifier' : 'À venir';
 }
@@ -3180,7 +3219,19 @@ function circuit(){
     ?`<div class="cir-empty" style="margin-bottom:14px"><b>Fiche technique partielle.</b> Les métadonnées disponibles sont conservées. Sans <code>fast_lane.ai</code>, le tracé et le profil altimétrique ne peuvent pas être dessinés. ${adminAuth?`<button type="button" class="btn secondary small" style="margin-left:8px" onclick="adminTab='circuits';go('admin')">Compléter avec le secours Drive →</button>`:''}</div>`
     :'';
   // --- Bandeau des manches : une pastille cliquable par circuit (plusieurs possibles par manche) ---
+  // Manche au choix : un seul bloc, une option par circuit (code de l'affiche, état).
+  const choiceGroupDone = new Set();
   const calendar = rounds.map((r, i) => {
+    const info = circuitChoiceOf(r);
+    if (info) {
+      if (choiceGroupDone.has(r.round)) return '';
+      choiceGroupDone.add(r.round);
+      const opts = rounds.map((x, j) => ({ x, j, c: circuitChoiceOf(x) })).filter(o => o.x.round === r.round && o.c).sort((a, b) => String(a.c.opt.code || '').localeCompare(String(b.c.opt.code || ''), 'fr', { numeric: true }));
+      const head = info.choice.chosen ? 'circuit retenu' : 'au choix des pilotes';
+      return `<div class="cir-round-group"><div class="cir-round-group-head"><b>${esc(r.label)}</b> · ${esc(head)} · ${esc(circuitDateLabel(r))}</div><div class="cir-round-group-opts">`
+        + opts.map(o => `<button type="button" class="cir-round-opt is-${o.c.state}${o.j === idx ? ' selected' : ''}" onclick="setCircuitRound(${o.j + 1})" title="${esc(o.x.name)}"><b>${esc(o.c.opt.code || r.label)}</b><span>${esc(o.x.shortName || o.x.name)}</span><span class="cir-round-state">${esc(CIRCUIT_CHOICE_STATE[o.c.state])}</span></button>`).join('')
+        + `</div></div>`;
+    }
     const cls = ['cir-round-pill',
       r.status === 'done' ? 'done' : 'next',
       i === idx ? 'selected' : ''].filter(Boolean).join(' ');
@@ -3217,6 +3268,16 @@ function circuit(){
   const ficheFormat = round.date ? trackFormatFor(round.date, round.trackId || round.localTrackId || round.driverFolder, round.layoutId || round.localLayoutId) : '';
   if (ficheFormat) heroMeta.push(['Format', ficheFormat]);
   const statusChip = `<span class="cir-status ${isDone ? 'done' : ''}">${circuitStatusLabel(round)}</span>`;
+  // Manche au choix : les autres options de la manche, pour comparer, et le sondage s'il est ouvert.
+  const heroChoice = circuitChoiceOf(round);
+  const choiceCompare = heroChoice ? (() => {
+    const opts = rounds.map((x, j) => ({ x, j, c: circuitChoiceOf(x) })).filter(o => o.x.round === round.round && o.c).sort((a, b) => String(a.c.opt.code || '').localeCompare(String(b.c.opt.code || ''), 'fr', { numeric: true }));
+    const val = (x, key) => key === 'len' ? (x.lengthStr || (x.officialLengthM ? nb(x.officialLengthM, 0) + ' m' : '—')) : key === 'pits' ? (x.pitboxes || '—') : (trackFormatFor(x.date, x.trackId || x.localTrackId || x.driverFolder, x.layoutId || x.localLayoutId) || '—');
+    return `<div class="cir-panel cir-choice-compare"><div class="eyebrow">${esc(round.label)} · ${heroChoice.choice.chosen ? 'circuit retenu' : 'au choix des pilotes'}</div><h3>Comparer les options</h3>`
+      + `<div class="table-wrap"><table><thead><tr><th>Option</th><th>Circuit</th><th>Longueur</th><th>Stands</th><th>Format</th><th>État</th></tr></thead><tbody>`
+      + opts.map(o => `<tr class="is-${o.c.state}${o.j === idx ? ' is-current' : ''}"><td><b>${esc(o.c.opt.code || '—')}</b></td><td>${o.j === idx ? `<b>${esc(o.x.name)}</b>` : `<button type="button" class="link-btn" onclick="setCircuitRound(${o.j + 1})">${esc(o.x.name)}</button>`}</td><td>${esc(val(o.x, 'len'))}</td><td>${esc(val(o.x, 'pits'))}</td><td>${esc(val(o.x, 'fmt'))}</td><td>${esc(CIRCUIT_CHOICE_STATE[o.c.state])}</td></tr>`).join('')
+      + `</tbody></table></div>${roundPollSlot(heroChoice.choice)}</div>`;
+  })() : '';
   const winnerLine = round.winner
     ? `<span class="cir-winner"><small>Vainqueur</small>${esc(round.winner)}</span>`
     : isDone
@@ -3415,11 +3476,11 @@ function circuit(){
     ?`<div class="cir-panel"><div class="eyebrow">Métadonnées du mod</div><h3>À propos du circuit</h3>${circuitText?`<p class="cir-src">${renderEventRichText(circuitText)}</p>`:''}${trackTags.length?`<div class="car-sheet-tags">${trackTags.map(tag=>`<span class="tag">${esc(tag)}</span>`).join('')}</div>`:''}${trackUrl?`<a class="btn secondary small" href="${esc(trackUrl)}" target="_blank" rel="noopener noreferrer">Page du mod ↗</a>`:''}</div>`
     :'';
 
-  return technicalNotice+`<div class="cir-roundbar">${calendar}</div>`
+  return technicalNotice+circuitChoiceTree(rounds,idx)+`<div class="cir-roundbar">${calendar}</div>`
     + (variantButtons?`<div class="cir-toolbar">${variantButtons}</div>`:'')
     + `<div class="cir-hero cir-hero-photo" style="${heroStyle}">`
       + `<div class="cir-hero-txt"><div>`
-        + `<div class="cir-kicker"><span class="cir-flag">${esc(round.label)}</span>${statusChip}<span class="cir-eyebrow">${esc(round.city || round.country || '')} · ${esc(round.country || '')}${round.year ? ' · ' + esc(round.year) : ''}</span></div>`
+        + `<div class="cir-kicker"><span class="cir-flag">${esc(round.label)}</span>${statusChip}<span class="cir-eyebrow">${heroChoice?esc((heroChoice.opt.code?'Option '+heroChoice.opt.code+' · ':'')+(heroChoice.state==='open'?'au choix des pilotes':CIRCUIT_CHOICE_STATE[heroChoice.state].toLowerCase())):[round.city||round.country,round.country].filter((v,i,a)=>v&&a.indexOf(v)===i).map(esc).join(' · ')}${round.year ? ' · ' + esc(round.year) : ''}</span></div>`
         + `<h2>${esc(round.name)}</h2>`
         + `<div class="cir-hero-sub">${esc(round.layout)} · ${round.direction === 'clockwise' ? 'sens horaire' : 'sens anti-horaire'}</div>`
         + `<dl class="cir-hero-meta">${heroMeta.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
@@ -3429,6 +3490,7 @@ function circuit(){
       + `</div>`
       + `<div class="cir-map-badge">${circuitMap(round, activeProfile, 'corners', { compact: true })}<span>${esc(round.label)} · ${esc(round.shortName)}</span></div>`
     + `</div>`
+    + choiceCompare
     + kpis
     + `<div class="cir-section-head"><div><div class="eyebrow">Reconnaissance &amp; direction de course</div><h2>Carte télémétrique &amp; profil altimétrique</h2></div>`
       + `<div class="cir-map-legend big">${sectorCount ? `Chronométrie · ${sectorCount} secteurs (${round.estimatedSectors?'estimation':esc(round.overlaysFile || 'overlays.ini')})` : 'Pas de découpage officiel par secteur'}</div></div>`
@@ -5287,7 +5349,7 @@ function renderView(){
       }
     }
     app.innerHTML=renderEventShell();updateTableScrollHints();
-    if(page==='event'&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug,onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
+    if((page==='event'||page==='circuit')&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug,onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
     if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
     return;
   }

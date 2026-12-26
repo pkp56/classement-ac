@@ -2,10 +2,11 @@
 (function(root,factory){
   const roles=typeof module!=='undefined'&&module.exports?require('../assets/entrant-roles'):root.GDSPEntrantRoles;
   const flags=typeof module!=='undefined'&&module.exports?require('../assets/driver-flags'):root.GDSPDriverFlags;
-  const api=factory(roles,flags);
+  const choices=(typeof module!=='undefined'&&module.exports?require('../assets/round-choices'):root&&root.GDSPRoundChoices)||null;
+  const api=factory(roles,flags,choices);
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(root)root.gdspMobileEventViews=api;
-})(typeof window!=='undefined'?window:null,function(roles,flags){
+})(typeof window!=='undefined'?window:null,function(roles,flags,choices){
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Drapeau de nationalité du pilote (saisie admin de l'événement) : '' si absent.
   // Nationalité : annuaire global (tous événements) d'abord, sinon saisie antérieure stockée dans l'événement.
@@ -130,7 +131,12 @@
     const data=ev?.data||{},extra=Array.isArray(data.circuitRounds)?data.circuitRounds:[];
     const rounds=mergeCircuitRounds(isLola(ev)&&Array.isArray(base?.rounds)?base.rounds:[],extra);
     const sessions=Array.isArray(data.sessions)?data.sessions:[];
+    // Manches au choix des pilotes : code de l'affiche et état de chaque option.
+    const states=choices?choices.choiceStates(data):new Map();
+    const STATE={open:'Au choix des pilotes',chosen:'Retenue',dropped:'Non retenue',out:'Hors parcours'};
+    const choiceOf=r=>{const c=states.get(String(r.date||'').slice(0,10));if(!c)return null;const tid=String(r.trackId||r.localTrackId||r.driverFolder||'').toLowerCase();const o=c.options.find(x=>x.trackId.toLowerCase()===tid);return o?{c,o,st:c.states[o.key]||'open'}:null;};
     const cards=rounds.map(r=>{
+      const pick=choiceOf(r);
       const track=String(r.trackId||r.localTrackId||r.driverFolder||'').toLowerCase();
       const matching=sessions.filter(s=>track&&String(s?.track||'').toLowerCase()===track&&s.date);
       const days=[...new Set(matching.map(s=>String(s.date).slice(0,10)))];
@@ -139,7 +145,8 @@
       const translated=text(data.sheetTranslations?.['track:'+(r.driveFolderId||r.id||r.name)])||text(r.description),url=safeUrl(r.trackUrl);
       const path=text(r.outline?.path),box=text(r.outline?.viewBox)||'0 0 1000 560';
       const map=path.length<=30000&&/^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+\-eE]+$/.test(path)&&/^[-+\d.]+\s+[-+\d.]+\s+[-+\d.]+\s+[-+\d.]+$/.test(box)?`<svg class="mobile-track-map" viewBox="${esc(box)}" role="img" aria-label="Tracé ${esc(r.name||'du circuit')}"><path d="${esc(path)}" fill="none" stroke="currentColor" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/></svg>`:'';
-      return `<section class="panel circuit-panel"><div class="eyebrow">${esc(r.label||'Circuit')}</div><h2>${esc(r.name||readable(track)||'Circuit')}</h2><p class="muted">${esc(dateLabel(day))}${matching.length?' · Sessions importées':''}</p>${map}${rows.length?`<dl class="spec-list">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${translated?`<h3>Présentation</h3><p>${esc(translated)}</p>`:''}${url?`<a class="more-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Page du mod ↗</a>`:''}</section>`;
+      const others=pick?pick.c.options.filter(x=>x.key!==pick.o.key).map(x=>`${x.code?x.code+' ':''}${text(x.name)||readable(x.trackId)} (${STATE[pick.c.states[x.key]].toLowerCase()})`).join(' · '):'';
+      return `<section class="panel circuit-panel${pick?' is-choice is-'+pick.st:''}"><div class="eyebrow">${esc(r.label||'Circuit')}${pick&&pick.o.code?' · option '+esc(pick.o.code):''}</div>${pick?`<span class="choice-opt is-${pick.st} circuit-choice-state">${esc(STATE[pick.st])}</span>`:''}${others?`<p class="muted circuit-choice-others">Autres options : ${esc(others)}</p>`:''}<h2>${esc(r.name||readable(track)||'Circuit')}</h2><p class="muted">${esc(dateLabel(day))}${matching.length?' · Sessions importées':''}</p>${map}${rows.length?`<dl class="spec-list">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${translated?`<h3>Présentation</h3><p>${esc(translated)}</p>`:''}${url?`<a class="more-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Page du mod ↗</a>`:''}</section>`;
     }).join('');
     return `${back(ev)}<div class="eyebrow">${esc(ev.name)}</div><h1 class="page-title">Fiches circuit</h1>${cards||'<section class="panel"><p>Aucune fiche circuit disponible pour cet événement.</p></section>'}`;
   }
