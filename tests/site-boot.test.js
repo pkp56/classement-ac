@@ -3764,7 +3764,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=259/);
+  assert.match(indexSource, /site\.js\?v=260/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3810,7 +3810,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=259/);
+  assert.match(indexSource, /site\.js\?v=260/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4437,7 +4437,7 @@ test('Règlement structuré : sauvegarde atomique, lignes libres et barème rée
   assert.ok(rows.some(r=>r.label==='Manche'&&r.value.includes('1 × 75 minutes')));assert.ok(rows.some(r=>r.label==='Conditions · Météo'&&r.value==='Variable'));
   assert.equal(vm.runInContext('sportingRulesMismatch(eventContext,pointsConfig())',sandbox),'');
   const mobile=require('../mobile/mobile');const html=mobile.eventDetail(remote);
-  assert.match(html,/Conditions · Météo/);assert.match(html,/Variable/);assert.match(html,/13 - 11 - 9/);assert.match(html,/\+2 point/);
+  assert.match(html,/Conditions · Météo/);assert.match(html,/Variable/);assert.match(html,/<span class="points-scale"><span><small>P1<\/small>13<\/span><span><small>P2<\/small>11<\/span>/);assert.match(html,/\+2 point/);
   set('sr-scale','-1, 3');const before=calls.filter(c=>c.method==='PUT').length;await vm.runInContext('saveStructuredSportingRules()',sandbox);assert.equal(calls.filter(c=>c.method==='PUT').length,before,'un barème invalide n’est pas sauvegardé');
 });
 
