@@ -1,0 +1,102 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {once}=require('node:events');
+const express=require('express');
+const {createPollStore,leader}=require('../tools/round-polls/store');
+const {mountRoundPollRoutes}=require('../tools/round-polls/api');
+
+function fordEvent(poll){
+  return {slug:'ford-rs1600',name:'Ford',data:{
+    customCalendar:{'2027-03-10':[{trackId:'thruxton',trackName:'Thruxton'},{trackId:'goodwood',trackName:'Goodwood'}]},
+    roundChoices:{'2027-03-10':{options:{'thruxton/':{code:'3A'},'goodwood/':{code:'3B'}},poll}}
+  }};
+}
+
+async function harness(t,{closesAt,now}){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'polls-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'round-polls.json');
+  let ev=fordEvent({closesAt});const saves=[];
+  const store=createPollStore({file});
+  const app=express();app.use(express.json());
+  // Pilote « connecté » selon l'en-tête X-Test-Pilot ; CSRF vérifié par l'appli réelle.
+  const pilotOf=req=>req.headers['x-test-pilot']?{ok:true,driverId:String(req.headers['x-test-pilot']),name:'P '+req.headers['x-test-pilot'],csrfToken:'c'}:{ok:false};
+  mountRoundPollRoutes(app,{store,now,
+    loadEvent:async slug=>slug===ev.slug?JSON.parse(JSON.stringify(ev)):null,
+    saveEventData:async(slug,data)=>{saves.push(data);ev={...ev,data};},
+    resolvePilotAuth:pilotOf,
+    verifyPilotWrite:(req,res)=>{const p=pilotOf(req);if(!p.ok){res.status(401).json({error:'Connexion Pilote requise'});return null;}return p;}});
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}/api/round-polls/ford-rs1600`;
+  const vote=(who,option)=>fetch(base+'/2027-03-10/vote',{method:'POST',headers:{'Content-Type':'application/json',...(who?{'X-Test-Pilot':who}:{})},body:JSON.stringify({option})});
+  return {base,vote,saves,file,get ev(){return ev;}};
+}
+
+test('sondage : leader sans égalité', ()=>{
+  assert.equal(leader({a:2,b:1}),'a');
+  assert.equal(leader({a:2,b:2}),'');
+  assert.equal(leader({}),'');
+});
+
+test('sondage : un vote par pilote, modifiable, totaux seulement', async t=>{
+  const clock={t:Date.parse('2027-03-01T12:00:00Z')};
+  const h=await harness(t,{closesAt:'2027-03-07T20:00:00Z',now:()=>clock.t});
+  assert.equal((await h.vote('',"thruxton/")).status,401);
+  assert.equal((await h.vote('a','thruxton/')).status,200);
+  assert.equal((await h.vote('b','thruxton/')).status,200);
+  let r=await (await h.vote('a','goodwood/')).json();// a change d'avis
+  assert.deepEqual(r.poll.counts,{'thruxton/':1,'goodwood/':1});
+  assert.equal(r.poll.mine,'goodwood/');
+  assert.equal((await h.vote('c','monza/')).status,400);
+  const view=await (await fetch(h.base,{headers:{'X-Test-Pilot':'b'}})).json();
+  assert.equal(view.polls['2027-03-10'].status,'open');
+  assert.equal(view.polls['2027-03-10'].mine,'thruxton/');
+  assert.doesNotMatch(JSON.stringify(view),/"a"|"b"/,'pas de liste des votants');
+  assert.doesNotMatch(fs.readFileSync(h.file,'utf8'),/Thruxton/);
+});
+
+test('sondage : à la clôture l’option en tête est retenue, une égalité laisse l’admin trancher', async t=>{
+  const clock={t:Date.parse('2027-03-01T12:00:00Z')};
+  const h=await harness(t,{closesAt:'2027-03-07T20:00:00Z',now:()=>clock.t});
+  await h.vote('a','goodwood/');await h.vote('b','goodwood/');await h.vote('c','thruxton/');
+  clock.t=Date.parse('2027-03-08T00:00:00Z');
+  assert.equal((await h.vote('d','thruxton/')).status,409);
+  const view=await (await fetch(h.base)).json();
+  assert.equal(view.polls['2027-03-10'].status,'closed');
+  assert.equal(view.polls['2027-03-10'].chosen,'goodwood/');
+  assert.equal(view.polls['2027-03-10'].chosenBy,'sondage');
+  assert.equal(h.saves.length,1);
+  await fetch(h.base);
+  assert.equal(h.saves.length,1,'une seule écriture');
+
+  const clock2={t:Date.parse('2027-03-01T12:00:00Z')};
+  const tie=await harness(t,{closesAt:'2027-03-07T20:00:00Z',now:()=>clock2.t});
+  await tie.vote('a','goodwood/');await tie.vote('b','thruxton/');
+  clock2.t=Date.parse('2027-03-08T00:00:00Z');
+  const v2=await (await fetch(tie.base)).json();
+  assert.equal(v2.polls['2027-03-10'].chosen,'');
+  assert.equal(tie.saves.length,0);
+});
+
+test('sondage : un circuit retenu par l’admin ferme le sondage', async t=>{
+  const h=await harness(t,{closesAt:'2099-01-01T00:00:00Z',now:()=>Date.now()});
+  h.ev.data.roundChoices['2027-03-10'].chosen='thruxton/';
+  assert.equal((await h.vote('a','goodwood/')).status,409);
+});
+
+test('connexion Steam : retour vers la page du sondage, jamais vers un autre site', async t=>{
+  const {mountCommissionRoutes}=require('../tools/commission/api');
+  const app=express();app.use(express.json());
+  mountCommissionRoutes(app,{env:{JWT_SECRET:'x'.repeat(40)},getCommissionStore:async()=>null,loadFullEvents:async()=>[],saveEventData:async()=>null});
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}/api/commission/pilot/steam`;
+  const ok=await fetch(base+'?next='+encodeURIComponent('/mobile/#event=ford-rs1600'),{redirect:'manual'});
+  assert.match(String(ok.headers.get('set-cookie')),/gdsp_dev_steam_next=%2Fmobile%2F%23event%3Dford-rs1600/);
+  for(const bad of ['https://evil.example/','//evil.example','/evenements/../admin','/admin']){
+    const r=await fetch(base+'?next='+encodeURIComponent(bad),{redirect:'manual'});
+    assert.doesNotMatch(String(r.headers.get('set-cookie')),/steam_next/,bad);
+  }
+});

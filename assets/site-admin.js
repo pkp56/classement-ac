@@ -623,7 +623,22 @@ async function pickRoundChoice(dateKey,trackIndex){
   const t=calendarRoundTracks(customCalendar?.[dateKey]||customCalendar?.[key])[trackIndex];if(!t)return;
   const tkey=GDSPRoundChoices.trackKey(t.trackId,t.layoutId),was=String(eventContext?.data?.roundChoices?.[key]?.chosen||'').toLowerCase();
   const undo=was===tkey;
-  try{await roundChoicesPatch(key,cur=>({...cur,chosen:undo?'':tkey}),undo?'✓ Choix annulé : les options sont de nouveau ouvertes.':'✓ '+(t.trackName||track(t.trackId))+' retenu pour cette manche.');render();}
+  try{await roundChoicesPatch(key,cur=>({...cur,chosen:undo?'':tkey,chosenBy:undo?'':'admin'}),undo?'✓ Choix annulé : les options sont de nouveau ouvertes.':'✓ '+(t.trackName||track(t.trackId))+' retenu pour cette manche.');render();}
+  catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+// Sondage des pilotes sur une manche au choix : date et heure de clôture.
+async function setRoundChoicePoll(dateKey){
+  const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
+  const cur=eventContext?.data?.roundChoices?.[key]?.poll,at=cur&&Date.parse(cur.closesAt);
+  const pad=n=>String(n).padStart(2,'0'),when=Number.isFinite(at)?new Date(at):new Date(Date.parse(key+'T12:00:00')-3*864e5);
+  const form=await adminForm({title:'Sondage des pilotes',submit:'Enregistrer',intro:"Les pilotes connectés avec Steam votent jusqu'à la clôture (un vote chacun, modifiable). À la clôture, l'option en tête est retenue ; en cas d'égalité ou sans vote, c'est toi qui retiens un circuit. Laisse la date vide pour retirer le sondage.",fields:[
+    {key:'d',label:'Clôture : date',type:'date',value:when.getFullYear()+'-'+pad(when.getMonth()+1)+'-'+pad(when.getDate()),nullOk:true},
+    {key:'t',label:'Clôture : heure',type:'time',value:pad(when.getHours())+':'+pad(when.getMinutes()),nullOk:true}]});
+  if(!form)return;
+  const d=String(form.d||'').trim();
+  let closesAt='';
+  if(d){const ms=Date.parse(d+'T'+(String(form.t||'').trim()||'21:00'));if(!Number.isFinite(ms)){adminNotice('Date ou heure invalide.');return;}closesAt=new Date(ms).toISOString();}
+  try{await roundChoicesPatch(key,c=>{const next={...c};if(closesAt)next.poll={closesAt};else delete next.poll;return next;},closesAt?'✓ Sondage ouvert jusqu’au '+new Date(closesAt).toLocaleString('fr-FR',{dateStyle:'long',timeStyle:'short'})+'.':'✓ Sondage retiré.');render();}
   catch(e){adminNotice('Erreur : '+(e.message||e));}
 }
 async function setRoundName(dateKey){
@@ -3035,7 +3050,7 @@ function admin(){
         const chips=tracksList.length>1
           ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} ${choiceBtns(t,ti)}${tracksList.length>1?`<button type="button" onclick="setTrackFormat('${safeDt}',${ti})" title="Format sur ce circuit" style="background:none;border:1px solid currentColor;border-radius:3px;color:inherit;cursor:pointer;font-size:10px;padding:0 4px">${ownTrackFormat(dt,t.trackId,t.layoutId)?esc(ownTrackFormat(dt,t.trackId,t.layoutId)):'Format'}</button>`:''} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
           :'';
-        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||(choice?roundChoiceLabel(choice):calendarRoundLabel(val)))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc((choice?roundChoiceLabel(choice):calendarRoundLabel(val)))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button>${tracksList.length>1?`<button class="btn secondary small" onclick="toggleRoundChoice('${safeDt}')" title="Un seul de ces circuits sera couru, au choix des pilotes">${choice?'✓ Au choix des pilotes':'Au choix des pilotes'}</button>`:''}<button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div>${choice?`<p class="muted" style="margin:6px 0 0;font-size:12px">Une seule manche : seul le circuit retenu sera couru et comptera.</p>`:''}</div>`;
+        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||(choice?roundChoiceLabel(choice):calendarRoundLabel(val)))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc((choice?roundChoiceLabel(choice):calendarRoundLabel(val)))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button>${tracksList.length>1?`<button class="btn secondary small" onclick="toggleRoundChoice('${safeDt}')" title="Un seul de ces circuits sera couru, au choix des pilotes">${choice?'✓ Au choix des pilotes':'Au choix des pilotes'}</button>`:''}${choice?`<button class="btn secondary small" onclick="setRoundChoicePoll('${safeDt}')">${eventContext?.data?.roundChoices?.[String(dt).slice(0,10)]?.poll?'Sondage ✓':'Sondage'}</button>`:''}<button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div>${choice?`<p class="muted" style="margin:6px 0 0;font-size:12px">Une seule manche : seul le circuit retenu sera couru et comptera.${(()=>{const pl=eventContext?.data?.roundChoices?.[String(dt).slice(0,10)];const at=pl&&pl.poll&&Date.parse(pl.poll.closesAt);return Number.isFinite(at)?` Sondage ${choice.chosen?'terminé':at>Date.now()?'ouvert jusqu’au '+esc(new Date(at).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'})):'clos'}${choice.chosen?' · retenu par '+(pl.chosenBy==='sondage'?'le sondage':'l’admin'):''} : votes visibles sur la page de l’événement.`:'';})()}</p>`:''}</div>`;
       }).join('')
     :'';
   const roundCards=rs.map((r,i)=>{
@@ -4027,7 +4042,7 @@ function adminForm({title='',intro='',fields=[],submit='Valider',cancel='Annuler
         for(const o of f.options||[]){const b=document.createElement('button');b.type='button';b.className='btn secondary small';b.textContent=o.label;b.dataset.choice=o.value;
           b.addEventListener('click',()=>{el.dataset.value=o.value;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));sync();});el.appendChild(b);}
       }
-      else{el=document.createElement('input');el.type=['number','checkbox','date'].includes(f.type)?f.type:'text';if(f.step)el.step=f.step;}
+      else{el=document.createElement('input');el.type=['number','checkbox','date','time'].includes(f.type)?f.type:'text';if(f.step)el.step=f.step;}
       if(f.placeholder&&'placeholder' in el)el.placeholder=f.placeholder;
       const v=initial(f);
       if(f.type==='checkbox')el.checked=!!v;

@@ -45,7 +45,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1939,9 +1939,26 @@ async function saveCommissionEventData(slug, evData, user){
   if(!saved)throw Error('Événement introuvable lors de la synchronisation du classement.');
   return saved;
 }
+// Un seul événement (sondages des manches au choix des pilotes).
+async function loadCommissionEvent(slug){
+  if(eventsSource()==='backend'){
+    const evRes=await fetch(new URL('/api/events/'+encodeURIComponent(slug),BACKEND_URL),{signal:AbortSignal.timeout(20000),redirect:'error'});
+    if(evRes.status===404)return null;
+    if(!evRes.ok)throw Error('Impossible de lire '+slug);
+    return evRes.json();
+  }
+  const store=await getEventsStore();
+  if(!store)throw Error('Base PostgreSQL des événements non configurée.');
+  return store.get(slug);
+}
+const roundPollStore=require('./tools/round-polls/store').createPollStore({
+  file:process.env.ROUND_POLLS_FILE?path.resolve(process.env.ROUND_POLLS_FILE):path.join(ROOT,'data','round-polls.json')
+});
 commissionApi.mountCommissionRoutes(app, {
   getCommissionStore,
   loadFullEvents: loadCommissionFullEvents,
+  loadEvent: loadCommissionEvent,
+  pollStore: roundPollStore,
   saveEventData: saveCommissionEventData,
   checkAdminAuth,
   publicOrigin: req => resolvePublicScriptOrigin(req)

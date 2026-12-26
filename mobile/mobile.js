@@ -131,6 +131,12 @@
     const labels=roundChoices.STATE_LABELS;
     return `<span class="choice-opts">${c.options.map(o=>{const st=c.states[o.key]||'open',fmt=roundFormat(data,{day:r.day,track:o.trackId,layout:o.layoutId});return `<span class="choice-opt is-${st}"${st==='open'?'':` title="${esc(labels[st])}"`}>${o.code?`<b>${esc(o.code)}</b> `:''}${esc(text(o.name)||readable(o.trackId))}${fmt?' · '+esc(fmt):''}${st==='chosen'||st==='dropped'||st==='out'?` <em>${esc(labels[st])}</em>`:''}</span>`;}).join('')}</span>`;
   }
+  // Emplacement du sondage d'une manche au choix (rempli par assets/round-poll-widget.js).
+  function pollSlot(data,r){
+    const c=r&&r.choice;if(!c||r.done||!data?.roundChoices?.[r.day]?.poll)return '';
+    const opts=c.options.map(o=>({key:o.key,name:text(o.name)||readable(o.trackId),code:o.code}));
+    return `<div class="round-poll-slot" data-round-poll="${esc(r.day)}" data-chosen="${esc(c.chosen)}" data-options="${esc(JSON.stringify(opts))}" hidden></div>`;
+  }
   function calendar(data){
     const entries=new Map();
     const dayOf=v=>String(v||'').slice(0,10);
@@ -362,7 +368,7 @@
     const st=eventStandings(ev),done=rounds.filter(r=>r.done).length,signup=registrationLink(info),year=(rounds[0]?.day||'').slice(0,4);
     const chips=[rounds.length?`${done} / ${rounds.length} manches`:'',entries.length?`${entries.length} pilotes`:'',text(info.car)].filter(Boolean);
     const nextIndex=rounds.findIndex(r=>!r.done);
-    const calRows=rounds.map((r,i)=>{const w=st?.winners.get(r.day)||[];return `<div class="cal-row${i===nextIndex?' is-next':''}"><b class="cal-num">M${i+1}</b><div><b>${esc(text(data?.roundNames?.[r.day]).slice(0,120)||r.label)}</b><small>${esc(dateLabel(r.day))}${roundFormat(data,r)?' · '+esc(roundFormat(data,r)):''}${w.length?' · '+esc(w.join(', ')):r.done?'':i===nextIndex?' · à venir':''}${r.choice&&!r.choice.chosen&&!r.done?' · au choix des pilotes':''}</small>${choiceOptions(data,r)}</div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions">${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`;}).join('');
+    const calRows=rounds.map((r,i)=>{const w=st?.winners.get(r.day)||[];return `<div class="cal-row${i===nextIndex?' is-next':''}"><b class="cal-num">M${i+1}</b><div><b>${esc(text(data?.roundNames?.[r.day]).slice(0,120)||r.label)}</b><small>${esc(dateLabel(r.day))}${roundFormat(data,r)?' · '+esc(roundFormat(data,r)):''}${w.length?' · '+esc(w.join(', ')):r.done?'':i===nextIndex?' · à venir':''}${r.choice&&!r.choice.chosen&&!r.done?' · au choix des pilotes':''}</small>${choiceOptions(data,r)}${pollSlot(data,r)}</div>${r.done?`<span class="row-actions"><a class="pill" href="#detail=${slug}">Résultats</a><a class="pill" href="#replay=${slug}">Replay</a></span>`:(icsLink(ev,r,info,origin,today)?`<span class="row-actions">${icsLink(ev,r,info,origin,today)}</span>`:'<span class="pill">À venir</span>')}</div>`;}).join('');
     const pod=st&&st.top.length>=3&&st.points(st.top[0])>0?[1,0,2].map(i=>{const x=st.top[i];return `<a class="podium-step podium-${i+1}" href="#detail=${slug}"><span class="podium-avatar" aria-hidden="true">${esc(initials(x.name))}</span><b>${esc(x.name)}</b><small>${esc(st.points(x))} pts</small><span class="podium-block"><span class="sr-only">${i+1}ᵉ place</span><span aria-hidden="true">${i+1}</span></span></a>`;}).join(''):'';
     return `<section class="event-hero">${GDSP_STRIPES}<a class="back" href="#events">← Tous les événements</a><div class="eyebrow">${esc(kindLabel(ev.kind))} · Assetto Corsa</div><h1 class="page-title">${esc(ev.name)}</h1><p>${esc([kindName(ev.kind)+(year?' '+year:''),rounds.length?rounds.length+' manche'+(rounds.length>1?'s':''):''].filter(Boolean).join(' · '))}</p>${chips.length?`<div class="hero-chips">${chips.map(c=>`<span>${esc(c)}</span>`).join('')}</div>`:''}<div class="page-actions">${shareButton(ev.name)}${signup?`<a class="btn secondary" href="${esc(signup)}" target="_blank" rel="noopener noreferrer">S’inscrire</a>`:''}</div></section>`
       +`<section class="panel"><div class="eyebrow">Briefing</div><h2>Briefing & informations</h2><p>${briefingRich(text(info.briefing)||defaultBriefing)}</p>${text(info.car)?`<p><b>Voiture :</b> ${esc(info.car)}</p>`:''}${text(info.schedule)?`<p><b>Rendez-vous :</b> ${rich(info.schedule)}</p>`:''}${!info.sportingStructured&&text(info.formatText)?`<p><b>Format :</b> ${rich(info.formatText)}</p>`:''}</section>`
@@ -570,7 +576,7 @@
       +`<section class="panel">${menuRow('/commission','scale','Commission de course','Signaler ou examiner un incident',true,'gold')}${menuRow('/','monitor','Site complet','Version ordinateur de GDSP',true,'paper')}</section>`
       +`<section class="panel"><h2>Installer l’application</h2><p class="muted">Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${canInstall?`<button class="btn" type="button" data-install>${icon('download',18)} Installer GDSP</button>`:''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={choiceOptions,sportingFormats,structuredSportingPanel,nextRound,lastRace,hallOfFame,hofView,menuView,liveBanner,lapTime,esc,validSlug,icsFor,shareButton,afterTitle,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
+  if(typeof module!=='undefined'&&module.exports)module.exports={choiceOptions,pollSlot,sportingFormats,structuredSportingPanel,nextRound,lastRace,hallOfFame,hofView,menuView,liveBanner,lapTime,esc,validSlug,icsFor,shareButton,afterTitle,filteredEvent,calendar,eventCard,eventDetail,liveTrackMapHtml,liveView,isDeletedEvent,filterEventsList,dateLabel,eventOccurredDay,sortArchivesByDate,groupArchivesByYear,archivesSectionHtml,classifyHomeEvents,homeEventGroups};
   if(typeof document==='undefined')return;
   const content=document.getElementById('content');let serial=0,installPrompt=null,liveTimer=null,liveMapCache={key:'',data:null},liveMapOpen=true;
   const request=async path=>{const r=await fetch(path,{cache:'no-cache',credentials:'same-origin'});if(!r.ok)throw new Error('Service indisponible (HTTP '+r.status+').');const body=await r.json();return /^\/api\/events\/[^/?]+$/.test(path)?filteredEvent(body):body;};
@@ -822,7 +828,7 @@
         let session=null;try{session=window.gdspAuth?await window.gdspAuth.session():null;}catch(_){session=null;}
         html=menuView(session,!!installPrompt);
       }
-      if(version===serial){content.innerHTML=html;if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
+      if(version===serial){content.innerHTML=html;if(match&&window.GDSPRoundPoll)window.GDSPRoundPoll.mount(content,match[1],{next:'/mobile/#event='+match[1],onFinalized:()=>{if(version===serial)show(true);}});if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
     }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
     finally{if(version===serial){if(liveActive)liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
