@@ -35,6 +35,10 @@ const STEWARD_DEV_COOKIE = 'gdsp_dev_steward';
 const PILOT_TTL_SECONDS = 12 * 3600;
 const STEAM_STATE_COOKIE = '__Host-gdsp_steam_state';
 const STEAM_STATE_DEV_COOKIE = 'gdsp_dev_steam_state';
+// Page où revenir après la connexion Steam (ex. voter à un sondage de manche).
+const STEAM_NEXT_COOKIE = '__Host-gdsp_steam_next';
+const STEAM_NEXT_DEV_COOKIE = 'gdsp_dev_steam_next';
+const SAFE_NEXT = /^\/(?:evenements\/[a-z0-9][a-z0-9-]{1,60}|mobile\/(?:#event=[a-z0-9][a-z0-9-]{1,60})?)$/;
 const STEAM_STATE_TTL_SECONDS = 10 * 60;
 const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
 const OPENID_NS = 'http://specs.openid.net/auth/2.0';
@@ -370,8 +374,9 @@ function mountCommissionRoutes(app, deps = {}) {
   function steamReturnTo(req, stateValue) {
     return siteOrigin(req) + '/api/commission/pilot/steam/return?state=' + encodeURIComponent(stateValue);
   }
-  function backToPortal(res, code) {
+  function backToPortal(res, code, next = '') {
     res.set('Cache-Control', 'no-store');
+    if (code === 'ok' && SAFE_NEXT.test(next)) return res.redirect(303, next);
     return res.redirect(303, '/commission?pilot=' + encodeURIComponent(code));
   }
 
@@ -383,6 +388,12 @@ function mountCommissionRoutes(app, deps = {}) {
     res.cookie(localHttp(req) ? STEAM_STATE_DEV_COOKIE : STEAM_STATE_COOKIE, stateValue, {
       httpOnly: true, secure: !localHttp(req), sameSite: 'lax', path: '/', maxAge: STEAM_STATE_TTL_SECONDS * 1000
     });
+    const next = String(req.query?.next || '');
+    if (SAFE_NEXT.test(next)) {
+      res.cookie(localHttp(req) ? STEAM_NEXT_DEV_COOKIE : STEAM_NEXT_COOKIE, next, {
+        httpOnly: true, secure: !localHttp(req), sameSite: 'lax', path: '/', maxAge: STEAM_STATE_TTL_SECONDS * 1000
+      });
+    }
     const origin = siteOrigin(req);
     const params = new URLSearchParams({
       'openid.ns': OPENID_NS,
@@ -398,6 +409,8 @@ function mountCommissionRoutes(app, deps = {}) {
   app.get('/api/commission/pilot/steam/return', async (req, res) => {
     const expectedState = readNamedCookie(req, STEAM_STATE_COOKIE, STEAM_STATE_DEV_COOKIE);
     clearNamedCookie(req, res, STEAM_STATE_COOKIE, STEAM_STATE_DEV_COOKIE);
+    const next = readNamedCookie(req, STEAM_NEXT_COOKIE, STEAM_NEXT_DEV_COOKIE);
+    if (next) clearNamedCookie(req, res, STEAM_NEXT_COOKIE, STEAM_NEXT_DEV_COOKIE);
     if (!req.secure && !localHttp(req)) return backToPortal(res, 'https');
     const rate = loginLimiter(req.ip || 'unknown');
     if (!rate.allowed) return backToPortal(res, 'rate');
@@ -442,7 +455,7 @@ function mountCommissionRoutes(app, deps = {}) {
         env
       );
       setNamedCookie(req, res, PILOT_COOKIE, PILOT_DEV_COOKIE, token, PILOT_TTL_SECONDS);
-      return backToPortal(res, 'ok');
+      return backToPortal(res, 'ok', next);
     } catch (e) {
       console.error('commission steam login:', e.message);
       return backToPortal(res, 'error');
@@ -495,6 +508,13 @@ function mountCommissionRoutes(app, deps = {}) {
       return res.status(503).json({ error: 'Service événements temporairement indisponible pour vérifier ton identité.' });
     }
   });
+
+  // Sondages des manches au choix des pilotes (vote = connexion Pilote Steam).
+  if (deps.pollStore && deps.loadEvent) {
+    require('../round-polls/api').mountRoundPollRoutes(app, {
+      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData, resolvePilotAuth, verifyPilotWrite
+    });
+  }
 
   app.post('/api/commission/pilot/logout', (req, res) => {
     res.set('Cache-Control', 'no-store');

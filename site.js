@@ -708,6 +708,12 @@ function roundChoiceChips(choice,ev){
   const labels=GDSPRoundChoices.STATE_LABELS;
   return `<div class="round-choice-opts">${choice.options.map(o=>{const st=choice.states[o.key]||'open',fmt=trackFormatFor(choice.day,o.trackId,o.layoutId,ev);return `<span class="round-choice-opt is-${st}">${o.code?`<b>${esc(o.code)}</b> `:''}${esc(roundChoiceOptionName(o))}${fmt?' · '+esc(fmt):''}${st==='open'?'':` <em>${esc(labels[st])}</em>`}</span>`;}).join('')}</div>`;
 }
+// Emplacement du sondage (rempli par assets/round-poll-widget.js).
+function roundPollSlot(choice,ev){
+  const d=(ev||eventContext)?.data;if(!choice||!d?.roundChoices?.[choice.day]?.poll)return '';
+  const opts=choice.options.map(o=>({key:o.key,name:roundChoiceOptionName(o),code:o.code}));
+  return `<div class="round-poll-slot" data-round-poll="${esc(choice.day)}" data-chosen="${esc(choice.chosen)}" data-options="${esc(JSON.stringify(opts))}" hidden></div>`;
+}
 function calendarRoundLabel(entry){
   const list=calendarRoundTracks(entry);
   if(!list.length)return 'Circuit à annoncer';
@@ -2085,7 +2091,7 @@ function eventHome(){
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${p.format?esc(p.format)+' · ':''}${p.choice&&!p.choice.chosen?'Au choix des pilotes':'Programmée'}</span><div class="muted" style="margin-top:2px">${date(p.date)}</div>${roundChoiceChips(p.choice,ev)}</div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${p.format?esc(p.format)+' · ':''}${p.choice&&!p.choice.chosen?'Au choix des pilotes':'Programmée'}</span><div class="muted" style="margin-top:2px">${date(p.date)}</div>${roundChoiceChips(p.choice,ev)}${roundPollSlot(p.choice,ev)}</div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
   });
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
@@ -5205,7 +5211,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=32'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=33'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
@@ -5281,6 +5287,7 @@ function renderView(){
       }
     }
     app.innerHTML=renderEventShell();updateTableScrollHints();
+    if(page==='event'&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug,onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
     if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
     return;
   }
