@@ -670,3 +670,11 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
 
 /* Gestion des serveurs AC */.cm-step{font-size:11px;font-weight:800;letter-spacing:.13em}.cm-card{background:#faf7ef;border:1px solid #d9cdb8;padding:22px}.cm-step{color:#a9392d}.cm-card h3{margin:8px 0}.cm-card p{color:#62645d;font-size:13px;line-height:1.5}.cm-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}.cm-actions select{min-width:160px;max-width:100%;padding:10px;background:#fff;border:1px solid #c8bba7}
 /* Brouillon de configuration des serveurs AC */
+/* Manche au choix des pilotes */
+.round-choice-opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.round-choice-opt{display:inline-flex;align-items:baseline;gap:5px;padding:3px 9px;border:1px solid #d9ccb2;border-radius:999px;background:#fffaf0;font-size:12.5px;color:#102a32}
+.round-choice-opt b{font-family:Impact,'Arial Narrow',sans-serif;font-weight:400;color:#9c3021;letter-spacing:.02em}
+.round-choice-opt em{font-style:normal;font-size:11px;color:#6d726c}
+.round-choice-opt.is-chosen{background:#102a32;border-color:#102a32;color:#fff}
+.round-choice-opt.is-chosen b,.round-choice-opt.is-chosen em{color:#d7a347}
+.round-choice-opt.is-dropped,.round-choice-opt.is-out{opacity:.55;text-decoration:line-through}
