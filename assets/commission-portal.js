@@ -332,11 +332,8 @@
     if (state.openAuthDrawer === 'pilot' && !state.pilotSession.authenticated) {
       drawerWrap.innerHTML =
         '<div class="auth-drawer">' +
-        '<form id="pilot-login-form" class="form-grid" style="align-items:end">' +
-        '<label class="field">Pseudo exact en course<input type="text" name="name" placeholder="Ex : Karl74" required autocomplete="username" /></label>' +
-        '<label class="field">SteamID64 (17 chiffres)<input type="password" name="steamId" placeholder="76561198XXXXXXXXX" pattern="7656119[0-9]{10}" required autocomplete="current-password" /></label>' +
-        '<div><button type="submit" class="btn" style="width:100%">Se connecter</button></div>' +
-        '</form>' +
+        '<p class="note">Connecte-toi avec ton compte Steam : la page officielle de Steam confirme ton identité, GDSP ne voit jamais ton mot de passe.</p>' +
+        '<a class="btn" href="/api/commission/pilot/steam" rel="nofollow">Se connecter avec Steam</a>' +
         '</div>';
     } else if (state.openAuthDrawer === 'steward' && !state.stewardSession.authenticated) {
       drawerWrap.innerHTML =
@@ -741,7 +738,7 @@
     if (!isPilot && !isSteward) {
       formHtml = '<div class="card">' +
         '<h2>Déposer une réclamation</h2>' +
-        '<p class="note">Connecte-toi avec ton pseudo et ton SteamID64 pour déposer une réclamation ou suivre tes dossiers en cours.</p>' +
+        '<p class="note">Connecte-toi avec ton compte Steam pour déposer une réclamation ou suivre tes dossiers en cours.</p>' +
         '<button type="button" class="btn" data-action="toggle-auth" data-drawer="pilot">🏎️ Se connecter en tant que Pilote</button>' +
         '</div>';
     } else if (!eligibleEvents.length) {
@@ -1021,19 +1018,7 @@
     var form = ev.target;
     if (!form || !form.tagName || form.tagName !== 'FORM') return;
 
-    if (form.id === 'pilot-login-form') {
-      ev.preventDefault();
-      var fd = new FormData(form);
-      var r = await apiRequest('/api/commission/pilot/login', {
-        method: 'POST',
-        body: { name: fd.get('name'), steamId: fd.get('steamId') }
-      });
-      var j = await r.json().catch(function () { return {}; });
-      if (!r.ok) return setFeedback('err', j.error || 'Connexion Pilote refusée.');
-      state.openAuthDrawer = '';
-      setFeedback('ok', 'Connecté en tant que ' + (j.pilot && j.pilot.name || '') + '.');
-      await refreshAll();
-    } else if (form.id === 'steward-login-form') {
+    if (form.id === 'steward-login-form') {
       ev.preventDefault();
       var sfd = new FormData(form);
       var sr = await apiRequest('/api/commission/steward/login', {
@@ -1142,6 +1127,28 @@
       await refreshAll();
     }
   });
+
+  // Retour de la connexion Steam : message, puis adresse nettoyée.
+  (function steamLoginFeedback() {
+    var params = new URLSearchParams(window.location.search);
+    var code = params.get('pilot');
+    if (!code) return;
+    var messages = {
+      ok: ['ok', 'Connecté avec Steam.'],
+      cancel: ['err', 'Connexion Steam annulée.'],
+      unknown: ['err', 'Ce compte Steam n’a encore pris le départ d’aucune session importée sur le portail.'],
+      expired: ['err', 'La connexion a expiré : réessaie.'],
+      invalid: ['err', 'Steam n’a pas confirmé la connexion : réessaie.'],
+      rate: ['err', 'Trop de tentatives de connexion. Réessaie dans quelques minutes.'],
+      https: ['err', 'Utilise HTTPS pour te connecter.'],
+      'steam-unavailable': ['err', 'Steam ne répond pas pour le moment. Réessaie dans quelques instants.']
+    };
+    var m = messages[code] || ['err', 'Connexion Pilote impossible. Réessaie.'];
+    setFeedback(m[0], m[1]);
+    params.delete('pilot');
+    var qs = params.toString();
+    try { window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash); } catch (_) {}
+  })();
 
   refreshAll();
 })();

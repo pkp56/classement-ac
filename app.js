@@ -1943,7 +1943,8 @@ commissionApi.mountCommissionRoutes(app, {
   getCommissionStore,
   loadFullEvents: loadCommissionFullEvents,
   saveEventData: saveCommissionEventData,
-  checkAdminAuth
+  checkAdminAuth,
+  publicOrigin: req => resolvePublicScriptOrigin(req)
 });
 app.get('/commission',(_req,res)=>{res.set('Cache-Control','no-cache');res.sendFile(path.join(ROOT,'commission.html'));});
 app.get('/commission.html',(req,res)=>res.redirect(301,'/commission'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
