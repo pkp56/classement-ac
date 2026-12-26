@@ -714,8 +714,18 @@
       if(a.dataset.sub===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
     });
   }
+  // Thème tiré de l'affiche (data.eventTheme) : seulement sur les pages d'un événement.
+  let themedEvent=null;
+  function applyEventTheme(ev){
+    const T=window.GDSPEventTheme,vars=T&&ev&&ev.data?T.cssVars(ev.data.eventTheme):'';
+    if(hasClassList)document.body.classList.toggle('ev-themed',!!vars);
+    let tag=document.getElementById&&document.getElementById('ev-theme-vars');
+    if(!vars){if(tag)tag.textContent='';return;}
+    if(!tag&&document.createElement&&document.head){tag=document.createElement('style');tag.id='ev-theme-vars';document.head.appendChild(tag);}
+    if(tag)tag.textContent='body.ev-themed{'+vars+'}';
+  }
   async function show(background=false){
-    if(liveTimer)clearTimeout(liveTimer);liveTimer=null;
+    if(liveTimer)clearTimeout(liveTimer);liveTimer=null;themedEvent=null;
     const version=++serial,hash=location.hash.slice(1)||'home',match=hash.match(/^event=([a-z0-9-]+)$/),view=hash.match(/^(detail|car|circuit|pilots|replay)=([a-z0-9-]+)$/)||hash.match(/^service=(admin|live|telemetry|servers)$/);
     const params=new URLSearchParams(hash),driverSlug=params.get('driver'),driverId=params.get('id'),globalDriver=params.get('global-driver');
     const driverRoute=driverSlug!==null,globalRoute=hash==='global'||globalDriver!==null;
@@ -738,7 +748,7 @@
       }else if(driverRoute||view&&view[1]==='pilots'){
         const slug=driverRoute?driverSlug:view[2];if(!validSlug(slug)||driverRoute&&(!driverId||driverId.length>500))throw new Error('Pilote ou événement invalide.');
         const ev=await request('/api/events/'+encodeURIComponent(slug));
-        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
+        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');themedEvent=ev;
         const engine=window.gdspMobileProfiles,views=window.gdspMobileProfileViews;if(!engine||!views)throw new Error('Moteur de profils indisponible. Recharge l’application.');
         const computed=engine.event(ev);
         if(driverRoute){const driver=computed.drivers.find(d=>d.id===driverId);if(!driver)throw new Error('Pilote introuvable dans cet événement.');
@@ -747,7 +757,7 @@
       }else if(view&&['detail','car','circuit','replay'].includes(view[1])){
         const slug=view[2];if(!validSlug(slug))throw new Error('Événement invalide.');
         const ev=await request('/api/events/'+encodeURIComponent(slug));
-        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
+        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');themedEvent=ev;
         const views=window.gdspMobileEventViews;
         if(!views)throw new Error('Vues mobiles indisponibles. Recharge l’application.');
         if(view[1]==='detail'){
@@ -798,7 +808,7 @@
       }else if(match){
         const slug=match[1];if(!validSlug(slug))throw new Error('Événement invalide.');
         const [ev]=await Promise.all([request('/api/events/'+encodeURIComponent(slug)),loadLayoutDefaults(),loadGlobalDrivers()]);
-        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');
+        if(!ev||ev.slug!==slug||!text(ev.name)||isDeletedEvent(ev,readDeletedEvents()))throw new Error('Événement indisponible.');themedEvent=ev;
         html=eventDetail(ev,mobileLayoutDefaults);
       }else if(tab==='search'){
         const events=await cachedAllEvents();let pilots=[],ranked=new Set();
@@ -828,8 +838,8 @@
         let session=null;try{session=window.gdspAuth?await window.gdspAuth.session():null;}catch(_){session=null;}
         html=menuView(session,!!installPrompt);
       }
-      if(version===serial){content.innerHTML=html;if(match&&window.GDSPRoundPoll)window.GDSPRoundPoll.mount(content,match[1],{next:'/mobile/#event='+match[1],onFinalized:()=>{if(version===serial)show(true);}});if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
-    }catch(e){if(version===serial)content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}
+      if(version===serial){applyEventTheme(themedEvent);content.innerHTML=html;if(match&&window.GDSPRoundPoll)window.GDSPRoundPoll.mount(content,match[1],{next:'/mobile/#event='+match[1],onFinalized:()=>{if(version===serial)show(true);}});if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
+    }catch(e){if(version===serial){applyEventTheme(null);content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}}
     finally{if(version===serial){if(liveActive)liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
   window.addEventListener('hashchange',show);

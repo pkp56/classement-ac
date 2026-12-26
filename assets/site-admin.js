@@ -1577,7 +1577,7 @@ async function saveEventPoster(slug,dataUrl){
   if(statusEl){
     statusEl.style.color='#3b6341';
     statusEl.textContent=dataUrl
-      ?`✓ Affiche enregistrée pour « ${evName} » (affichée dans l'onglet Accueil de l'événement).`
+      ?`✓ Affiche enregistrée pour « ${evName} » (affichée dans l'onglet Accueil de l'événement). Tu peux en tirer les couleurs de la page : « Proposer depuis l’affiche » dans Thème de la page.`
       :`✓ Affiche retirée pour « ${evName} ».`;
   }
 }
@@ -1629,6 +1629,74 @@ function renderPosterLayoutEditor(slug){
       <label>Place de la 2e affiche<select id="poster-side" data-nodirty>${opt('right','À droite de l’affiche',lay.side)}${opt('left','À gauche de l’affiche',lay.side)}</select></label>
     </div>
     <button type="button" class="btn small" onclick="savePosterLayout('${safe}')">Enregistrer la mise en page</button> <span id="poster-layout-status" class="note" role="status"></span></div>`;
+}
+// Thème de la page Événement tiré de l'affiche (data.eventTheme, module assets/event-theme.js).
+const EVENT_THEME_FIELDS=[['ink','Fond sombre','Bandeau, en-têtes'],['accent','Couleur vive','Filets, repères'],['red','Couleur forte','Badges, boutons'],['paper','Fond clair','Cartes']];
+function renderEventThemeEditor(slug){
+  const T=typeof window!=='undefined'&&window.GDSPEventTheme;if(!T)return '';
+  const safe=esc(String(slug||'')).replace(/'/g,'&#39;'),raw=eventContext&&eventContext.data&&eventContext.data.eventTheme;
+  const cur=Object.assign({},T.DEFAULT,raw&&typeof raw==='object'?raw:{}),on=!!(raw&&raw.enabled!==false),poster=getEventPoster(eventContext);
+  const color=k=>/^#[0-9a-f]{6}$/i.test(String(cur[k]||''))?String(cur[k]).toLowerCase():T.DEFAULT[k];
+  return `<div class="admin-event-theme" data-edtab="infos"${edTabAttr('infos')} style="margin:0 0 16px;padding:12px;border:1px solid var(--line);background:#fbf7ee"><div class="eyebrow">Thème de la page · tiré de l’affiche</div>
+    <p class="note" style="margin:6px 0 10px">Les couleurs et la police des titres de l’affiche habillent la page de l’événement, sur PC et dans l’appli. Le reste du site garde le thème GDSP. Une couleur trop pâle ou trop sombre est corrigée pour rester lisible.</p>
+    <label style="display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer"><input id="theme-enabled" data-nodirty type="checkbox" ${on?'checked':''} style="width:auto;margin:0"> <b>Activer le thème sur la page de l’événement</b></label>
+    <div class="theme-swatches" oninput="previewEventTheme()" onchange="previewEventTheme()">
+      ${EVENT_THEME_FIELDS.map(([k,label,hint])=>`<label title="${esc(hint)}">${esc(label)}<input id="theme-${k}" data-nodirty type="color" value="${color(k)}"><small class="muted" style="font-weight:400">${esc(hint)}</small></label>`).join('')}
+      <label>Police des titres<select id="theme-font" data-nodirty>${Object.entries(T.FONTS).map(([id,f])=>`<option value="${id}" ${cur.font===id?'selected':''}>${esc(f.label)}</option>`).join('')}</select></label>
+    </div>
+    <div id="theme-preview" class="theme-preview" style="${T.cssVars({...cur,enabled:true})}"><div class="theme-preview-banner"><small>Championnat · Assetto Corsa</small><b>${esc(eventContext&&eventContext.name||'Événement')}</b></div><div class="theme-preview-body"><span class="tp-tab">Classement</span><span class="tp-badge">3×20</span><span class="tp-accent">Manche 2</span></div></div>
+    <p id="theme-contrast" class="note" role="status" style="margin:0 0 8px"></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${poster?`<button type="button" class="btn secondary small" onclick="suggestEventTheme()">🎨 Proposer depuis l’affiche</button>`:'<span class="note">Ajoute une affiche pour en tirer les couleurs automatiquement.</span>'}
+      <button type="button" class="btn small" onclick="saveEventTheme('${safe}')">Enregistrer le thème</button>
+      ${raw?`<button type="button" class="btn secondary small" onclick="resetEventTheme('${safe}')">Revenir au thème GDSP</button>`:''}
+      <span id="theme-status" class="note" role="status"></span></div></div>`;
+}
+function readEventThemeForm(){
+  const field=id=>document.getElementById(id),theme={enabled:!!(field('theme-enabled')&&field('theme-enabled').checked)};
+  for(const [k] of EVENT_THEME_FIELDS){const v=String(field('theme-'+k)&&field('theme-'+k).value||'').toLowerCase();if(/^#[0-9a-f]{6}$/.test(v))theme[k]=v;}
+  theme.font=String(field('theme-font')&&field('theme-font').value||'gdsp');
+  return theme;
+}
+function previewEventTheme(){
+  const T=window.GDSPEventTheme,box=document.getElementById('theme-preview');if(!T||!box)return;
+  const theme=readEventThemeForm(),norm=T.normalizeTheme({...theme,enabled:true});
+  box.setAttribute('style',T.cssVars({...theme,enabled:true}));
+  const fixed=['ink','red','paper'].filter(k=>theme[k]&&norm[k]!==theme[k]);
+  if(norm.accentOnInk!==norm.accent)fixed.push('accent');
+  const note=document.getElementById('theme-contrast');
+  if(note)note.textContent=fixed.length?'Ajusté pour la lisibilité : '+fixed.map(k=>EVENT_THEME_FIELDS.find(f=>f[0]===k)[1].toLowerCase()).join(', ')+' (l’aperçu montre le rendu final).':'';
+}
+// Lit l'affiche dans un petit canevas et en tire 4 couleurs.
+function suggestEventTheme(){
+  const T=window.GDSPEventTheme,src=getEventPoster(eventContext),status=document.getElementById('theme-status');
+  if(!T||!src)return;
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      const scale=Math.min(1,160/Math.max(img.naturalWidth||1,img.naturalHeight||1)),w=Math.max(1,Math.round((img.naturalWidth||1)*scale)),h=Math.max(1,Math.round((img.naturalHeight||1)*scale));
+      const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.drawImage(img,0,0,w,h);
+      const pal=T.extractPalette(ctx.getImageData(0,0,w,h).data);
+      for(const [k] of EVENT_THEME_FIELDS){const el=document.getElementById('theme-'+k);if(el&&pal[k])el.value=pal[k];}
+      const on=document.getElementById('theme-enabled');if(on)on.checked=true;
+      previewEventTheme();
+      if(status){status.style.color='#3b6341';status.textContent='Couleurs proposées depuis l’affiche. Ajuste si besoin puis enregistre.';}
+    }catch(e){if(status){status.style.color='#9c3021';status.textContent='✗ Lecture de l’affiche impossible : '+(e.message||e);}}
+  };
+  img.onerror=()=>{if(status){status.style.color='#9c3021';status.textContent='✗ Affiche illisible.';}};
+  img.src=src;
+}
+async function saveEventTheme(slug){
+  const theme=readEventThemeForm(),status=document.getElementById('theme-status');
+  try{
+    await saveEventHomePatch(slug,data=>{data.eventTheme=theme;},theme.enabled?'✓ Thème enregistré : il habille maintenant la page de l’événement.':'✓ Thème enregistré (désactivé).');
+    adminNotice(theme.enabled?'Thème enregistré.':'Thème enregistré (désactivé).');
+  }catch(e){if(status){status.style.color='#9c3021';status.textContent='✗ '+(e.message||e);}else adminNotice('Erreur : '+(e.message||e));}
+}
+async function resetEventTheme(slug){
+  try{
+    await saveEventHomePatch(slug,data=>{delete data.eventTheme;},'✓ Retour au thème GDSP.');
+    adminNotice('Retour au thème GDSP.');
+  }catch(e){adminNotice('Erreur : '+(e.message||e));}
 }
 // Éditeur structuré : les anciennes lignes restent stockées tant qu'on ne les modifie pas.
 function structuredRuleExtras(info){
@@ -2503,6 +2571,7 @@ function renderEventsAdmin(){
     <div id="ah-current-sync" aria-live="polite"></div>
     ${currentPoster?`<img data-edtab="infos"${edTabAttr('infos')} src="${esc(currentPoster)}" alt="Aperçu affiche" style="display:block;max-width:440px;width:100%;height:auto;border:1px solid var(--line);margin-bottom:14px">`:''}
     ${currentPoster?renderPosterLayoutEditor(currentSlug):''}
+    ${renderEventThemeEditor(currentSlug)}
     <div class="admin-evhome-grid">
       <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Sorte d’événement (poids dans Global)
         <select id="evinfo-kind" data-nodirty aria-label="Sorte d’événement" onchange="changeCurrentEventKind(this.value)">

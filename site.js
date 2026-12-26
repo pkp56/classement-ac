@@ -4600,7 +4600,7 @@ async function saveRemote(){
   // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
   // par manche) : sans elles, une sauvegarde des résultats les effacerait.
   if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
-  for(const key of ['posterLayout','rankRanking','roundChoices','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
+  for(const key of ['eventTheme','posterLayout','rankRanking','roundChoices','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
@@ -5279,7 +5279,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=33'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=34'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
@@ -5308,8 +5308,20 @@ function render(){
   renderView();
   navSync();
 }
+// Thème tiré de l'affiche : seulement sur les pages d'un événement qui l'a activé.
+function applyEventTheme(){
+  const body=document.body;if(!body||!body.classList)return;
+  const T=typeof window!=='undefined'&&window.GDSPEventTheme;
+  const vars=T&&isEventPage(page)&&eventContext?T.cssVars(eventContext.data&&eventContext.data.eventTheme):'';
+  body.classList.toggle('ev-themed',!!vars);
+  let tag=document.getElementById&&document.getElementById('ev-theme-vars');
+  if(!vars){if(tag)tag.textContent='';return}
+  if(!tag&&document.createElement&&document.head){tag=document.createElement('style');tag.id='ev-theme-vars';document.head.appendChild(tag)}
+  if(tag)tag.textContent='body.ev-themed{'+vars+'}';
+}
 function renderView(){
   refreshEventLayout();
+  applyEventTheme();
   // Keep landing metadata consistent after in-app navigation as well as direct loads.
   if(document.querySelector&&window.location){
     const isLanding=isEventPage(page)&&eventContext;
