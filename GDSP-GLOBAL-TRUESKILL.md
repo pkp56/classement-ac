@@ -314,7 +314,7 @@ Les autres mesures (vainqueur, podium, position, nouveaux pilotes, autres valeur
 - Écart TrueSkill − Global : +0,6 point, intervalle à 95 % de −1,2 à +2,7 (71 courses, 37 soirées).
 - Calibration : écart moyen de 4,5 points, avec un excès de confiance en haut (96 % annoncés, 90 % observés). β = 8 donne 3,0 points, à titre indicatif.
 - Log-loss des pilotes établis : 0,561 contre 0,511 pour le Global, dont la conversion en probabilité est ajustée sur les courses passées.
-- Sept courses étaient présentes à la fois dans `lola-t290-2026` et `lola-t290-gdsp-championnat-2026` ; elles ont été comptées une fois.
+- L’API renvoie encore l’ancien événement `lola-t290-2026`, qui répète 7 courses de `lola-t290-gdsp-championnat-2026`. Le site le masque déjà (`filterEventsList`), et le benchmark ne compte ces courses qu’une fois.
 
 ## 9. Architecture technique
 
