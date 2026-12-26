@@ -76,3 +76,16 @@ test('agenda .ics : la manche au choix annonce ses options puis le circuit reten
   assert.deepEqual(ics.eventRounds(ev)[1].tracks,['Goodwood 1960’s']);
   assert.deepEqual(ics.eventRounds(ev)[2].tracks,['Au choix : Brands Hatch ou Kameno 70’s']);
 });
+
+test('mobile fiche circuit : option de la manche au choix et son état', ()=>{
+  const views=require('../mobile/event-views.js');
+  const data=fordData({circuitRounds:[
+    {name:'Thruxton 1970’s',trackId:'thruxton',date:'2027-03-10',round:3},
+    {name:'Goodwood 1960’s',trackId:'goodwood',layoutId:'60s',date:'2027-03-10',round:3}]});
+  data.roundChoices['2027-03-10'].chosen='goodwood/60s';
+  const html=views.circuitView({slug:'ford-rs1600',name:'Ford',data},null);
+  assert.match(html,/M3 · option 3A/);
+  assert.match(html,/is-choice is-dropped/);
+  assert.match(html,/is-choice is-chosen/);
+  assert.match(html,/Autres options : 3B Goodwood 1960’s \(retenue\)/);
+});
