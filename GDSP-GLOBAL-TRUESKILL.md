@@ -7,10 +7,10 @@
 - `assets/trueskill-gdsp.js` — adaptateur sessions GDSP → courses TrueSkill (RACE uniquement, coefficient Global > 0, corrections Commission appliquées, DNF non qualifiés / DNS / services exclus, DQ Commission incluse en bas, `hidden` admin respecté). Fonctions PC/mobile injectées : zéro divergence de règles.
 - PC : section repliable « Indice TrueSkill — expérimental » en bas du classement Global + panneau sur la fiche pilote Global (`index.html` charge `trueskill-rating.js?v=1` et `trueskill-gdsp.js?v=1`, `site.js?v=135`).
 - Mobile : parité PC/mobile — même section et même panneau via `profile-engine` / `profile-views`, coque PWA passée en `gdsp-mobile-shell-v6`.
-- `tools/trueskill-benchmark.js` — walk-forward vs Elo pairwise et baseline « plus expérimenté ». Usage : `node tools/trueskill-benchmark.js <export.json> [--beta=5.5]`.
+- `tools/trueskill-benchmark.js` — walk-forward vs Global actuel, Elo et expérience. Usage : `node tools/trueskill-benchmark.js <export.json | adresse du site> [--beta=5.5] [--json=rapport.json]`.
 - Tests : `tests/trueskill-rating.test.js`, `tests/trueskill-gdsp.test.js` ; parité PC/mobile de l'indice dans `tests/site-boot.test.js`.
 
-**Reste à faire avant adoption :** benchmark walk-forward sur l'export complet de l'historique (fixtures disponibles = trop partielles), gel des seuils AVANT lecture des métriques, revue Commission/pilotes, décision sur les 7 questions de la section 13. Le Global officiel n'est pas modifié et l'indice n'apparaît pas dans le classement sportif.
+**Reste à faire avant adoption :** revue Commission/pilotes et décision sur les 7 questions de la section 13. Le benchmark sur l'historique complet est fait (résultats en section 8). Le Global officiel n'est pas modifié et l'indice n'apparaît pas dans le classement sportif.
 
 **Source principale :** Ralf Herbrich, Tom Minka et Thore Graepel, *TrueSkill™: A Bayesian Skill Rating System*, NIPS 2006.  
 **Objectif :** ajouter un indicateur expérimental de niveau qui complète le Global GDSP actuel sans modifier le classement officiel, les championnats, les sanctions ni les résultats.
@@ -286,7 +286,35 @@ Pour adoption publique :
 - meilleure calibration ou meilleure précision prédictive, ou
 - avantage clair sur les rookies et les échantillons courts, sans dégrader les pilotes confirmés.
 
-Les seuils numériques seront gelés avant le benchmark pour éviter de choisir après coup la métrique la plus favorable.
+Les seuils sont gelés avant le benchmark pour éviter de choisir après coup la métrique la plus favorable.
+
+### Seuils gelés le 26 décembre 2026, avant lecture des résultats
+
+- **Mesure principale :** part des duels bien prédits. Un duel oppose deux pilotes d'une même course ; il est bien prédit si le mieux noté avant la course finit devant. Chaque course compte autant, quelle que soit sa grille.
+- **Duels retenus :** les deux pilotes ont déjà au moins 5 courses, seuil d'affichage des deux classements.
+- **Versions comparées :** l'indice affiché (`μ − 3σ`, β = 5,5) et le Global actuel recalculé juste avant chaque course.
+- **Historique suffisant :** au moins 20 courses et 10 soirées contenant de tels duels. Sinon, pas de verdict.
+- **Favorable :** la borne basse de l'intervalle à 95 % de l'écart TrueSkill − Global dépasse −2 points. Meilleur que le Global si elle dépasse 0.
+- **Défavorable :** la borne haute est sous −2 points. Entre les deux : non concluant.
+- **Probabilités fiables :** écart moyen de calibration de 5 points au plus.
+
+Une course présente dans deux événements ne compte qu'une fois (règle ajoutée avant lecture des résultats, après avoir trouvé des doublons dans l'export).
+
+Les autres mesures (vainqueur, podium, position, nouveaux pilotes, autres valeurs de β) sont indicatives et ne changent pas le verdict. Le Global note aussi la propreté et la régularité : prédire l'ordre d'arrivée n'est pas son seul but.
+
+### Résultats du 26 décembre 2026
+
+76 courses, 40 soirées, 88 pilotes, du 22 janvier 2025 au 17 décembre 2026, β = 5,5. Verdict : **favorable, au moins équivalent au Global**, sans avantage démontré.
+
+| Duels bien prédits | TrueSkill | Global | Elo |
+|---|---|---|---|
+| Deux pilotes ayant ≥ 5 courses | 76,3 % | 75,8 % | 75,1 % |
+| Au moins un pilote de moins de 5 courses | 65,0 % | 69,5 % | 66,3 % |
+
+- Écart TrueSkill − Global : +0,6 point, intervalle à 95 % de −1,2 à +2,7 (71 courses, 37 soirées).
+- Calibration : écart moyen de 4,5 points, avec un excès de confiance en haut (96 % annoncés, 90 % observés). β = 8 donne 3,0 points, à titre indicatif.
+- Log-loss des pilotes établis : 0,561 contre 0,511 pour le Global, dont la conversion en probabilité est ajustée sur les courses passées.
+- L’API renvoie encore l’ancien événement `lola-t290-2026`, qui répète 7 courses de `lola-t290-gdsp-championnat-2026`. Le site le masque déjà (`filterEventsList`), et le benchmark ne compte ces courses qu’une fois.
 
 ## 9. Architecture technique
 
