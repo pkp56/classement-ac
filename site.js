@@ -688,6 +688,26 @@ function roundFormatSummary(dateKey,ev){
   }
   return roundFormatFor(key,ev);
 }
+// Manche au choix des pilotes (assets/round-choices.js) : un seul circuit sera couru.
+function roundChoiceFor(dateKey,ev){
+  const lib=typeof GDSPRoundChoices!=='undefined'?GDSPRoundChoices:null;
+  const ctx=ev||eventContext,d=ctx&&ctx.data;if(!lib||!d)return null;
+  const cal=(ctx===eventContext&&customCalendar)||d.customCalendar;
+  return lib.roundChoice({...d,customCalendar:cal},dateKey);
+}
+function roundChoiceOptionName(o){return o.name||track(o.trackId)}
+// Intitulé : le circuit retenu, sinon « Au choix : A ou B » (options encore possibles).
+function roundChoiceLabel(choice){
+  const picked=choice.options.find(o=>o.key===choice.chosen);
+  if(picked)return roundChoiceOptionName(picked);
+  const open=choice.options.filter(o=>choice.states[o.key]==='open');
+  return 'Au choix : '+(open.length?open:choice.options).map(roundChoiceOptionName).join(' ou ');
+}
+function roundChoiceChips(choice,ev){
+  if(!choice)return '';
+  const labels=GDSPRoundChoices.STATE_LABELS;
+  return `<div class="round-choice-opts">${choice.options.map(o=>{const st=choice.states[o.key]||'open',fmt=trackFormatFor(choice.day,o.trackId,o.layoutId,ev);return `<span class="round-choice-opt is-${st}">${o.code?`<b>${esc(o.code)}</b> `:''}${esc(roundChoiceOptionName(o))}${fmt?' · '+esc(fmt):''}${st==='open'?'':` <em>${esc(labels[st])}</em>`}</span>`;}).join('')}</div>`;
+}
 function calendarRoundLabel(entry){
   const list=calendarRoundTracks(entry);
   if(!list.length)return 'Circuit à annoncer';
@@ -2001,7 +2021,7 @@ function eventHome(){
     ?Object.entries(customCalendar)
       .filter(([dt,val])=>dt&&val&&!importedDates.has(String(dt).slice(0,10)))
       .sort(([a],[b])=>a.localeCompare(b))
-      .map(([dt,val])=>({date:dt,track:calendarRoundLabel(val)}))
+      .map(([dt,val])=>{const choice=roundChoiceFor(dt,ev),picked=choice&&choice.options.find(o=>o.key===choice.chosen);return {date:dt,track:choice?roundChoiceLabel(choice):calendarRoundLabel(val),choice,format:choice?(picked?trackFormatFor(dt,picked.trackId,picked.layoutId,ev):''):roundFormatSummary(dt,ev)};})
     :[];
   const isLola=!ev.slug||ev.slug===LEGACY_DEFAULT_SLUG||ev.slug===ACTIVE_LOLA_SLUG;
   const totalExpected=Number(cfg.expectedRounds)||(isLola?Math.max(6,rs.length+plannedExtras.length):(rs.length+plannedExtras.length));
@@ -2065,7 +2085,7 @@ function eventHome(){
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${roundFormatSummary(p.date,ev)?esc(roundFormatSummary(p.date,ev))+' · ':''}Programmée</span><div class="muted" style="margin-top:2px">${date(p.date)}</div></div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${p.format?esc(p.format)+' · ':''}${p.choice&&!p.choice.chosen?'Au choix des pilotes':'Programmée'}</span><div class="muted" style="margin-top:2px">${date(p.date)}</div>${roundChoiceChips(p.choice,ev)}</div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
   });
 
   const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
@@ -4506,7 +4526,7 @@ async function saveRemote(){
   // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
   // par manche) : sans elles, une sauvegarde des résultats les effacerait.
   if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
-  for(const key of ['posterLayout','rankRanking','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
+  for(const key of ['posterLayout','rankRanking','roundChoices','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
@@ -5185,7 +5205,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=31'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=32'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

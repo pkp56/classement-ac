@@ -545,6 +545,8 @@ async function movePlannedRound(dateKey){
   if(formats&&typeof formats==='object'&&formats[String(dateKey).slice(0,10)]){const next={...formats};if(!next[d])next[d]=next[String(dateKey).slice(0,10)];delete next[String(dateKey).slice(0,10)];eventContext.data.roundFormats=next;}
   const names=eventContext?.data?.roundNames,oldKey=String(dateKey).slice(0,10);
   if(names&&typeof names==='object'&&names[oldKey]){const next={...names};if(!next[d])next[d]=next[oldKey];delete next[oldKey];eventContext.data.roundNames=next;}
+  const rc=eventContext?.data?.roundChoices;
+  if(rc&&typeof rc==='object'&&rc[oldKey]){const next={...rc};if(!next[d])next[d]=next[oldKey];delete next[oldKey];eventContext.data.roundChoices=next;}
   const tf=eventContext?.data?.trackFormats;
   if(tf&&typeof tf==='object'){const next={};for(const [k,v] of Object.entries(tf))next[k.startsWith(oldKey+'|')?d+k.slice(oldKey.length):k]=v;eventContext.data.trackFormats=next;}
   saveState();render();
@@ -585,6 +587,44 @@ async function setTrackFormat(dateKey,trackIndex){
     await saveEventHomePatch(currentSlug,data=>{const map=data.trackFormats&&typeof data.trackFormats==='object'&&!Array.isArray(data.trackFormats)?{...data.trackFormats}:{};if(value)map[fkey]=value;else delete map[fkey];data.trackFormats=map;},value?'✓ Format du circuit enregistré.':'✓ Ce circuit reprend le format de la manche.');
     render();
   }catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+// Manche au choix des pilotes (data.roundChoices, voir assets/round-choices.js).
+function roundChoicesPatch(key,change,okMessage){
+  return saveEventHomePatch(currentSlug,data=>{
+    const all=data.roundChoices&&typeof data.roundChoices==='object'&&!Array.isArray(data.roundChoices)?{...data.roundChoices}:{};
+    const cur=all[key]&&typeof all[key]==='object'?{...all[key],options:{...(all[key].options||{})}}:{options:{},chosen:''};
+    const next=change(cur);
+    if(next)all[key]=next;else delete all[key];
+    data.roundChoices=all;
+    if(eventContext&&eventContext.slug===currentSlug){eventContext.data=eventContext.data||{};eventContext.data.roundChoices=all;}
+  },okMessage);
+}
+async function toggleRoundChoice(dateKey){
+  const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
+  const on=!!eventContext?.data?.roundChoices?.[key];
+  if(on&&!confirm('Repasser en manches séparées ? Chaque circuit de cette date comptera de nouveau comme une manche.'))return;
+  try{await roundChoicesPatch(key,cur=>on?null:cur,on?'✓ Chaque circuit compte de nouveau comme une manche.':'✓ Manche au choix des pilotes : un seul de ces circuits sera couru.');render();}
+  catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+async function setRoundChoiceCode(dateKey,trackIndex){
+  const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
+  const t=calendarRoundTracks(customCalendar?.[dateKey]||customCalendar?.[key])[trackIndex];if(!t)return;
+  const tkey=GDSPRoundChoices.trackKey(t.trackId,t.layoutId),opt=eventContext?.data?.roundChoices?.[key]?.options?.[tkey]||{};
+  const form=await adminForm({title:'Option '+(t.trackName||track(t.trackId)),submit:'Enregistrer',intro:"Code de l'affiche (ex. 3A) et options qu'il ouvre à la manche au choix suivante (ex. 4A, 4B). Laisse « Ouvre » vide si tout reste possible.",fields:[
+    {key:'code',label:'Code',value:opt.code||'',placeholder:'ex. 3A',nullOk:true},
+    {key:'next',label:'Ouvre (codes séparés par des virgules)',value:Array.isArray(opt.next)?opt.next.join(', '):'',placeholder:'ex. 4A, 4B',nullOk:true}]});
+  if(!form)return;
+  const code=GDSPRoundChoices.cleanCode(form.code),next=[...new Set(String(form.next||'').split(/[,;\s]+/).map(GDSPRoundChoices.cleanCode).filter(Boolean))].slice(0,12);
+  try{await roundChoicesPatch(key,cur=>{cur.options[tkey]={code,next};return cur;},'✓ Option enregistrée.');render();}
+  catch(e){adminNotice('Erreur : '+(e.message||e));}
+}
+async function pickRoundChoice(dateKey,trackIndex){
+  const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
+  const t=calendarRoundTracks(customCalendar?.[dateKey]||customCalendar?.[key])[trackIndex];if(!t)return;
+  const tkey=GDSPRoundChoices.trackKey(t.trackId,t.layoutId),was=String(eventContext?.data?.roundChoices?.[key]?.chosen||'').toLowerCase();
+  const undo=was===tkey;
+  try{await roundChoicesPatch(key,cur=>({...cur,chosen:undo?'':tkey}),undo?'✓ Choix annulé : les options sont de nouveau ouvertes.':'✓ '+(t.trackName||track(t.trackId))+' retenu pour cette manche.');render();}
+  catch(e){adminNotice('Erreur : '+(e.message||e));}
 }
 async function setRoundName(dateKey){
   const key=String(dateKey||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||!currentSlug)return;
@@ -2989,11 +3029,13 @@ function admin(){
       .sort(([a],[b])=>a.localeCompare(b))
       .map(([dt,val],idx)=>{
         const safeDt=esc(String(dt).replace(/'/g,"\\'"));
-        const tracksList=calendarRoundTracks(val);
+        const tracksList=calendarRoundTracks(val),choice=roundChoiceFor(dt);
+        const smallBtn='background:none;border:1px solid currentColor;border-radius:3px;color:inherit;cursor:pointer;font-size:10px;padding:0 4px';
+        const choiceBtns=(t,ti)=>{if(!choice)return '';const o=choice.options.find(x=>x.key===GDSPRoundChoices.trackKey(t.trackId,t.layoutId));if(!o)return '';const st=choice.states[o.key];return `<button type="button" onclick="setRoundChoiceCode('${safeDt}',${ti})" title="Code de l'affiche et options ouvertes ensuite" style="${smallBtn}">${o.code?esc(o.code)+(o.next.length?' → '+esc(o.next.join(', ')):''):'Code'}</button> <button type="button" onclick="pickRoundChoice('${safeDt}',${ti})" title="${st==='chosen'?'Annuler ce choix':'Retenir ce circuit'}" style="${smallBtn};${st==='chosen'?'background:#102a32;color:#fff;border-color:#102a32':''}">${st==='chosen'?'Retenu ✓':st==='out'?'Hors parcours':st==='dropped'?'Non retenu':'Retenir'}</button> `;};
         const chips=tracksList.length>1
-          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} ${tracksList.length>1?`<button type="button" onclick="setTrackFormat('${safeDt}',${ti})" title="Format sur ce circuit" style="background:none;border:1px solid currentColor;border-radius:3px;color:inherit;cursor:pointer;font-size:10px;padding:0 4px">${ownTrackFormat(dt,t.trackId,t.layoutId)?esc(ownTrackFormat(dt,t.trackId,t.layoutId)):'Format'}</button>`:''} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
+          ?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tracksList.map((t,ti)=>`<span class="tag" style="display:inline-flex;align-items:center;gap:5px">${esc(t.trackName||track(t.trackId||t.id))} ${choiceBtns(t,ti)}${tracksList.length>1?`<button type="button" onclick="setTrackFormat('${safeDt}',${ti})" title="Format sur ce circuit" style="background:none;border:1px solid currentColor;border-radius:3px;color:inherit;cursor:pointer;font-size:10px;padding:0 4px">${ownTrackFormat(dt,t.trackId,t.layoutId)?esc(ownTrackFormat(dt,t.trackId,t.layoutId)):'Format'}</button>`:''} <button type="button" onclick="reimportCalendarFiche('${safeDt}',${ti})" aria-label="Relire la fiche Circuit" title="Relire la fiche Circuit sur le PC serveur" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">↻</button> <button type="button" onclick="removeCircuitFromPlannedRound('${safeDt}',${ti})" aria-label="Retirer ce circuit" style="background:none;border:none;color:inherit;cursor:pointer;font-weight:700;padding:0">✕</button></span>`).join('')}</div>`
           :'';
-        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||calendarRoundLabel(val))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc(calendarRoundLabel(val))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button><button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div></div>`;
+        return `<div class="admin-round" style="border-style:dashed"><b>Manche ${rs.length+idx+1} · ${esc(roundNameFor(dt)||(choice?roundChoiceLabel(choice):calendarRoundLabel(val)))}${roundNameFor(dt)?' <span class="muted" style="font-weight:400">('+esc((choice?roundChoiceLabel(choice):calendarRoundLabel(val)))+')</span>':''} <span class="tag" style="margin-left:6px">À VENIR</span></b><div class="muted">${date(dt)} · Date prévisionnelle${roundFormatFor(dt)?' · '+esc(roundFormatFor(dt)):''}</div>${chips}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="addCircuitToPlannedRound('${safeDt}')">+ Ajouter un circuit</button><button class="btn secondary small" onclick="setRoundFormat('${safeDt}')">Format</button><button class="btn secondary small" onclick="movePlannedRound('${safeDt}')">Date</button><button class="btn secondary small" onclick="setRoundName('${safeDt}')">Nom</button>${tracksList.length>1?`<button class="btn secondary small" onclick="toggleRoundChoice('${safeDt}')" title="Un seul de ces circuits sera couru, au choix des pilotes">${choice?'✓ Au choix des pilotes':'Au choix des pilotes'}</button>`:''}<button class="btn secondary small" onclick="removePlannedRound('${safeDt}')">Retirer</button></div>${choice?`<p class="muted" style="margin:6px 0 0;font-size:12px">Une seule manche : seul le circuit retenu sera couru et comptera.</p>`:''}</div>`;
       }).join('')
     :'';
   const roundCards=rs.map((r,i)=>{

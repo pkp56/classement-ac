@@ -10,6 +10,8 @@
 //   enregistrée. L'horaire texte de l'événement est repris dans la description.
 // Aucune date n'est inventée : une manche sans date valide est ignorée.
 
+const roundChoices = require('../../assets/round-choices');
+
 const PRODID = '-//GDSP//Calendrier des manches//FR';
 const TRACK_NAMES = {
   'mt-tremblant_69': 'Mont-Tremblant',
@@ -132,6 +134,16 @@ function eventRounds(ev) {
     const day = String(key).slice(0, 10);
     if (!DAY_RE.test(day)) continue;
     const round = get(day);
+    // Manche au choix des pilotes : le circuit retenu, sinon les options encore possibles.
+    const choice = roundChoices.roundChoice(data, day);
+    if (choice) {
+      if (round.imported) continue;
+      const nameOf = o => o.name || trackName(o.trackId);
+      const picked = choice.options.find(o => o.key === choice.chosen);
+      const open = choice.options.filter(o => choice.states[o.key] === 'open');
+      round.tracks = picked ? [nameOf(picked)] : ['Au choix : ' + (open.length ? open : choice.options).map(nameOf).join(' ou ')];
+      continue;
+    }
     for (const label of calendarTrackLabels(value)) {
       if (!round.tracks.includes(label)) round.tracks.push(label);
     }
