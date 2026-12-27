@@ -39,6 +39,7 @@ test('les routes d’écriture sont nommées, les autres ignorées', () => {
   assert.equal(actionFor('POST', '/events'), 'event-save');
   assert.equal(actionFor('POST', '/servers/local2/stop'), 'stop');
   assert.equal(actionFor('POST', '/content/install'), 'mod-install');
+  assert.equal(actionFor('POST', '/content/add'), 'mod-add');
   assert.equal(actionFor('POST', '/servers/local1/race2/preview'), null);
   assert.equal(actionFor('POST', '/servers/local1/inconnu'), null);
 });

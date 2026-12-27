@@ -432,7 +432,7 @@
     };
   }
   window.GDSPRcMods.init({
-    el, json, post,
+    el, json, post, picker, loadInventory,
     runningServers: () => loadState().catch(() => {}).then(() => S.servers.filter(isRunning).map(s => s.label)),
     contentChanged: () => { S.inventory = null; loadInventory(); }
   });

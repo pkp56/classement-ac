@@ -24,7 +24,21 @@
   }
   const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [deps.el('p', { class: 'hint' }, empty)]));
 
-  function render(d, running) {
+  const names = skins => skins.slice(0, 4).map(s => s.name).join(', ') + (skins.length > 4 ? '…' : '');
+  // Skins ou variante : à ajouter à une voiture ou un circuit déjà installé.
+  function addonRow(folder, it, can, inventory) {
+    const { el } = deps, track = it.kind === 'tracks';
+    const what = it.addon === 'variante' ? 'Variante de circuit' : (it.skins.length > 1 ? it.skins.length + ' skins' : 'Skin') + (track ? ' de circuit' : ' de voiture');
+    const meta = 'dossier ' + folder + (it.addon === 'skins' ? ' · ' + names(it.skins) : ' · les autres variantes ne changent pas');
+    const title = el('span', {}, what, ' ', it.installed ? el('b', {}, 'pour ' + it.id) : it.id ? 'pour ' + it.id : '');
+    if (it.installed) return row(title, meta, button('Ajouter à ' + it.id, () => add(folder, it, it.id), can, 'btn-gold'));
+    const absent = it.id ? el('span', { class: 'badge warn' }, it.id + ' n’est pas installé') : null;
+    if (it.addon === 'variante') return row(title, meta, absent);
+    const pick = deps.picker((inventory[it.kind] || []).map(x => x.id), '', { placeholder: track ? 'choisir le circuit' : 'choisir la voiture' });
+    return row(title, meta, absent, pick.node, button('Ajouter', () => { const id = pick.get(); if (id) add(folder, it, id); else pick.field.focus(); }, can, 'btn-gold'));
+  }
+
+  function render(d, running, inventory) {
     const { el } = deps, can = d.writesEnabled && d.importRootReady;
     $('modRoot').replaceChildren('Tu peux aussi déposer l’archive à la main sur le PC serveur, dans : ', el('code', {}, d.importRoot || 'non configuré'),
       d.importRootReady ? '' : ' (introuvable : crée-le, ou renseigne GDSP_CM_IMPORT_ROOT)');
@@ -41,13 +55,13 @@
       !a.supported ? el('span', { class: 'badge warn' }, /\.(rar|7z)$/i.test(a.file) ? 'demande WinRAR' : 'recompresse en .zip')
         : extracted.has(a.target) ? el('span', { class: 'badge ok' }, 'déjà extrait') : button('Extraire', () => extract(a.file), can))), 'Aucune archive déposée.');
 
-    fill('modImports', imports.flatMap(imp => imp.error ? [row(el('b', {}, imp.folder), imp.error)] : imp.items.map(it => row(
+    fill('modImports', imports.flatMap(imp => imp.error ? [row(el('b', {}, imp.folder), imp.error)] : imp.items.map(it => it.addon ? addonRow(imp.folder, it, can, inventory) : row(
       el('span', {}, kindLabel(it.kind) + ' ', el('b', {}, it.id)), 'dossier ' + imp.folder + (it.reason ? ' · ' + it.reason : ''),
       it.valid ? el('span', { class: 'badge ' + (it.installed ? 'info' : 'ok') }, it.installed ? 'déjà installé' : 'complet') : el('span', { class: 'badge err' }, 'incomplet'),
       !it.valid ? null : it.installed ? button('Remplacer', () => install(imp.folder, it, true), can) : button('Installer', () => install(imp.folder, it, false), can, 'btn-gold')))), 'Aucun mod extrait en attente.');
 
     fill('modHistory', (d.history || []).map(h => row(el('span', {}, kindLabel(h.kind) + ' ', el('b', {}, h.modId)),
-      new Date(h.createdAt).toLocaleString('fr-FR') + ' · ' + h.status, h.canRollback ? button('Annuler', () => rollback(h), d.writesEnabled) : null)), 'Aucun remplacement.');
+      new Date(h.createdAt).toLocaleString('fr-FR') + ' · ' + (h.type === 'ajout' ? h.what + ' · ' : '') + h.status, h.canRollback ? button('Annuler', () => rollback(h), d.writesEnabled) : null)), 'Aucun remplacement.');
   }
 
   // Même unité que l'Explorateur Windows (1 Go = 1024³ octets).
@@ -77,7 +91,7 @@
 
   async function load() {
     loadDisks();
-    try { render(...await Promise.all([deps.json('/api/server-manager/content/imports', { timeoutMs: 120000 }), deps.runningServers()])); }
+    try { render(...await Promise.all([deps.json('/api/server-manager/content/imports', { timeoutMs: 120000 }), deps.runningServers(), deps.loadInventory()])); }
     catch (e) { status(e.message, true); }
   }
   const lock = () => document.querySelectorAll('#tab-mods .acts button, #modSend').forEach(b => { b.disabled = true; });
@@ -97,7 +111,7 @@
   function extract(file) {
     if (!confirm('Extraire ' + file + ' ? L’archive est contrôlée puis décompressée dans le dossier d’imports. Rien n’est encore installé.')) return;
     run('/api/server-manager/content/extract', { file, confirmation: file }, 'Extraction de ' + file + '…',
-      d => 'Extrait : ' + (d.items || []).map(i => i.id).join(', ') + '. Il reste à l’installer.');
+      d => 'Extrait : ' + (d.items || []).map(i => i.addon === 'skins' ? (i.skins.length > 1 ? i.skins.length + ' skins' : 'skin ' + i.skins[0].name) : i.id).join(', ') + '. Il reste à l’installer ou à l’ajouter.');
   }
   function install(folder, { kind, id }, replace) {
     if (!confirm((replace ? 'Remplacer ' + id + ' ? L’ancienne version est sauvegardée avant, et tu pourras annuler.' : 'Installer ' + id + ' ?')
@@ -107,11 +121,20 @@
       return d.replaced ? id + ' remplacé, ancienne version sauvegardée.' : id + ' installé' + (d.drive ? ' sur ' + d.drive : '') + '. Il est dans la liste de l’éditeur à la prochaine ouverture d’un événement.';
     });
   }
-  function rollback(h) {
-    if (!confirm('Remettre l’ancienne version de ' + h.modId + ' ? La version actuelle est sauvegardée avant. Content Manager doit être fermé sur le PC serveur, et les deux serveurs arrêtés.')) return;
-    run('/api/server-manager/content/rollback', { historyId: h.id, confirmation: h.id, cmClosed: true }, 'Retour à l’ancienne version de ' + h.modId + '…', () => {
+  function add(folder, it, id) {
+    if (!confirm('Ajouter ' + (it.addon === 'variante' ? 'cette variante' : names(it.skins)) + ' à ' + id + ' ? Le reste du mod ne change pas, et tu pourras annuler.'
+      + ' Content Manager doit être fermé sur le PC serveur, et les deux serveurs arrêtés.')) return;
+    run('/api/server-manager/content/add', { folder, source: it.source, target: id, confirmation: id, cmClosed: true }, 'Ajout à ' + id + '…', d => {
       deps.contentChanged();
-      return 'Ancienne version de ' + h.modId + ' remise en place.';
+      if (!d.history) return 'Déjà présent dans ' + id + ' : rien à changer.';
+      return 'Ajouté à ' + id + ' : ' + d.added + ' fichier(s)' + (d.changed ? ', et ' + d.changed + ' remplacé(s) après sauvegarde' : '') + '.';
+    });
+  }
+  function rollback(h) {
+    if (!confirm((h.type === 'ajout' ? 'Retirer cet ajout (' + h.what + ') de ' + h.modId + ' ?' : 'Remettre l’ancienne version de ' + h.modId + ' ? La version actuelle est sauvegardée avant.') + ' Content Manager doit être fermé sur le PC serveur, et les deux serveurs arrêtés.')) return;
+    run('/api/server-manager/content/rollback', { historyId: h.id, confirmation: h.id, cmClosed: true }, (h.type === 'ajout' ? 'Retrait de l’ajout dans ' : 'Retour à l’ancienne version de ') + h.modId + '…', () => {
+      deps.contentChanged();
+      return h.type === 'ajout' ? 'Ajout retiré de ' + h.modId + '.' : 'Ancienne version de ' + h.modId + ' remise en place.';
     });
   }
 

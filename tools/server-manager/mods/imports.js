@@ -90,61 +90,135 @@ async function kindOf(dir) {
   return null;
 }
 
-/** Contrôle d'un mod : raison du refus, ou '' s'il est complet. */
-async function problemWith(kind, dir) {
-  const entries = await list(dir), names = new Set(entries.map(e => e.name.toLowerCase()));
-  const kn5 = [...names].some(n => n.endsWith('.kn5'));
-  if (kind === 'cars') return kn5 || await kindOf(dir) === 'cars' ? '' : 'il manque data.acd, ui_car.json ou le modèle .kn5';
-  if (!names.has('data') && await kindOf(dir) !== 'tracks') return 'il manque data ou models_*.ini';
-  // Une variante vendue seule s'appuie sur les .kn5 du circuit d'origine : l'installer
-  // à sa place effacerait le reste du circuit.
+const lower = names => new Set(names.map(n => n.toLowerCase()));
+
+/** Premier .kn5 cité par un models*.ini et absent du dossier (ou de `extra`), ou ''. */
+async function missingModel(dir, extra = []) {
+  const entries = await list(dir), names = lower(entries.map(e => e.name).concat(extra));
   for (const e of entries) {
     if (!e.isFile() || !/^models(_.+)?\.ini$/i.test(e.name)) continue;
     const text = await fs.readFile(path.join(dir, e.name), 'utf8');
     for (const [, file] of text.matchAll(/^\s*FILE\s*=\s*([^;\r\n]+?)\s*(?:;.*)?$/gim)) {
-      if (!/[\\/]/.test(file) && !names.has(file.toLowerCase())) return 'complément d’un circuit existant, il manque ' + file;
+      if (!/[\\/]/.test(file) && !names.has(file.toLowerCase())) return file;
     }
   }
   return '';
 }
 
 /**
+ * Skins rangés dans `dir`, qui est un dossier `skins` : { name, source, dest }.
+ * Circuit : Content Manager les attend dans skins/cm_skins/<nom>.
+ */
+async function skinsIn(base, source) {
+  const out = [];
+  for (const name of realDirs(await list(path.join(base, source))).sort()) {
+    if (name.toLowerCase() === 'cm_skins') {
+      for (const skin of realDirs(await list(path.join(base, source, name))).sort()) out.push({ name: skin, source: path.join(source, name, skin), dest: 'skins/cm_skins/' + skin });
+    } else out.push({ name, source: path.join(source, name), dest: 'skins/' + name });
+  }
+  return out;
+}
+
+/** Dossier d'un seul skin, livré sans sa voiture ou son circuit : 'cars', 'tracks' ou null. */
+async function skinKind(dir) {
+  const names = lower((await list(dir)).filter(e => e.isFile()).map(e => e.name));
+  if (names.has('ui_track_skin.json')) return 'tracks';
+  return names.has('ui_skin.json') || names.has('livery.png') ? 'cars' : null;
+}
+
+/** Circuit nommé par ui_track_skin.json, ou ''. */
+async function trackOfSkin(dir) {
+  try {
+    const track = JSON.parse((await fs.readFile(path.join(dir, 'ui_track_skin.json'), 'utf8')).replace(/^\uFEFF/, '')).track;
+    return VALID_ID.test(track) ? track : '';
+  } catch { return ''; }
+}
+
+/** Ce que vaut un dossier cars/<id> ou tracks/<id> : complet, à ajouter à l'existant, ou refusé. */
+async function judge(kind, base, source) {
+  const dir = path.join(base, source), entries = await list(dir), names = lower(entries.map(e => e.name));
+  const kn5 = [...names].some(n => n.endsWith('.kn5'));
+  const skinsDir = realDirs(entries).find(n => n.toLowerCase() === 'skins');
+  const skins = skinsDir ? await skinsIn(base, path.join(source, skinsDir)) : [];
+  const asSkins = { valid: false, addon: 'skins', skins };
+  if (kind === 'cars') {
+    if (kn5 || names.has('data.acd') || await hasFile(path.join(dir, 'data'), 'car.ini')) return { valid: true };
+    if (skins.length) return asSkins;
+    return await kindOf(dir) === 'cars' ? { valid: true } : { valid: false, reason: 'il manque data.acd, ui_car.json ou le modèle .kn5' };
+  }
+  const models = [...names].some(n => /^models(_.+)?\.ini$/.test(n));
+  // Une variante livrée seule s'appuie sur les .kn5 du circuit d'origine : l'installer
+  // à sa place effacerait le reste du circuit, elle s'ajoute donc à lui.
+  if (!kn5 && !models) {
+    if (skins.length) return asSkins;
+    if (names.has('data') || await kindOf(dir) === 'tracks') return { valid: false, addon: 'variante' };
+    return { valid: false, reason: 'il manque data ou models_*.ini' };
+  }
+  return await missingModel(dir) ? { valid: false, addon: 'variante' } : { valid: true };
+}
+
+/**
  * Analyse un dossier déposé dans imports/ et cherche les mods AC, quel que soit
  * l'emballage : `cars/<id>`, `content/tracks/<id>`, `Mon pack/<id>` ou le mod seul.
+ * Les skins et les variantes sans mod complet portent `addon`.
  */
 const MAX_DEPTH = 5;
 async function inspectBase(base, label) {
   const found = [];
   async function add(kind, id, source) {
-    const reason = VALID_ID.test(id) ? await problemWith(kind, path.join(base, source)) : 'nom de dossier avec un espace ou un accent';
-    found.push({ kind, id, source, valid: !reason, ...(reason ? { reason } : {}) });
+    found.push({ kind, id, source, ...(VALID_ID.test(id) ? await judge(kind, base, source) : { valid: false, reason: 'nom de dossier avec un espace ou un accent' }) });
+  }
+  // Skins livrés sans dossier cars/ ou tracks/ : l'identifiant n'est qu'une proposition.
+  async function addSkins(kind, id, source, skins) {
+    if (!skins.length) return;
+    const guess = kind === 'tracks' ? await trackOfSkin(path.join(base, skins[0].source)) || id : id;
+    found.push({ kind, id: VALID_ID.test(guess) ? guess : '', source, valid: false, addon: 'skins', skins });
   }
   async function walk(source, depth) {
+    const loose = { cars: [], tracks: [] };
     for (const name of realDirs(await list(path.join(base, source))).sort()) {
-      const inner = path.join(source, name), kind = name.toLowerCase();
+      const inner = path.join(source, name), dir = path.join(base, inner), kind = name.toLowerCase();
       if (kind === 'cars' || kind === 'tracks') {
-        for (const id of realDirs(await list(path.join(base, inner))).sort()) await add(kind, id, path.join(inner, id));
+        for (const id of realDirs(await list(dir)).sort()) await add(kind, id, path.join(inner, id));
         continue;
       }
-      const loose = await kindOf(path.join(base, inner));
-      if (loose) await add(loose, name, inner);
+      if (kind === 'skins') {
+        const skins = [];
+        for (const s of await skinsIn(base, inner)) {
+          // `Skins/<voiture>/<skin>` : un dossier sans aucun fichier est une voiture, pas un skin.
+          const content = await list(path.join(base, s.source));
+          if (content.some(e => e.isFile())) skins.push(s);
+          else await addSkins('cars', s.name, s.source, realDirs(content).map(n => ({ name: n, source: path.join(s.source, n), dest: 'skins/' + n })));
+        }
+        const track = skins.some(s => s.dest.startsWith('skins/cm_skins/')) || (skins.length > 0 && await skinKind(path.join(base, skins[0].source)) === 'tracks');
+        if (track) for (const s of skins) s.dest = 'skins/cm_skins/' + s.name;
+        await addSkins(track ? 'tracks' : 'cars', path.basename(source), inner, skins);
+        continue;
+      }
+      const mod = await kindOf(dir), skin = mod ? null : await skinKind(dir);
+      if (mod) await add(mod, name, inner);
+      else if (skin) loose[skin].push({ name, source: inner, dest: (skin === 'tracks' ? 'skins/cm_skins/' : 'skins/') + name });
       else if (depth < MAX_DEPTH) await walk(inner, depth + 1);
     }
+    // Un élément par skin : deux skins posés côte à côte peuvent viser deux voitures.
+    for (const kind of ['cars', 'tracks']) for (const s of loose[kind]) await addSkins(kind, '', s.source, [s]);
   }
   // Le dossier EST le mod (déposé à la racine de l'import), sinon on le cherche dedans.
   const top = await list(base);
   const structured = realDirs(top).some(n => /^(cars|tracks)$/i.test(n));
   const self = structured ? null : await kindOf(base) || (top.some(e => e.isFile() && /\.kn5$/i.test(e.name)) ? 'cars' : null);
+  const skin = structured || self ? null : await skinKind(base);
   if (self) await add(self, label, '');
+  else if (skin) await addSkins(skin, '', '', [{ name: label, source: '', dest: (skin === 'tracks' ? 'skins/cm_skins/' : 'skins/') + label }]);
   else await walk('', 1);
   for (const item of found) {
-    if (found.filter(o => o.kind === item.kind && o.id.toLowerCase() === item.id.toLowerCase()).length > 1) {
+    if (item.id && !item.addon && found.filter(o => !o.addon && o.kind === item.kind && o.id.toLowerCase() === item.id.toLowerCase()).length > 1) {
       item.valid = false;
       item.reason = 'plusieurs versions dans la même archive';
     }
   }
   const totalBytes = await sizeOf(base).catch(() => 0);
-  return { folder: label, items: found, totalBytes, installable: found.length > 0 && found.every(f => f.valid) };
+  return { folder: label, items: found, totalBytes, installable: found.length > 0 && found.every(f => f.valid || f.addon) };
 }
 
 /** Premiers fichiers d'un dossier, pour dire ce que contient une archive refusée. */
@@ -292,7 +366,7 @@ async function extractImport({ importRoot, file, limits = {}, winrar = null, ext
       throw new Error('Structure de mod invalide : aucune voiture ni circuit reconnu dans « ' + name + ' ». Elle contient : ' + (await sampleFiles(temp)).join(', '));
     }
     if (!inspection.installable) {
-      throw new Error('Structure de mod invalide dans « ' + name + ' » : ' + inspection.items.filter(i => !i.valid).slice(0, 5).map(i => i.id + ' (' + i.reason + ')').join(', '));
+      throw new Error('Structure de mod invalide dans « ' + name + ' » : ' + inspection.items.filter(i => !i.valid && !i.addon).slice(0, 5).map(i => i.id + ' (' + i.reason + ')').join(', '));
     }
     await fs.rename(temp, target);
     return {
@@ -310,4 +384,4 @@ async function extractImport({ importRoot, file, limits = {}, winrar = null, ext
   }
 }
 
-module.exports = { inspectImport, listImports, install, listArchives, extractImport, moveDir, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };
+module.exports = { inspectImport, missingModel, listImports, install, listArchives, extractImport, moveDir, VALID_ID, VALID_FOLDER, VALID_ARCHIVE };

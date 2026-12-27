@@ -40,7 +40,7 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .list { display: grid; gap: 8px; }
 .item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
 .item .meta { color: var(--muted); font-size: .84rem; }
-.item .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.item .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .car-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) 90px auto; gap: 8px; margin-bottom: 12px; align-items: end; }
 .car-row label, .grid label { min-width: 0; }
 input, select, textarea { max-width: 100%; min-width: 0; }
