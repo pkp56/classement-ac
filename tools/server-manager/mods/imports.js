@@ -18,10 +18,18 @@ const VALID_FOLDER = /^[a-zA-Z0-9_-]{1,120}$/;
 // Nom d'archive accepté dans imports/ : volontairement strict, pas d'espace,
 // pas de point en tête (fichiers cachés), extension connue en dernier.
 const VALID_ARCHIVE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}\.(?:zip|rar|7z)$/i;
+// Archive posée à la main : espaces, points et accents acceptés, jamais un chemin.
+const SAFE_ARCHIVE = /^(?!\.)[^\\/:*?"<>|\u0000-\u001f]{1,200}\.(?:zip|rar|7z)$/i;
 const NEEDS_WINRAR = /\.(?:rar|7z)$/i;
 // Le lecteur ZIP intégré charge l'archive en mémoire, et Node ne lit pas plus de
 // 2 Gio d'un coup : les gros .zip passent par WinRAR quand il est là.
 const BIG_ZIP = 1024 ** 3, MAX_BUILTIN_ZIP = 2 * 1024 ** 3 - 1;
+
+/** Dossier d'import tiré du nom de l'archive : « Laguna Seca v2.3.7z » → « Laguna-Seca-v2-3 ». */
+function folderFor(file) {
+  return path.basename(file, path.extname(file)).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 100) || 'mod';
+}
 
 async function dirs(parent, valid = VALID_ID) {
   let items;
@@ -67,43 +75,90 @@ async function sizeOf(dir) {
   return total;
 }
 
-/**
- * Analyse un dossier déposé dans imports/ et devine ce qu'il contient.
- * On ne devine QUE la structure standard d'un mod AC :
- *   cars/<id>/ui/ui_car.json | data.acd | *.kn5
- *   tracks/<id>/models_*.ini | *.kn5 | data/
- */
-async function inspectBase(base, label) {
-  const found = [];
+const list = dir => fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+const realDirs = entries => entries.filter(e => e.isDirectory() && !e.isSymbolicLink()).map(e => e.name);
+const hasFile = async (dir, name) => (await list(dir)).some(e => e.isFile() && e.name.toLowerCase() === name);
 
-  async function looksLikeCar(dir) {
-    const names = await fs.readdir(dir).catch(() => []);
-    return names.includes('data.acd') || names.some(n => n.toLowerCase().endsWith('.kn5')) ||
-      (await fs.readdir(path.join(dir, 'ui')).catch(() => [])).some(n => n === 'ui_car.json');
+/** 'cars', 'tracks' ou null, d'après les fichiers propres à chaque type de mod AC. */
+async function kindOf(dir) {
+  const entries = await list(dir), names = entries.map(e => e.name.toLowerCase());
+  if (names.includes('data.acd') || await hasFile(path.join(dir, 'ui'), 'ui_car.json') || await hasFile(path.join(dir, 'data'), 'car.ini')) return 'cars';
+  if (names.some(n => /^models_[a-z0-9_-]+\.ini$/.test(n)) || await hasFile(path.join(dir, 'ui'), 'ui_track.json') || await hasFile(path.join(dir, 'data'), 'surfaces.ini')) return 'tracks';
+  for (const layout of realDirs(await list(path.join(dir, 'ui')))) {
+    if (await hasFile(path.join(dir, 'ui', layout), 'ui_track.json')) return 'tracks';
   }
-  async function looksLikeTrack(dir) {
-    const names = await fs.readdir(dir).catch(() => []);
-    return names.some(n => /^models_[a-zA-Z0-9_-]+\.ini$/i.test(n)) || names.includes('data');
-  }
+  return null;
+}
 
-  // Cas 1 : dossier structuré `cars/x` ou `tracks/x`.
-  for (const kind of ['cars', 'tracks']) {
-    for (const id of await dirs(path.join(base, kind))) {
-      const dir = path.join(base, kind, id);
-      const valid = kind === 'cars' ? await looksLikeCar(dir) : await looksLikeTrack(dir);
-      found.push({ kind, id, source: path.join(kind, id), valid });
+/** Contrôle d'un mod : raison du refus, ou '' s'il est complet. */
+async function problemWith(kind, dir) {
+  const entries = await list(dir), names = new Set(entries.map(e => e.name.toLowerCase()));
+  const kn5 = [...names].some(n => n.endsWith('.kn5'));
+  if (kind === 'cars') return kn5 || await kindOf(dir) === 'cars' ? '' : 'il manque data.acd, ui_car.json ou le modèle .kn5';
+  if (!names.has('data') && await kindOf(dir) !== 'tracks') return 'il manque data ou models_*.ini';
+  // Une variante vendue seule s'appuie sur les .kn5 du circuit d'origine : l'installer
+  // à sa place effacerait le reste du circuit.
+  for (const e of entries) {
+    if (!e.isFile() || !/^models(_.+)?\.ini$/i.test(e.name)) continue;
+    const text = await fs.readFile(path.join(dir, e.name), 'utf8');
+    for (const [, file] of text.matchAll(/^\s*FILE\s*=\s*([^;\r\n]+?)\s*(?:;.*)?$/gim)) {
+      if (!/[\\/]/.test(file) && !names.has(file.toLowerCase())) return 'complément d’un circuit existant, il manque ' + file;
     }
   }
-  // Cas 2 : le dossier EST le mod (déposé à la racine de l'import).
-  if (!found.length) {
-    const names = await fs.readdir(base).catch(() => []);
-    if (names.length) {
-      if (await looksLikeCar(base)) found.push({ kind: 'cars', id: label, source: '', valid: true });
-      else if (await looksLikeTrack(base)) found.push({ kind: 'tracks', id: label, source: '', valid: true });
+  return '';
+}
+
+/**
+ * Analyse un dossier déposé dans imports/ et cherche les mods AC, quel que soit
+ * l'emballage : `cars/<id>`, `content/tracks/<id>`, `Mon pack/<id>` ou le mod seul.
+ */
+const MAX_DEPTH = 5;
+async function inspectBase(base, label) {
+  const found = [];
+  async function add(kind, id, source) {
+    const reason = VALID_ID.test(id) ? await problemWith(kind, path.join(base, source)) : 'nom de dossier avec un espace ou un accent';
+    found.push({ kind, id, source, valid: !reason, ...(reason ? { reason } : {}) });
+  }
+  async function walk(source, depth) {
+    for (const name of realDirs(await list(path.join(base, source))).sort()) {
+      const inner = path.join(source, name), kind = name.toLowerCase();
+      if (kind === 'cars' || kind === 'tracks') {
+        for (const id of realDirs(await list(path.join(base, inner))).sort()) await add(kind, id, path.join(inner, id));
+        continue;
+      }
+      const loose = await kindOf(path.join(base, inner));
+      if (loose) await add(loose, name, inner);
+      else if (depth < MAX_DEPTH) await walk(inner, depth + 1);
+    }
+  }
+  // Le dossier EST le mod (déposé à la racine de l'import), sinon on le cherche dedans.
+  const top = await list(base);
+  const structured = realDirs(top).some(n => /^(cars|tracks)$/i.test(n));
+  const self = structured ? null : await kindOf(base) || (top.some(e => e.isFile() && /\.kn5$/i.test(e.name)) ? 'cars' : null);
+  if (self) await add(self, label, '');
+  else await walk('', 1);
+  for (const item of found) {
+    if (found.filter(o => o.kind === item.kind && o.id.toLowerCase() === item.id.toLowerCase()).length > 1) {
+      item.valid = false;
+      item.reason = 'plusieurs versions dans la même archive';
     }
   }
   const totalBytes = await sizeOf(base).catch(() => 0);
   return { folder: label, items: found, totalBytes, installable: found.length > 0 && found.every(f => f.valid) };
+}
+
+/** Premiers fichiers d'un dossier, pour dire ce que contient une archive refusée. */
+async function sampleFiles(base, max = 5) {
+  const out = [];
+  async function walk(source) {
+    for (const e of await list(path.join(base, source))) {
+      if (out.length >= max) return;
+      const inner = source ? source + '/' + e.name : e.name;
+      if (e.isDirectory() && !e.isSymbolicLink()) await walk(inner); else out.push(inner);
+    }
+  }
+  await walk('');
+  return out;
 }
 
 /** Contrôle du dossier déposé, puis analyse de sa structure. */
@@ -176,28 +231,10 @@ async function listArchives(importRoot, winrar = null) {
       size: info.size,
       supported,
       ...(external && !supported ? { reason: winrar && winrar.reason || 'WinRAR est introuvable sur le PC serveur.' } : {}),
-      target: supported ? path.basename(item.name, path.extname(item.name)) : null
+      target: supported ? folderFor(item.name) : null
     });
   }
   return out.sort((a, b) => a.file.localeCompare(b.file));
-}
-
-/**
- * Certaines archives contiennent un unique dossier d'enveloppe (`mon-mod/cars/…`).
- * On accepte de le traverser, mais seulement s'il contient la structure AC :
- * sinon la validation échoit et rien n'est déplacé.
- */
-async function modBase(dir) {
-  const items = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
-  const hasKind = items.some(e => e.isDirectory() && !e.isSymbolicLink() && (e.name === 'cars' || e.name === 'tracks'));
-  if (hasKind) return dir;
-  const subdirs = items.filter(e => e.isDirectory() && !e.isSymbolicLink());
-  if (subdirs.length === 1) {
-    const inner = path.join(dir, subdirs[0].name);
-    const innerItems = await fs.readdir(inner, { withFileTypes: true }).catch(() => []);
-    if (innerItems.some(e => e.isDirectory() && (e.name === 'cars' || e.name === 'tracks'))) return inner;
-  }
-  return dir;
 }
 
 /** Vrai dossier sans aucun fichier ni lien, à toute profondeur. */
@@ -219,21 +256,28 @@ async function isEmptyTree(dir) {
 async function extractImport({ importRoot, file, limits = {}, winrar = null, external = extractWithWinRar }) {
   const name = String(file || '');
   if (!archive.isZip(name) && !(NEEDS_WINRAR.test(name) && winrar)) throw archive.unsupportedArchive(name);
-  if (!VALID_ARCHIVE.test(name)) throw new Error('Nom d’archive invalide : lettres, chiffres, tiret et souligné seulement');
+  if (!SAFE_ARCHIVE.test(name)) throw new Error('Nom d’archive invalide : renomme le fichier avec des lettres et des chiffres');
   if (typeof importRoot !== 'string' || !path.isAbsolute(importRoot)) throw new Error('Dossier d’imports non configuré');
 
   const source = path.join(importRoot, name);
   const stat = await fs.lstat(source).catch(() => null);
   if (!stat || !stat.isFile() || stat.isSymbolicLink()) throw new Error('Archive introuvable ou non sûre');
 
-  const folder = path.basename(name, path.extname(name));
-  if (!VALID_FOLDER.test(folder)) throw new Error('Nom de dossier d’import invalide');
-  const target = path.join(importRoot, folder);
-  // Un mod installé laisse derrière lui un dossier vide : on peut l'effacer.
-  if (await isEmptyTree(target)) await fs.rm(target, { recursive: true, force: true });
-  if (await fs.lstat(target).catch(() => null)) {
-    throw new Error('Un dossier « ' + folder + ' » existe déjà dans imports/ : renomme l’archive');
+  const wanted = folderFor(name);
+  let folder = wanted;
+  // Un mod installé laisse derrière lui un dossier vide, qu'on efface, ou une notice,
+  // qu'on garde : l'archive est alors extraite à côté.
+  for (let n = 2; ; n++) {
+    const dir = path.join(importRoot, folder);
+    if (await isEmptyTree(dir)) await fs.rm(dir, { recursive: true, force: true });
+    const old = await fs.lstat(dir).catch(() => null);
+    if (!old) break;
+    if (!old.isDirectory() || n > 20 || (await inspectBase(dir, folder)).items.length) {
+      throw new Error('Un dossier « ' + folder + ' » existe déjà dans imports/ : renomme l’archive');
+    }
+    folder = wanted + '-' + n;
   }
+  const target = path.join(importRoot, folder);
 
   // Chemin unique non créé : l'extracteur refuse d'écrire dans un dossier existant.
   const temp = path.join(importRoot, '.gdsp-extract-' + crypto.randomUUID());
@@ -243,16 +287,14 @@ async function extractImport({ importRoot, file, limits = {}, winrar = null, ext
     const extracted = big || !archive.isZip(name)
       ? await external({ file: source, dest: temp, tool: winrar, limits })
       : await archive.extractZip({ file: source, dest: temp, limits });
-    const base = await modBase(temp);
-    const inspection = await inspectBase(base, folder);
+    const inspection = await inspectBase(temp, folder);
     if (!inspection.items.length) {
-      throw new Error('Structure de mod invalide : aucune voiture ni circuit reconnu dans l’archive');
+      throw new Error('Structure de mod invalide : aucune voiture ni circuit reconnu dans « ' + name + ' ». Elle contient : ' + (await sampleFiles(temp)).join(', '));
     }
     if (!inspection.installable) {
-      throw new Error('Structure de mod invalide : tous les éléments doivent être complets (data.acd, ui_car.json ou models_*.ini)');
+      throw new Error('Structure de mod invalide dans « ' + name + ' » : ' + inspection.items.filter(i => !i.valid).slice(0, 5).map(i => i.id + ' (' + i.reason + ')').join(', '));
     }
-    await fs.rename(base, target);
-    if (base !== temp) await fs.rm(temp, { recursive: true, force: true });
+    await fs.rename(temp, target);
     return {
       folder,
       archive: name,
