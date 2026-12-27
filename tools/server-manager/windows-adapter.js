@@ -38,7 +38,8 @@ try {
   }
   if (!$process.HasExited) {
     if (![GdspProcess]::TerminateProcess($handle, 0)) { throw 'terminate' }
-    try { $process.WaitForExit(5000) } catch { }
+    # [void] : sans lui, « True » s'ajoute à la sortie et l'arrêt réussi passe pour non confirmé.
+    try { [void]$process.WaitForExit(5000) } catch { }
     if (!$process.HasExited) { throw 'terminate' }
   } else {
     $mode = 'STOPPED_GRACEFULLY'

@@ -26,7 +26,7 @@
 
   function render(d, running) {
     const { el } = deps, can = d.writesEnabled && d.importRootReady;
-    $('modRoot').replaceChildren('Tu peux aussi déposer l’archive à la main sur le PC serveur, avec un nom sans espace ni accent, dans : ', el('code', {}, d.importRoot || 'non configuré'),
+    $('modRoot').replaceChildren('Tu peux aussi déposer l’archive à la main sur le PC serveur, dans : ', el('code', {}, d.importRoot || 'non configuré'),
       d.importRootReady ? '' : ' (introuvable : crée-le, ou renseigne GDSP_CM_IMPORT_ROOT)');
     const wr = d.winrar || {};
     $('modWinrar').textContent = wr.ready ? 'WinRAR ' + wr.version + ' ouvre les .rar, les .7z et les gros .zip.' : 'Seuls les .zip de moins de 2 Go marchent pour l’instant. ' + (wr.reason || '');
@@ -42,7 +42,7 @@
         : extracted.has(a.target) ? el('span', { class: 'badge ok' }, 'déjà extrait') : button('Extraire', () => extract(a.file), can))), 'Aucune archive déposée.');
 
     fill('modImports', imports.flatMap(imp => imp.error ? [row(el('b', {}, imp.folder), imp.error)] : imp.items.map(it => row(
-      el('span', {}, kindLabel(it.kind) + ' ', el('b', {}, it.id)), 'dossier ' + imp.folder,
+      el('span', {}, kindLabel(it.kind) + ' ', el('b', {}, it.id)), 'dossier ' + imp.folder + (it.reason ? ' · ' + it.reason : ''),
       it.valid ? el('span', { class: 'badge ' + (it.installed ? 'info' : 'ok') }, it.installed ? 'déjà installé' : 'complet') : el('span', { class: 'badge err' }, 'incomplet'),
       !it.valid ? null : it.installed ? button('Remplacer', () => install(imp.folder, it, true), can) : button('Installer', () => install(imp.folder, it, false), can, 'btn-gold')))), 'Aucun mod extrait en attente.');
 

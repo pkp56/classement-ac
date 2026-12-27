@@ -22,3 +22,9 @@ test('Démarrage sans shell et refus hors Windows',async()=>{
  assert.equal(received[2].shell,false);assert.equal(received[2].detached,true);
  await assert.rejects(createWindowsAdapter({platform:'linux'}).list(),/Windows/);
 });
+test('arrêt forcé : aucune valeur parasite dans la sortie PowerShell',async()=>{
+ let script='';const a=createWindowsAdapter({platform:'win32',run:async(exe,args)=>{script=args.at(-1);return {stdout:'STOPPED_FORCED\r\n'};}});
+ await a.stopVerified({pid:9,creationTime:'date',executablePath:'C:\\AC\\acServer.exe',commandHash:'b'.repeat(64)});
+ // WaitForExit rend un booléen : affiché seul, il précédait STOPPED_FORCED et l'arrêt passait pour non confirmé.
+ for(const line of script.split('\n').filter(l=>/WaitForExit|TerminateProcess\(\$/.test(l)))assert.match(line,/\[void\]|if \(/,line);
+});

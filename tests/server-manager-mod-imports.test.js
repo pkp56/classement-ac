@@ -186,3 +186,40 @@ test('un élément déjà présent dans content/ est signalé avant de proposer 
   const [sans] = await markInstalledAnywhere(await content.listImports(importRoot), { primary: '', roots: [] });
   assert.ok(sans.items.every(i => i.installed === false));
 });
+
+const TRACK = (dir, id = '') => [
+  { name: dir + 'data/surfaces.ini', data: '' }, { name: dir + 'ui/ui_track.json', data: '{}' }, { name: dir + (id || 'piste') + '.kn5', data: 'kn5' }
+];
+
+test('les emballages courants sont reconnus, avec le vrai nom du mod', async () => {
+  const cases = {
+    'Kyalami 1976 v2.3.zip': [TRACK('asw_kyalami/'), 'tracks/asw_kyalami'],
+    'content.zip': [TRACK('content/tracks/goodwood/'), 'tracks/goodwood'],
+    'profond.zip': [TRACK('Pack GDSP/assettocorsa/content/Tracks/thruxton/'), 'tracks/thruxton'],
+    'voiture.zip': [[{ name: 'citroen_bx/data/car.ini', data: '' }, { name: 'citroen_bx/bx.kn5', data: 'k' }, { name: 'lisez-moi.txt', data: 'x' }], 'cars/citroen_bx'],
+    'variantes.zip': [[{ name: 'spa_x/ui/gp/ui_track.json', data: '{}' }, { name: 'spa_x/models_gp.ini', data: '[MODEL_0]\nFILE=spa.kn5 ; base' }, { name: 'spa_x/SPA.kn5', data: 'k' }], 'tracks/spa_x']
+  };
+  for (const [file, [files, expected]] of Object.entries(cases)) {
+    const world = await makeWorld(), importRoot = await withArchive(world, file, makeZip(files));
+    const out = await content.extractImport({ importRoot, file });
+    assert.deepEqual(out.items.map(i => i.kind + '/' + i.id), [expected], file);
+    assert.equal((await content.listArchives(importRoot))[0].target, out.folder);
+    const [kind, id] = expected.split('/');
+    await content.install({ importRoot, contentRoot: world.contentRoot, folder: out.folder, kind, id });
+    assert.ok((await fs.stat(path.join(world.contentRoot, kind, id))).isDirectory(), file);
+    // Ce qui reste (notice, dossiers vides) n'empêche pas d'extraire à nouveau.
+    await content.extractImport({ importRoot, file });
+  }
+});
+
+test('refus expliqués : contenu inconnu, variante seule, versions multiples', async () => {
+  const refused = async (files, expected) => {
+    const world = await makeWorld(), importRoot = await withArchive(world, 'x.zip', makeZip(files));
+    await assert.rejects(content.extractImport({ importRoot, file: 'x.zip' }), expected);
+    assert.deepEqual(await fs.readdir(importRoot), ['x.zip']);
+  };
+  await refused([{ name: 'skins/rouge/livery.png', data: 'x' }], /aucune voiture ni circuit reconnu dans « x\.zip »\. Elle contient : skins\/rouge\/livery\.png/);
+  await refused([{ name: 'content/tracks/glen/models_boot75.ini', data: '[MODEL_0]\r\nFILE=glen.kn5\r\n' }], /glen \(complément d’un circuit existant, il manque glen\.kn5\)/);
+  await refused([...TRACK('A/tracks/spa/'), ...TRACK('B/tracks/spa/')], /plusieurs versions/);
+  await refused(TRACK('Spa 1970/'), /espace/);
+});
