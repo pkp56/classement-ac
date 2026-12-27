@@ -131,3 +131,4 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 
 #liveSrvForm { margin-top: 14px; }
 .item .acts a.btn { text-decoration: none; font-size: inherit; }
+#udpSteps label { margin-bottom: 8px; }

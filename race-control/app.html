@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=18" />
+  <link rel="stylesheet" href="/race-control/app.css?v=19" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -229,7 +229,7 @@
       <div id="serverCards" class="servers"></div>
       <div class="card" id="liveServers">
         <h2>Serveurs AssettoHosting sur le Live</h2>
-        <p class="hint">Colle le lien « Join » du serveur : il apparaît dans le menu de la page Live, sur PC et mobile. Le classement et les temps sont lus, sans carte ni commandes.</p>
+        <p class="hint">Colle le lien « Join » du serveur : il apparaît dans le menu de la page Live, sur PC et mobile. Le classement et les temps sont lus tout de suite. Le bouton « Carte et commandes » ajoute la carte, la vitesse, le fil et les commandes admin.</p>
         <p class="flash err" id="liveSrvOff" hidden>Le Live est désactivé sur ce site (LIVE_TIMING_ENABLED=0).</p>
         <p class="flash" id="liveSrvStatus" role="status" hidden></p>
         <div id="liveSrvList" class="list"></div>
@@ -334,6 +334,32 @@
     <div class="actions"><button class="btn btn-gold" type="button" id="shareGo">Préparer et partager</button><button class="btn btn-red" type="button" id="shareStop">Fermer la page</button></div>
   </dialog>
 
+  <dialog id="udpDialog">
+    <div class="row-between"><h2>Carte et commandes · <span id="udpTitle"></span></h2><form method="dialog"><button class="btn btn-sm">Fermer</button></form></div>
+    <p class="hint">AssettoHosting envoie son flux UDP au PC serveur. Trois réglages à faire une seule fois ; tant que rien n’arrive, le Live garde le classement simple.</p>
+    <p class="flash" id="udpStatus" role="status" hidden></p>
+    <form id="udpForm">
+      <div class="grid">
+        <label>Port sur le PC serveur <input name="listenPort" type="number" min="1024" max="65535" required /></label>
+        <label>Port sur AssettoHosting <input name="remotePort" type="number" min="1024" max="65535" required /></label>
+      </div>
+      <div class="actions"><button class="btn btn-gold" type="submit" id="udpSave">Activer la réception</button><button class="btn btn-red" type="button" id="udpStop" hidden>Couper</button></div>
+    </form>
+    <div id="udpSteps" hidden>
+      <h3>1. Panneau AssettoHosting</h3>
+      <p class="hint">Server → Options → « + Add UDP Plugin ». Ajoute un nouveau bloc et ne touche pas à celui qui existe déjà (sTracker). Puis enregistre et redémarre l’événement.</p>
+      <label>Listen Address <span class="copy-row"><input id="udpListen" readonly /><button class="btn btn-sm" type="button" data-copy="udpListen">Copier</button></span></label>
+      <label>Send Address <span class="copy-row"><input id="udpSend" readonly /><button class="btn btn-sm" type="button" data-copy="udpSend">Copier</button></span></label>
+      <label>IP Allow List <span class="copy-row"><input id="udpAllow" readonly /><button class="btn btn-sm" type="button" data-copy="udpAllow">Copier</button></span></label>
+      <p class="hint" id="udpIpHint"></p>
+      <h3>2. Box internet</h3>
+      <p class="hint" id="udpBox"></p>
+      <h3>3. Pare-feu Windows du PC serveur</h3>
+      <p class="hint">Dans PowerShell ouvert en administrateur. Seul ce serveur AssettoHosting pourra entrer par ce port.</p>
+      <div class="copy-row"><input id="udpFirewall" readonly aria-label="Commande du pare-feu" /><button class="btn btn-sm" type="button" data-copy="udpFirewall">Copier</button></div>
+    </div>
+  </dialog>
+
   <dialog id="race2Dialog">
     <div class="row-between"><h2>Course 2 · <span id="race2Title"></span></h2><form method="dialog"><button class="btn btn-sm">Fermer</button></form></div>
     <p class="hint">Après la course 1 : crée un nouvel événement sans essais ni qualif, avec un autre format et une grille tirée des résultats. Chaque pilote garde sa voiture et sa place réservée. Le serveur redémarre, donc les pilotes doivent se reconnecter.</p>
@@ -385,8 +411,8 @@
   <script src="/race-control/rc-settings.js?v=5"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
   <script src="/race-control/rc-mods.js?v=7"></script>
-  <script src="/race-control/rc-tools.js?v=3"></script>
-  <script src="/race-control/rc-live.js?v=1"></script>
+  <script src="/race-control/rc-tools.js?v=4"></script>
+  <script src="/race-control/rc-live.js?v=2"></script>
   <script src="/race-control/rc-console.js?v=19"></script>
 </body>
 </html>

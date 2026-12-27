@@ -93,6 +93,7 @@
   /* Visiteurs par défaut : l'affichage technique n'apparaît que pour l'admin connecté. */
   body:not(.is-admin) .admin-only{display:none!important}
   body.is-admin .visitor-only{display:none!important}
+  .cmds{padding:12px 16px;display:grid;gap:10px} .cmds form,.cmds .row{display:flex;gap:8px;flex-wrap:wrap;margin:0} .cmds input,.cmds select{flex:1 1 140px;min-width:0;padding:8px;font:inherit;border:1px solid #bdb09a;background:#fffdf7} .cmds .note{margin:0;min-height:1.2em}
 </style>
 </head>
 <body>
@@ -152,6 +153,15 @@
       <div class="panel">
         <h3>Fil du serveur</h3>
         <div class="feed" id="feed"><div class="empty">Aucun événement.</div></div>
+      </div>
+      <div class="panel admin-only" id="cmdPanel" style="margin-top:18px;display:none">
+        <h3>Commandes admin</h3>
+        <div class="cmds">
+          <form id="cmdChat"><input id="cmdMessage" maxlength="200" required placeholder="Message aux pilotes" aria-label="Message aux pilotes" /><button type="submit">Envoyer</button></form>
+          <div class="row"><select id="cmdCar" aria-label="Pilote à exclure"></select><button type="button" id="cmdKick">Exclure</button></div>
+          <div class="row"><button type="button" id="cmdRestart">Relancer la séance</button><button type="button" id="cmdNext">Séance suivante</button></div>
+          <p class="note" id="cmdStatus" role="status"></p>
+        </div>
       </div>
       <div class="panel admin-only" style="margin-top:18px">
         <h3>Diagnostic</h3>
@@ -258,6 +268,7 @@
     maybeLoadSectorTimes(d);
     renderFeed(d);
     renderDiag(d);
+    renderCommands(d);
     renderCaptureNote(st);
     $('banner').style.display = (live || http || stale || mirror) ? 'none' : 'block';
     if (!live && !http && !mirror) renderBanner(d, st);
@@ -656,6 +667,41 @@
     if (st.error) lines.push('<b>Erreur :</b> ' + esc(st.error));
     $('diag').innerHTML = lines.join('<br>');
   }
+
+  // Commandes admin : seulement quand le flux UDP du serveur est reçu.
+  var cmdCars = '';
+  function renderCommands(d) {
+    var on = isAdmin && !viewingHistory && (d.status || {}).mode === 'acsp';
+    $('cmdPanel').style.display = on ? '' : 'none';
+    if (!on) return;
+    var html = (d.cars || []).filter(function (c) { return c.connected && c.carId != null; }).map(function (c) {
+      return '<option value="' + esc(c.carId) + '">' + esc(c.name || 'Voiture #' + c.carId) + '</option>';
+    }).join('') || '<option value="">Aucun pilote</option>';
+    if (html === cmdCars) return;
+    var picked = $('cmdCar').value;
+    cmdCars = html; $('cmdCar').innerHTML = html;
+    if (html.indexOf('value="' + picked + '"') >= 0) $('cmdCar').value = picked;
+  }
+  function sendCommand(action, extra, done) {
+    $('cmdStatus').textContent = 'Envoi…';
+    window.gdspAuth.fetch('/api/live/command' + (activeSource ? '?source=' + encodeURIComponent(activeSource) : ''), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: action }, extra))
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Erreur ' + r.status); }); })
+      .then(function () { $('cmdStatus').textContent = done; })
+      .catch(function (e) { $('cmdStatus').textContent = 'Refusé : ' + e.message; });
+  }
+  $('cmdChat').addEventListener('submit', function (e) {
+    e.preventDefault();
+    sendCommand('chat', { message: $('cmdMessage').value }, 'Message envoyé.');
+    $('cmdMessage').value = '';
+  });
+  $('cmdKick').addEventListener('click', function () {
+    var sel = $('cmdCar'); if (sel.value === '') return;
+    var name = sel.options[sel.selectedIndex].text;
+    if (confirm('Exclure ' + name + ' du serveur ?')) sendCommand('kick', { carId: Number(sel.value) }, 'Exclusion de ' + name + ' envoyée.');
+  });
+  $('cmdRestart').addEventListener('click', function () { if (confirm('Relancer la séance en cours ? Les temps repartent de zéro.')) sendCommand('restart-session', {}, 'Relance envoyée.'); });
+  $('cmdNext').addEventListener('click', function () { if (confirm('Passer à la séance suivante ?')) sendCommand('next-session', {}, 'Passage à la séance suivante envoyé.'); });
 
   var lastSnapshotAt = 0;
   var activeSource = new URLSearchParams(location.search).get('source') || '';

@@ -139,6 +139,8 @@ class LiveTimingCollector extends EventEmitter {
       realtimeMs: Number(options.realtimeMs || process.env.AC_REALTIME_MS || 500),
       httpUrl: String(options.httpUrl != null ? options.httpUrl : (process.env.AC_HTTP_URL || '')).replace(/\/+$/, ''),
       label: options.label || process.env.AC_SERVER_LABEL || 'Serveur Assetto Corsa',
+      // Serveur distant : seuls les paquets venant de cette adresse sont lus.
+      allowFrom: options.allowFrom || null,
       autoStart: options.autoStart !== false
     };
     this.socket = null;
@@ -149,6 +151,8 @@ class LiveTimingCollector extends EventEmitter {
     this.httpInfo = null;
     this.httpError = null;
     this.error = null;
+    this.sendError = null;
+    this.ignoredFrom = null;
     this.bindState = 'idle';
     this.pitGeometry = null;
     this.pitGeometryKey = null;
@@ -293,7 +297,10 @@ class LiveTimingCollector extends EventEmitter {
   send(buf) {
     if (!this.socket) return false;
     try {
-      this.socket.send(buf, 0, buf.length, this.options.pluginPort, this.options.host);
+      // Avec un rappel, une coupure réseau passagère ne ferme pas l'écoute.
+      this.socket.send(buf, 0, buf.length, this.options.pluginPort, this.options.host, err => {
+        this.sendError = err ? 'Envoi UDP impossible : ' + err.message : null;
+      });
       return true;
     } catch (e) {
       this.log('error', 'Envoi UDP impossible : ' + e.message);
@@ -312,6 +319,10 @@ class LiveTimingCollector extends EventEmitter {
   }
 
   handleDatagram(buf, rinfo) {
+    if (this.options.allowFrom && (!rinfo || rinfo.address !== this.options.allowFrom)) {
+      this.ignoredFrom = { address: rinfo && rinfo.address || '?', at: Date.now() };
+      return;
+    }
     let packet;
     try {
       packet = parsePacket(buf);
@@ -557,7 +568,7 @@ class LiveTimingCollector extends EventEmitter {
       udp: { listenPort: this.options.listenPort, serverPort: this.options.pluginPort, host: this.options.host, bound: this.bindState },
       lastPacketAgoMs: since,
       lastHttpAgoMs: this.lastHttpAt ? now - this.lastHttpAt : null,
-      error: this.error || this.httpError || null,
+      error: this.error || this.sendError || this.httpError || null,
       startedAt: this.startedAt ? new Date(this.startedAt).toISOString() : null
     };
   }

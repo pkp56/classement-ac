@@ -124,7 +124,7 @@
   // ── Journal des opérations ──
   const LABELS = {
     'event-save': 'Événement enregistré', 'event-delete': 'Événement supprimé', start: 'Démarrage', stop: 'Arrêt', race2: 'Course 2', 'cut-lines': 'Lignes de cut',
-    'server-settings': 'Réglages du serveur', 'server-import': 'Reprise du preset CM', 'mods-share': 'Mods partagés aux pilotes', 'mods-unshare': 'Partage des mods fermé', 'live-server': 'Serveur suivi sur le Live', 'live-server-remove': 'Serveur retiré du Live',
+    'server-settings': 'Réglages du serveur', 'server-import': 'Reprise du preset CM', 'mods-share': 'Mods partagés aux pilotes', 'mods-unshare': 'Partage des mods fermé', 'live-server': 'Serveur suivi sur le Live', 'live-server-remove': 'Serveur retiré du Live', 'live-server-udp': 'Flux UDP d’un serveur du Live',
     'mod-upload': 'Envoi de mod', 'mod-extract': 'Extraction de mod', 'mod-install': 'Installation de mod', 'mod-add': 'Ajout de skin ou variante', 'mod-rollback': 'Annulation de mod',
     save: 'Préréglage CM enregistré', restore: 'Préréglage CM restauré', unblock: 'Déblocage', 'mods-publish': 'Mods CM publiés', 'content-json-clear': 'Nettoyage content.json'
   };

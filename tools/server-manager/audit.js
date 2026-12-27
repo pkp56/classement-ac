@@ -58,6 +58,7 @@ function actionFor(method, routePath) {
   if (/^\/live-servers\/[^/]+$/.test(p) && method === 'DELETE') return 'live-server-remove';
   const rules = [
     [/^\/live-servers$/, 'live-server'],
+    [/^\/live-servers\/[^/]+\/udp$/, 'live-server-udp'],
     [/^\/events$/, 'event-save'],
     [/^\/cut-lines$/, 'cut-lines'],
     [/^\/servers\/[^/]+\/start$/, 'start'],
