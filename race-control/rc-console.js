@@ -65,7 +65,7 @@
     S.tab = tab;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab').forEach(t => { t.hidden = t.id !== 'tab-' + tab; });
-    if (tab === 'servers') refreshLog();
+    if (tab === 'servers') { refreshLog(); window.GDSPRcLive.open(); }
     if (tab === 'journal') { loadPenalties(); window.GDSPRcTools.loadAudit(); }
     if (tab === 'mods') window.GDSPRcMods.open();
   }
@@ -445,6 +445,7 @@
   });
   $('eventForm').elements.reversed.addEventListener('change', syncRace2);
   $('eventForm').elements.race2Mode.addEventListener('change', syncRace2);
+  window.GDSPRcLive.init({ el, json, post });
   window.GDSPRcCuts.init({ el, json, post, flash });
   $('cutLinesBtn').addEventListener('click', () => window.GDSPRcCuts.open(S.track ? S.track.get() : '', $('eventForm').elements.layout.value));
   $('addCarBtn').addEventListener('click', () => { $('carRows').append(carRow({ count: 1 })); updateTotal(); });

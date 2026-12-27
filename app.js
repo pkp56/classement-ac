@@ -858,25 +858,22 @@ const liveClients = new Set();
 // Sources HTTP distantes : serveurs AC publics qu'on ne possède pas, lus via
 // leur port HTTP (/INFO + /ENTRY). Une URL, un « ip:port » ou un lien acstuff
 // séparés par des virgules. Ex. LIVE_HTTP_SOURCES=http://82.66.165.242:16835
-function normalizeLiveSource(raw){
-  let v=String(raw||'').trim();
-  if(!v)return null;
-  const acstuff=/[?&]ip=([^&]+)(?:[^#]*?[?&]httpPort=(\d+))?/i.exec(v);
-  if(acstuff){
-    const ip=decodeURIComponent(acstuff[1]);
-    const port=acstuff[2];
-    v=`http://${ip}${port?':'+port:''}`;
+const {normalizeLiveSource}=require('./tools/live-timing/remote-servers');
+// Serveurs ajoutés depuis GDSP Race Control (AssettoHosting…), en plus de ceux
+// du .env : identifiants « ah-… », jamais choisis par la source automatique.
+let savedLiveServers=null;
+function getSavedLiveServers(){
+  if(!savedLiveServers){
+    const {RemoteHttpSource}=require('./tools/live-timing/http-source');
+    savedLiveServers=require('./tools/live-timing/remote-servers').createRemoteServers({
+      file:path.join(rcEngineDir(),'live-servers.json'),
+      createSource:s=>new RemoteHttpSource({url:s.url,intervalMs:Number(process.env.LIVE_HTTP_INTERVAL_MS||3000),label:s.name})
+    });
+    if(liveTimingEnabled())savedLiveServers.start();
   }
-  // Autre schéma (ftp:, ws:…) : ce n'est pas un serveur AC. Sinon « ftp://x »
-  // devenait « http://ftp » et passait pour une adresse valide.
-  if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v)&&!/^https?:\/\//i.test(v))return null;
-  if(!/^https?:\/\//i.test(v))v='http://'+v;
-  try{
-    const u=new URL(v);
-    if(!/^https?:$/.test(u.protocol))return null;
-    return u.origin.replace(/\/+$/,'');
-  }catch(e){return null;}
+  return savedLiveServers;
 }
+function rcEngineDir(){return process.env.RC_ENGINE_DIR?path.resolve(process.env.RC_ENGINE_DIR):path.join(ROOT,'data','race-control-engine')}
 // Capture enregistrée d'un serveur que le site ne peut pas joindre directement
 // (filtrage d'IP côté serveur AC). Rejouée à l'identique, signalée comme telle.
 function liveMirrorFile(){
@@ -1022,6 +1019,9 @@ if(liveTimingEnabled()){
       recordLiveHistory(liveSnapshot('local1'),'local1');
       if(secondLiveConfig())recordLiveHistory(liveSnapshot('local2'),'local2');
       if(getLivePush().current()||getLiveMirror()||liveSourceUrls().length)recordLiveHistory(liveSnapshot(),'auto');
+      // Un serveur aussi présent dans le .env est déjà archivé par la source automatique.
+      const env=liveSourceUrls();
+      for(const s of getSavedLiveServers().list())if(!env.includes(s.url))recordLiveHistory(liveSnapshot(s.id),s.id);
     }catch(e){console.error('live-history:',e.message)}
   },10000).unref();
 }
@@ -1045,6 +1045,8 @@ function liveSnapshot(sourceIndex){
   if(sourceIndex==='local1')return getLiveTiming().snapshot();
   if(sourceIndex==='local2'){const second=getSecondLiveTiming();return second?second.snapshot():{status:{status:'offline',mode:'error',error:'Deuxième serveur non configuré.'},server:{},session:{},cars:[],events:[]};}
   if(sourceIndex!=null&&sourceIndex!==''){
+    const saved=getSavedLiveServers().snapshot(String(sourceIndex));
+    if(saved)return saved;
     const remote=resolveLiveSource(sourceIndex);
     if(remote)return remote.snapshot();
     return {status:{status:'offline',mode:'error',error:'Source inconnue.'},server:{},session:{},cars:[],events:[]};
@@ -1075,7 +1077,7 @@ app.get('/api/live/config',(req,res)=>{
     push:{enabled:!!livePushToken(),endpoint:'/api/live/push'},
     udp:{listenPort:Number(process.env.AC_LISTEN_PORT||12000),serverPort:Number(process.env.AC_PLUGIN_PORT||12001)},
     localSources:[{id:'local1',name:process.env.AC_SERVER_LABEL||'Serveur CM 1'},...(secondLiveConfig()?[{id:'local2',name:secondLiveConfig().label}]:[])],
-    httpSources:liveSourceUrls().map((url,i)=>({index:i,url,name:'Serveur '+(i+1)})),
+    httpSources:[...liveSourceUrls().map((url,i)=>({index:i,url,name:'Serveur '+(i+1)})),...getSavedLiveServers().list().map(s=>({index:s.id,url:s.url,name:s.name,named:true}))],
     mirror:liveMirrorConfig()
   });
 });
@@ -1257,7 +1259,7 @@ async function cmExclusive(fn){
 require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
   verifyAdmin,
   exclusive:cmExclusive,
-  dataDir:process.env.RC_ENGINE_DIR?path.resolve(process.env.RC_ENGINE_DIR):path.join(ROOT,'data','race-control-engine'),
+  dataDir:rcEngineDir(),
   serverRoot:()=>String(process.env.GDSP_AC_SERVER_ROOT||'').trim(),
   sourceRoots:()=>require('./tools/lib/content-roots').modStorageRoots(),
   controlEnabled:()=>process.env.GDSP_CM_CONTROL_ENABLED==='1',
@@ -1277,6 +1279,7 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
     try{return (await require('./tools/server-manager/presets').readFiles(root,id)).config;}catch(_){return null;}
   }
 });
+require('./tools/live-timing/remote-servers').mountRemoteServers(app,{verifyAdmin,servers:getSavedLiveServers(),enabled:liveTimingEnabled});
 // Voitures et circuits installés sur le PC serveur (choix de l'éditeur Race Control).
 app.get('/api/server-manager/inventory',async(req,res)=>{
   res.set('Cache-Control','no-store');

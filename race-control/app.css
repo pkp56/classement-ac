@@ -128,3 +128,6 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .disk-bar span { display: block; height: 100%; background: var(--green); }
 .disk.warn .disk-bar span { background: var(--amber); }
 .disk.err .disk-bar span { background: var(--red); }
+
+#liveSrvForm { margin-top: 14px; }
+.item .acts a.btn { text-decoration: none; font-size: inherit; }

@@ -65,6 +65,11 @@ Un lien `acstuff.club/s/q:race/online/join?ip=…&httpPort=…` est accepté tel
 par des virgules — un menu « Serveur suivi » apparaît alors sur la page.
 `LIVE_HTTP_INTERVAL_MS` (défaut 3000) règle la fréquence de lecture.
 
+Sans toucher au `.env` : **GDSP Race Control → Serveurs → « Serveurs
+AssettoHosting sur le Live »**. On y colle le lien « Join » et un nom ; la liste
+est gardée dans `data/race-control-engine/live-servers.json` et prise en compte
+sans redémarrage (`remote-servers.js`, 5 serveurs au plus).
+
 **Ce mode est en lecture seule** : on n'a aucune autorisation sur ce serveur, donc
 pas de chat, pas de kick, pas de changement de session. Et le HTTP ne donnant pas
 les positions, il n'y a ni vitesse instantanée ni « live map » — mais les temps,
