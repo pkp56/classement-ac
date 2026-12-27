@@ -1381,6 +1381,23 @@ app.post('/api/server-manager/content/install',async(req,res)=>{
     res.json(result);
   }catch(e){cmModsError(res,e,'Installation refusée : contenu inchangé.');}
 });
+// Skins ou variante ajoutés à une voiture ou un circuit déjà installé.
+app.post('/api/server-manager/content/add',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
+  if(!cmModsWritable())return res.status(503).json({error:'Installation de mods désactivée : configuration et essais Windows requis.'});
+  const ctx=cmModsContext();
+  if(!ctx)return res.status(503).json({error:'Lecture des serveurs non configurée sur le PC serveur.'});
+  const body=req.body||{};
+  const folder=String(body.folder||''),source=String(body.source||''),target=String(body.target||'');
+  if(!target||body.confirmation!==target||body.cmClosed!==true)return res.status(400).json({error:'Confirme la voiture ou le circuit, et la fermeture de Content Manager.'});
+  try{
+    res.json(await cmExclusive(async()=>{
+      await assertCmContentInstallable(ctx);
+      return require('./tools/server-manager/mods/mod-disks').addOnDisk({importRoot:ctx.importRoot,primary:ctx.contentRoot,roots:ctx.storageRoots,backupRoot:ctx.backupRoot,folder,source,target});
+    }));
+  }catch(e){cmModsError(res,e,'Ajout refusé : contenu inchangé.');}
+});
 app.post('/api/server-manager/content/rollback',async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

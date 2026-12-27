@@ -212,14 +212,13 @@ test('les emballages courants sont reconnus, avec le vrai nom du mod', async () 
   }
 });
 
-test('refus expliqués : contenu inconnu, variante seule, versions multiples', async () => {
+test('refus expliqués : contenu inconnu, versions multiples', async () => {
   const refused = async (files, expected) => {
     const world = await makeWorld(), importRoot = await withArchive(world, 'x.zip', makeZip(files));
     await assert.rejects(content.extractImport({ importRoot, file: 'x.zip' }), expected);
     assert.deepEqual(await fs.readdir(importRoot), ['x.zip']);
   };
-  await refused([{ name: 'skins/rouge/livery.png', data: 'x' }], /aucune voiture ni circuit reconnu dans « x\.zip »\. Elle contient : skins\/rouge\/livery\.png/);
-  await refused([{ name: 'content/tracks/glen/models_boot75.ini', data: '[MODEL_0]\r\nFILE=glen.kn5\r\n' }], /glen \(complément d’un circuit existant, il manque glen\.kn5\)/);
+  await refused([{ name: 'photos/rouge.png', data: 'x' }], /aucune voiture ni circuit reconnu dans « x\.zip »\. Elle contient : photos\/rouge\.png/);
   await refused([...TRACK('A/tracks/spa/'), ...TRACK('B/tracks/spa/')], /plusieurs versions/);
   await refused(TRACK('Spa 1970/'), /espace/);
 });

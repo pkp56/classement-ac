@@ -66,6 +66,7 @@ function actionFor(method, routePath) {
     [/\/content\/upload\/finish$/, 'mod-upload'],
     [/\/content\/extract$/, 'mod-extract'],
     [/\/content\/install$/, 'mod-install'],
+    [/\/content\/add$/, 'mod-add'],
     [/\/content\/rollback$/, 'mod-rollback']
   ];
   for (const [re, name] of rules) if (re.test(p)) return name;
@@ -76,7 +77,7 @@ function actionFor(method, routePath) {
 function detailFor(body, action, responseBody, routePath = '') {
   const src = body && typeof body === 'object' ? body : {};
   const out = {};
-  for (const key of ['name', 'file', 'folder', 'kind', 'id', 'historyId', 'eventId', 'track', 'layout']) {
+  for (const key of ['name', 'file', 'folder', 'kind', 'id', 'historyId', 'eventId', 'track', 'layout', 'target']) {
     if (typeof src[key] === 'string' && src[key]) out[key] = src[key].slice(0, 160);
   }
   const event = /^\/events\/([a-z0-9-]{1,48})(?:\/|$)/.exec(String(routePath));

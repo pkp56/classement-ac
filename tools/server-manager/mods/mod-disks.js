@@ -5,8 +5,9 @@
 // jonction (lien de dossier Windows, sans droit administrateur) vers sa vraie place.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { inspectImport, install } = require('./imports');
+const { inspectImport, install, VALID_ID } = require('./imports');
 const { replace, rollback, listHistory } = require('./mod-replace');
+const { addToMod, undoAddon } = require('./mod-addon');
 
 const MARGIN = 1024 ** 3;
 const go = n => (n / 1024 ** 3).toFixed(1).replace('.', ',') + ' Go';
@@ -106,19 +107,30 @@ async function installOnBestDisk({ importRoot, primary, roots, backupRoot, folde
   catch (e) { await fs.unlink(link).catch(() => {}); throw e; }
 }
 
+/** Ajoute des skins ou une variante au mod déjà installé, là où il est. */
+async function addOnDisk({ importRoot, primary, roots, backupRoot, folder, source, target }) {
+  const { items } = await inspectImport(importRoot, folder);
+  const item = items.find(i => i.addon && i.source === source);
+  if (!item || !VALID_ID.test(target)) throw new Error('Élément à ajouter introuvable dans cet import');
+  const home = await findInstalled({ kind: item.kind, id: target, primary, roots });
+  if (!home) throw new Error(target + ' n’est pas installé.');
+  return addToMod({ importRoot, contentRoot: home, backupRoot, folder, source, target });
+}
+
 /** Retour arrière sur le disque où se trouve le mod. */
 async function rollbackOnDisk({ primary, roots, backupRoot, historyId }) {
   const entry = (await listHistory({ dataRoot: backupRoot })).find(e => e.id === historyId);
   const home = entry && await findInstalled({ kind: entry.kind, id: entry.modId, primary, roots });
+  if (entry && entry.type === 'ajout') return undoAddon({ contentRoot: home || primary, backupRoot, historyId });
   return rollback({ contentRoot: home || primary, backupRoot, dataRoot: backupRoot, historyId });
 }
 
 /** Ajoute `installed` aux éléments déjà présents, sur n'importe quel disque. */
 async function markInstalledAnywhere(imports, { primary, roots }) {
   for (const item of imports.flatMap(i => i.items)) {
-    item.installed = await findInstalled({ kind: item.kind, id: item.id, primary, roots }).then(Boolean, () => true);
+    item.installed = !!item.id && await findInstalled({ kind: item.kind, id: item.id, primary, roots }).then(Boolean, () => true);
   }
   return imports;
 }
 
-module.exports = { installOnBestDisk, rollbackOnDisk, markInstalledAnywhere, findInstalled, chooseRoot };
+module.exports = { installOnBestDisk, addOnDisk, rollbackOnDisk, markInstalledAnywhere, findInstalled, chooseRoot };

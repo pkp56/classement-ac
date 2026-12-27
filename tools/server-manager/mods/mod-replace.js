@@ -189,6 +189,8 @@ async function readHistory(dataRoot) {
   }
 }
 
+const writeHistory = (dataRoot, entries) => writeJsonAtomic(path.join(dataRoot, HISTORY_FILE), { entries });
+
 async function listHistory({ dataRoot }) {
   const { entries } = await readHistory(dataRoot);
   return entries
@@ -196,7 +198,7 @@ async function listHistory({ dataRoot }) {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     .map(entry => ({
       ...entry,
-      canRollback: entry.status === 'remplacé',
+      canRollback: ['remplacé', 'ajouté'].includes(entry.status),
       status: entry.status
     }));
 }
@@ -204,7 +206,7 @@ async function listHistory({ dataRoot }) {
 async function record(dataRoot, entry) {
   const { entries } = await readHistory(dataRoot);
   entries.push(entry);
-  await writeJsonAtomic(path.join(dataRoot, HISTORY_FILE), { entries });
+  await writeHistory(dataRoot, entries);
   return entry;
 }
 
@@ -286,7 +288,7 @@ async function rollback({ contentRoot, backupRoot, dataRoot, historyId }) {
   entry.status = 'retour effectué';
   entry.rolledAt = new Date().toISOString();
   entry.safetyBackup = safety ? safety.name : null;
-  await writeJsonAtomic(path.join(dataRoot, HISTORY_FILE), { entries });
+  await writeHistory(dataRoot, entries);
   return {
     restored: { kind: entry.kind, id: entry.modId },
     from: entry.backup,
@@ -296,5 +298,5 @@ async function rollback({ contentRoot, backupRoot, dataRoot, historyId }) {
 
 module.exports = {
   backupMod, replace, rollback, listHistory, walkManifest, verifyTree,
-  restoreFromBackup, KINDS, HISTORY_FILE
+  restoreFromBackup, sha256File, assertRoots, record, readHistory, writeHistory, writeJsonAtomic, KINDS, HISTORY_FILE
 };
