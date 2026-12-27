@@ -862,12 +862,25 @@ const {normalizeLiveSource}=require('./tools/live-timing/remote-servers');
 // Serveurs ajoutés depuis GDSP Race Control (AssettoHosting…), en plus de ceux
 // du .env : identifiants « ah-… », jamais choisis par la source automatique.
 let savedLiveServers=null;
+const LIVE_HISTORY_PACKETS=['lap_completed','new_session','session_info','new_connection','car_info','closed_connection'];
 function getSavedLiveServers(){
   if(!savedLiveServers){
     const {RemoteHttpSource}=require('./tools/live-timing/http-source');
     savedLiveServers=require('./tools/live-timing/remote-servers').createRemoteServers({
       file:path.join(rcEngineDir(),'live-servers.json'),
-      createSource:s=>new RemoteHttpSource({url:s.url,intervalMs:Number(process.env.LIVE_HTTP_INTERVAL_MS||3000),label:s.name})
+      usedPorts:()=>[process.env.AC_LISTEN_PORT||12000,process.env.AC_PLUGIN_PORT||12001,process.env.AC_SECOND_LISTEN_PORT,process.env.AC_SECOND_PLUGIN_PORT].map(Number).filter(Boolean),
+      createSource:s=>{
+        const http=new RemoteHttpSource({url:s.url,intervalMs:Number(process.env.LIVE_HTTP_INTERVAL_MS||3000),label:s.name});
+        let udp=null;
+        if(s.udp){
+          const {LiveTimingCollector}=require('./tools/live-timing/collector'),host=new URL(s.url).hostname;
+          udp=new LiveTimingCollector({host,allowFrom:host,pluginPort:s.udp.remotePort,listenPort:s.udp.listenPort,httpUrl:'',label:s.name,autoStart:false});
+          udp.on('event',entry=>broadcastLive('log',entry,s.id));
+          udp.on('beforeSessionChange',snap=>recordLiveHistory(snap,s.id));
+          udp.on('packet',packet=>{if(LIVE_HISTORY_PACKETS.includes(packet.typeName))recordLiveHistory(udp.snapshot(),s.id,packet.typeName==='lap_completed'||packet.typeName==='closed_connection')});
+        }
+        return require('./tools/live-timing/remote-servers').combineSources(http,udp);
+      }
     });
     if(liveTimingEnabled())savedLiveServers.start();
   }
@@ -978,7 +991,7 @@ function broadcastLive(event,payload,source){
     // Le flux d'une source ne reçoit jamais les messages d'une autre.
     const defaultIsLocal=!getLivePush().current()&&!getLiveMirror()&&!liveSourceUrls().length;
     if(source==='local1' ? !(client.source==='local1'||(client.source===''&&defaultIsLocal)) :
-       source==='local2' ? client.source!=='local2' : client.source!=='')continue;
+       source==='local2'||/^ah-/.test(source) ? client.source!==source : client.source!=='')continue;
     try{client.res.write(frame);if(typeof client.res.flush==='function')client.res.flush()}catch(e){/* client parti */}
   }
 }
@@ -1183,16 +1196,20 @@ app.post('/api/live/command',async(req,res)=>{
   if(!liveTimingEnabled())return res.status(503).json({error:'Live timing désactivé.'});
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
   const source=String(req.query.source||req.body&&req.body.source||'');
-  if(source&&source!=='local1'&&source!=='local2')return res.status(409).json({error:'Source distante ou inconnue : aucune commande possible.'});
+  const saved=source?getSavedLiveServers().source(source):null;
+  if(source&&source!=='local1'&&source!=='local2'&&!(saved&&saved.udpState()))return res.status(409).json({error:'Source distante ou inconnue : aucune commande possible.'});
   if(!source&&getLivePush().current())return res.status(409).json({error:'Serveur distant : les commandes doivent être envoyées depuis le PC qui héberge acServer.'});
   if(!source&&(getLiveMirror()||liveSourceUrls().length))return res.status(409).json({error:'Source automatique distante ou capture : aucune commande possible.'});
   const {action,message,carId}=req.body||{};
   const allowed=['chat','kick','next-session','restart-session'];
   if(!allowed.includes(action))return res.status(400).json({error:'Action inconnue.'});
   try{
-    const collector=source==='local2'?getSecondLiveTiming():getLiveTiming();
+    if(action==='chat'&&!String(message||'').trim())return res.status(400).json({error:'Message vide.'});
+    if(action==='kick'&&!(Number.isInteger(carId)&&carId>=0&&carId<=255))return res.status(400).json({error:'Pilote inconnu.'});
+    const collector=saved||(source==='local2'?getSecondLiveTiming():getLiveTiming());
     if(!collector)return res.status(409).json({error:'Serveur sélectionné indisponible.'});
     const ok=collector.command(action,{message,carId});
+    if(!ok)return res.status(409).json({error:'Le flux UDP de ce serveur n’est pas reçu : commande non envoyée.'});
     res.json({ok});
   }catch(e){res.status(502).json({error:e.message})}
 });
@@ -1279,7 +1296,7 @@ require('./tools/race-control-engine/routes').mountRaceControlEngine(app,{
     try{return (await require('./tools/server-manager/presets').readFiles(root,id)).config;}catch(_){return null;}
   }
 });
-require('./tools/live-timing/remote-servers').mountRemoteServers(app,{verifyAdmin,servers:getSavedLiveServers(),enabled:liveTimingEnabled});
+require('./tools/live-timing/remote-servers').mountRemoteServers(app,{verifyAdmin,servers:getSavedLiveServers(),enabled:liveTimingEnabled,publicOrigin:req=>resolvePublicScriptOrigin(req)});
 // Voitures et circuits installés sur le PC serveur (choix de l'éditeur Race Control).
 app.get('/api/server-manager/inventory',async(req,res)=>{
   res.set('Cache-Control','no-store');

@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const dgram = require('node:dgram');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
@@ -9,8 +10,38 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { normalizeLiveSource, createRemoteServers, MAX_SERVERS } = require('../tools/live-timing/remote-servers');
 
+const { LiveTimingCollector } = require('../tools/live-timing/collector');
+
 const JOIN = 'acmanager://race/online/join?httpPort=28648&ip=5.135.137.138';
 const dir = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-ah-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+
+const wstr = v => Buffer.concat([Buffer.from([v.length]), ...[...v].map(c => { const b = Buffer.alloc(4); b.writeUInt32LE(c.codePointAt(0)); return b; })]);
+const str = v => Buffer.concat([Buffer.from([v.length]), Buffer.from(v)]);
+const session = track => Buffer.concat([Buffer.from([0x3b, 4, 0, 0, 1]), wstr('GDSP AH'), str(track), str(''), str('Race'), Buffer.from([3, 0, 0, 5, 0, 0, 0, 26, 37]), str('clear'), Buffer.alloc(4)]);
+
+test('Un collecteur distant ne lit que l’adresse de son serveur', () => {
+  const c = new LiveTimingCollector({ host: '5.135.137.138', allowFrom: '5.135.137.138', pluginPort: 33648, listenPort: 12010, httpUrl: '', autoStart: false });
+  c.handleDatagram(session('spa'), { address: '203.0.113.9' });
+  assert.equal(c.snapshot().server.track, null); assert.equal(c.statusSnapshot().status, 'waiting');
+  assert.equal(c.ignoredFrom.address, '203.0.113.9');
+  c.handleDatagram(session('spa'), { address: '5.135.137.138' });
+  assert.equal(c.snapshot().server.track, 'spa'); assert.equal(c.statusSnapshot().status, 'live');
+});
+
+test('Flux UDP : ports vérifiés, gardés quand on renomme, proposés sans doublon', t => {
+  const file = path.join(dir(t), 'live-servers.json'), createSource = () => ({ start() { return this; }, stop() {} });
+  const servers = createRemoteServers({ file, createSource, usedPorts: () => [12000, 12010] });
+  const a = servers.save({ link: JOIN }), b = servers.save({ link: '1.2.3.4:8081' }), named = servers.save({ link: 'http://exemple.fr:8081' });
+  assert.deepEqual(servers.suggestUdp(a.id), { listenPort: 12011, remotePort: 33648 });
+  servers.setUdp(a.id, { listenPort: 12011, remotePort: 33648 });
+  assert.throws(() => servers.setUdp(b.id, { listenPort: 12011, remotePort: 33081 }), /déjà utilisé/);
+  assert.throws(() => servers.setUdp(b.id, { listenPort: 12000, remotePort: 33081 }), /déjà utilisé/);
+  assert.throws(() => servers.setUdp(named.id, { listenPort: 12015, remotePort: 33081 }), /adresse IP/);
+  assert.equal(servers.suggestUdp(b.id).listenPort, 12012);
+  servers.save({ id: a.id, name: 'AH', link: JOIN });
+  assert.deepEqual(createRemoteServers({ file, createSource }).list()[0].udp, { listenPort: 12011, remotePort: 33648 });
+  servers.setUdp(a.id, null); assert.equal(servers.list()[0].udp, undefined);
+});
 
 test('Le lien « Join » est lu dans tous ses formats, quel que soit l’ordre des paramètres', () => {
   const want = 'http://5.135.137.138:28648';
@@ -95,6 +126,30 @@ test('Sur le site : ajout réservé à l’admin, visible au menu du Live, suivi
   };
   assert.equal((await until('ks_monza66')).cars[0].name, 'Ana');
   track = 'spa'; await until('spa');
+
+  // Flux UDP du même serveur : le Live passe au direct complet, avec commandes.
+  const command = (body, headers = admin) => send(base + '/api/live/command?source=' + id, 'POST', headers, body);
+  assert.equal((await command({ action: 'chat', message: 'x' })).status, 409, 'pas de commande sans flux UDP');
+  const plugin = dgram.createSocket('udp4'), got = [];
+  plugin.bind(0, '127.0.0.1'); await once(plugin, 'listening'); t.after(() => plugin.close());
+  const spare = dgram.createSocket('udp4'); spare.bind(0, '127.0.0.1'); await once(spare, 'listening');
+  const listenPort = spare.address().port; await new Promise(r => spare.close(r));
+  plugin.on('message', (buf, from) => { got.push(buf); if (buf[0] === 0xcc) plugin.send(session('mugello'), from.port, from.address); });
+  const setUdp = body => send(api + '/' + id + '/udp', 'POST', admin, body);
+  assert.equal((await setUdp({ enabled: true, listenPort: 80, remotePort: 33648 })).status, 400);
+  assert.equal((await setUdp({ enabled: true, listenPort: 12001, remotePort: 33648 })).status, 400, 'port de CM1');
+  assert.equal((await setUdp({ enabled: true, listenPort, remotePort: plugin.address().port })).status, 200);
+  const full = await until('mugello');
+  assert.equal(full.status.mode, 'acsp'); assert.equal(full.session.type, 'race');
+  assert.equal((await (await fetch(api, { headers: admin })).json()).servers[0].udpState.state, 'live');
+  assert.equal((await command({ action: 'chat', message: 'x' }, {})).status, 401);
+  assert.equal((await command({ action: 'kick', carId: 'a' })).status, 400);
+  assert.equal((await command({ action: 'chat', message: 'Bonjour' })).status, 200);
+  assert.equal((await command({ action: 'kick', carId: 3 })).status, 200);
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(got.some(b => b[0] === 0xcb && b[1] === 7)); assert.ok(got.some(b => b[0] === 0xce && b[1] === 3));
+  assert.equal((await setUdp({ enabled: false })).status, 200);
+  assert.equal((await until('spa')).status.mode, 'http-remote');
   assert.notEqual((await (await fetch(base + '/api/live/status')).json()).status.mode, 'http-remote', 'la source automatique reste CM1');
   assert.equal((await send(api + '/' + id, 'DELETE', admin)).status, 200);
   assert.match((await (await fetch(base + '/api/live/status?source=' + id)).json()).status.error, /Source inconnue/);

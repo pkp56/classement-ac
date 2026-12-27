@@ -70,6 +70,12 @@ AssettoHosting sur le Live »**. On y colle le lien « Join » et un nom ; la li
 est gardée dans `data/race-control-engine/live-servers.json` et prise en compte
 sans redémarrage (`remote-servers.js`, 5 serveurs au plus).
 
+Le bouton « Carte et commandes » y ajoute le flux UDP du serveur (plugin ACSP
+d'ACSM : « Add UDP Plugin »), reçu directement par le site : carte, vitesse, fil
+et commandes admin. Il faut rediriger un port UDP de la box vers le PC du site.
+Seuls les paquets venant de l'adresse du serveur sont lus. Sans paquet récent,
+la page revient à la lecture HTTP.
+
 **Ce mode est en lecture seule** : on n'a aucune autorisation sur ce serveur, donc
 pas de chat, pas de kick, pas de changement de session. Et le HTTP ne donnant pas
 les positions, il n'y a ni vitesse instantanée ni « live map » — mais les temps,
