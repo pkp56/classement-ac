@@ -55,7 +55,9 @@ function actionFor(method, routePath) {
   const p = String(routePath || '');
   if (/^\/events\/[^/]+$/.test(p) && method === 'DELETE') return 'event-delete';
   if (/^\/events\/[^/]+\/mods$/.test(p)) return method === 'DELETE' ? 'mods-unshare' : 'mods-share';
+  if (/^\/live-servers\/[^/]+$/.test(p) && method === 'DELETE') return 'live-server-remove';
   const rules = [
+    [/^\/live-servers$/, 'live-server'],
     [/^\/events$/, 'event-save'],
     [/^\/cut-lines$/, 'cut-lines'],
     [/^\/servers\/[^/]+\/start$/, 'start'],

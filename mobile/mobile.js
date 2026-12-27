@@ -26,7 +26,7 @@
     if(local.length<2&&!remote.length)return null;
     return [{id:'',name:'Source automatique'}]
       .concat(local.map(s=>({id:String(s.id),name:text(s.name)||String(s.id)})))
-      .concat(remote.map(s=>({id:String(s.index),name:(text(s.name)||'Serveur')+' · '+String(s.url||'').replace(/^https?:\/\//,'')})));
+      .concat(remote.map(s=>({id:String(s.index),name:(text(s.name)||'Serveur')+(s.named?'':' · '+String(s.url||'').replace(/^https?:\/\//,''))})));
   }
   function sourceSelectHtml(cfg,current){
     const options=sourceOptions(cfg);if(!options)return '';
