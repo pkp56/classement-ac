@@ -107,6 +107,22 @@ test('La source HTTP fabrique un instantané lisible depuis /INFO et /ENTRY', as
   assert.equal(snap.bestLaps[0].bestLap, '1:15.576');
 });
 
+test('Un serveur HTTP vide ne montre plus connectés les pilotes restés dans /ENTRY', async t => {
+  let info = { clients: 1 };
+  const server = http.createServer((req, res) => {
+    if (req.url === '/INFO' && !info) { res.statusCode = 500; return res.end(); }
+    res.end(req.url === '/INFO' ? JSON.stringify(info) : PRACTICE_HTML);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const source = new RemoteHttpSource({ url: `http://127.0.0.1:${server.address().port}` });
+  const connected = async next => { info = next; await source.poll(); return source.snapshot().cars.map(c => c.connected); };
+  assert.deepEqual(await connected({ clients: 1 }), [true, true]);
+  assert.deepEqual(await connected({ clients: 0 }), [false, false]);
+  assert.deepEqual(await connected(null), [true, true]); // /INFO muet : on ne conclut rien
+});
+
 test('Un serveur injoignable remonte une erreur sans casser l\'instantané', async () => {
   const source = new RemoteHttpSource({ url: 'http://127.0.0.1:1', intervalMs: 60000 });
   await source.poll();

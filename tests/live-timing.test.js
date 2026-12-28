@@ -270,3 +270,41 @@ test('Un elapsed ACSP constant dans les informations périodiques ne fait pas re
   for(let i=1;i<=4;i++){now+=10000;const info=sessionPacket(0);info[0]=EVENT.SESSION_INFO;c.handleDatagram(info,{});assert.equal(c.snapshot().session.elapsedMs,i*10000);}
  }finally{Date.now=real;}
 });
+
+function carInfo(carId, connected, name = '', model = 'lola') {
+  return Buffer.concat([u8(EVENT.CAR_INFO), u8(carId, connected ? 1 : 0), wstr(model), wstr('skin'), wstr(name), wstr(''), wstr(name ? '76561198000' + carId : '')]);
+}
+const versionPacket = () => u8(EVENT.VERSION, 4);
+
+test('Un redémarrage du serveur retire les pilotes de l’événement précédent, après archivage',()=>{
+ const c=new LiveTimingCollector({autoStart:false});c.socket={send(){}};const feed=buf=>c.handleDatagram(buf,{});
+ feed(versionPacket());feed(sessionPacket(50000));feed(connection(6,'Elouan',''));feed(carUpdate(6,0.5,50));
+ feed(lapCompleted(6,90000,0,[{id:6,lapMs:90000,laps:1}]));
+ let archived=null;c.on('beforeSessionChange',snap=>{archived=snap;});
+ feed(versionPacket());assert.equal(c.snapshot().cars.length,1);
+ feed(sessionPacket(50000)); // même index, chrono non remis à zéro
+ assert.equal(archived.cars[0].name,'Elouan');
+ assert.deepEqual(c.snapshot().cars,[]);
+ assert.equal(c.snapshot().storedTimes[0].name,'Elouan');assert.equal(c.snapshot().storedTimes[0].connected,false);
+ feed(connection(0,'Alice',''));feed(sessionPacket(55000));
+ assert.deepEqual(c.snapshot().cars.map(r=>r.name),['Alice']);
+});
+
+test('La version reçue au démarrage du site ne retire personne',()=>{
+ const c=new LiveTimingCollector({autoStart:false});c.socket={send(){}};c.startedAt=Date.now();
+ for(const buf of [sessionPacket(50000),connection(0,'Alice',''),versionPacket(),sessionPacket(55000)])c.handleDatagram(buf,{});
+ assert.deepEqual(c.snapshot().cars.map(r=>r.name),['Alice']);
+});
+
+test('Une voiture silencieuse est revérifiée auprès du serveur',()=>{
+ const sent=[],c=new LiveTimingCollector({autoStart:false});c.socket={send(b){sent.push([...b]);}};
+ const real=Date.now;let now=100000;Date.now=()=>now;
+ const asked=()=>sent.splice(0).filter(b=>b[0]===encode.getCarInfo(0)[0]).map(b=>b[1]);
+ try{
+  c.handleDatagram(sessionPacket(),{});c.handleDatagram(connection(0,'Alice',''),{});c.handleDatagram(connection(1,'Bob',''),{});
+  asked();now+=10000;c.handleDatagram(carUpdate(0,0.5,50),{});c.heartbeat();assert.deepEqual(asked(),[]);
+  now+=6000;c.heartbeat();assert.deepEqual(asked(),[1]);
+  c.handleDatagram(carInfo(1,true,'Bob'),{});assert.equal(c.snapshot().cars.filter(r=>r.connected).length,2);
+  c.handleDatagram(carInfo(1,false),{});assert.deepEqual(c.snapshot().cars.filter(r=>r.connected).map(r=>r.name),['Alice']);
+ }finally{Date.now=real;}
+});

@@ -20,6 +20,7 @@ test('Live : deux tableaux distincts, carte récente et archive sans tableau en 
  get('columnSettings').listeners.click({target:{dataset:{id:'driver',action:'up'}}});
  sandbox.__liveTest.render(live);assert.doesNotMatch(get('standings').innerHTML,/<th>Delta<\/th>/);assert.match(get('standings').innerHTML,/data-column="driver"[\s\S]*?data-column="position"/);assert.match(get('standings').innerHTML,/width:220px/);assert.match(storage['gdsp-live-columns-v1'],/220/);
  assert.match(get('trackMap').innerHTML,/cx="30.0" cy="50.0"/);assert.match(get('trackMap').innerHTML,/Alice/);assert.doesNotMatch(get('trackMap').innerHTML,/Bob/);
+ sandbox.__liveTest.render({...live,cars:live.cars.concat({name:'Voiture #3',driverIdentified:false,connected:false})});assert.equal(get('kDriversSub').textContent,'1 parti(s)');
  sandbox.__liveTest.history(true);sandbox.__liveTest.render(live);
  assert.equal(get('liveStandingsPanel').style.display,'none');assert.equal(get('liveSidebar').style.display,'none');assert.match(get('storedStandings').innerHTML,/Alice/);assert.match(get('storedStandings').innerHTML,/Bob/);
 });

@@ -249,7 +249,8 @@
     $('kSession').textContent = sessionLabel(d.session);
     $('kSessionSub').textContent = d.session.remaining ? 'reste ' + d.session.remaining : d.session.elapsed ? 'écoulé ' + d.session.elapsed : 'en attente';
     $('kDrivers').textContent = String((d.cars || []).filter(function (c) { return c.connected; }).length);
-    var others = (d.cars || []).length - (d.cars || []).filter(function (c) { return c.connected; }).length;
+    // Une place jamais occupée n'est pas un pilote parti.
+    var others = (d.cars || []).filter(function (c) { return !c.connected && c.driverIdentified !== false; }).length;
     $('kDriversSub').textContent = others > 0 ? others + ' parti(s)' : 'tous en piste';
     var best = (d.bestLaps || [])[0];
     $('kBest').textContent = best ? best.bestLap : '—';
