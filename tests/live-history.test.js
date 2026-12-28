@@ -116,6 +116,7 @@ test('routes : un push entre dans l\'historique, lisible par /api/live/sessions'
       LIVE_MIRROR_FILE: 'off',
       // Historique en fichier temporaire : le test ne touche ni base ni dépôt.
       LIVE_HISTORY_FILE: path.join(dir, 'history.json'),
+      RC_ENGINE_DIR: dir,
       DATABASE_URL: '',
       EVENTS_DATABASE_URL: ''
     }
