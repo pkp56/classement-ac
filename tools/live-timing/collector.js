@@ -29,6 +29,11 @@ const { parsePacket, encode, SESSION_TYPE } = require('./acsp');
 const {loadPitGeometry, updatePit} = require('./pit-detection');
 
 const STALE_AFTER_MS = 8000;      // plus de paquet depuis 8 s → liaison perdue
+// Une voiture en piste envoie sa position en continu : au-delà de ce silence, on
+// redemande au serveur si elle est toujours occupée.
+const SILENT_CAR_MS = 15000;
+// La version reçue juste après notre démarrage n'annonce pas un redémarrage du serveur.
+const STARTUP_GRACE_MS = 5000;
 const MAX_EVENTS = 60;
 const MAX_COLLISIONS = 30;
 
@@ -165,6 +170,7 @@ class LiveTimingCollector extends EventEmitter {
     this.driverSerial = 0;
     this.lapEpoch = 0;
     this.sessionObservedLaps = 0;
+    this.serverRestarted = false;
     this.state = {
       protocolVersion: null,
       serverName: null,
@@ -292,6 +298,12 @@ class LiveTimingCollector extends EventEmitter {
     // les 5 s maintient l'état live tant que le serveur répond, sans masquer
     // une véritable interruption (le statut dépend toujours des paquets reçus).
     this.requestSessionInfo();
+    // Un départ peut nous échapper (serveur coupé, paquet perdu) : la réponse
+    // CAR_INFO dit si la place est encore occupée.
+    const now = Date.now();
+    for (const car of this.state.cars.values()) {
+      if (car.connected && now - (car.lastUpdateAt || 0) > SILENT_CAR_MS) this.requestCarInfo(car.carId);
+    }
   }
 
   send(buf) {
@@ -344,6 +356,10 @@ class LiveTimingCollector extends EventEmitter {
     switch (typeName) {
       case 'version': {
         state.protocolVersion = payload.protocolVersion;
+        // acServer envoie sa version en démarrant. S'il a été coupé, il n'a pas
+        // annoncé le départ des pilotes : leurs places sont vidées à la séance
+        // qui suit, une fois la précédente archivée.
+        if (!this.startedAt || Date.now() - this.startedAt > STARTUP_GRACE_MS) this.serverRestarted = true;
         this.log('info', `acServer connecté (protocole ACSP v${payload.protocolVersion})`);
         break;
       }
@@ -355,9 +371,10 @@ class LiveTimingCollector extends EventEmitter {
         const previousElapsed = state.sessionElapsedMs;
         const restarted = previousElapsed != null && payload.elapsedMs + 2000 < previousElapsed;
         const trackChanged=!!(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||'')));
-        const changed = !state.session || previousIndex !== payload.sessionIndex || restarted || trackChanged;
+        const changed = !state.session || previousIndex !== payload.sessionIndex || restarted || trackChanged || this.serverRestarted;
         if(changed && state.session) this.emit('beforeSessionChange',this.snapshot());
         if(changed) { this.lapEpoch++; this.sessionObservedLaps = 0; }
+        if(this.serverRestarted) { state.cars.clear(); this.serverRestarted = false; }
         if(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||''))) this.savedTimes.clear();
         state.sessionElapsedMs = payload.elapsedMs;
         state.serverName = payload.serverName || state.serverName;

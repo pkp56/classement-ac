@@ -389,6 +389,9 @@ class RemoteHttpSource {
         this.lastInfoError = infoResult.error.message;
       }
       this.entry = parseEntryPage(entryRaw);
+      // /ENTRY garde les pilotes de la séance après leur départ : seul /INFO dit
+      // que le serveur est vide.
+      this.serverEmpty = infoResult.ok && !!this.info && this.info.clients === 0;
       this.lastOkAt = Date.now();
       this.lastError = null;
       this.lastErrorCode = null;
@@ -436,6 +439,7 @@ class RemoteHttpSource {
     const info = this.info || {};
     const entry = this.entry || { session: {}, cars: [] };
     const rows = buildStandings(entry);
+    if (this.serverEmpty) for (const row of rows) row.connected = false;
     const bestLaps = rows
       .filter(r => r.bestLapMs)
       .sort((a, b) => a.bestLapMs - b.bestLapMs)
