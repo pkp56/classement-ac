@@ -21,6 +21,11 @@ test('Live : deux tableaux distincts, carte récente et archive sans tableau en 
  sandbox.__liveTest.render(live);assert.doesNotMatch(get('standings').innerHTML,/<th>Delta<\/th>/);assert.match(get('standings').innerHTML,/data-column="driver"[\s\S]*?data-column="position"/);assert.match(get('standings').innerHTML,/width:220px/);assert.match(storage['gdsp-live-columns-v1'],/220/);
  assert.match(get('trackMap').innerHTML,/cx="30.0" cy="50.0"/);assert.match(get('trackMap').innerHTML,/Alice/);assert.doesNotMatch(get('trackMap').innerHTML,/Bob/);
  sandbox.__liveTest.render({...live,cars:live.cars.concat({name:'Voiture #3',driverIdentified:false,connected:false})});assert.equal(get('kDriversSub').textContent,'1 parti(s)');
+ const row=(name,model,bestLapMs,bestLap)=>({name,model,laps:1,connected:false,bestLapMs,bestLap});
+ const twice={...live,storedTimes:[row('Bob','alfa',null,null),row('Bob','lola',120119,'2:00.119'),row('bob ','alfa',116325,'1:56.325'),row('Carl','alfa',118000,'1:58.000')]};
+ sandbox.__liveTest.render(twice);assert.equal(get('storedCount').textContent,'2 pilotes');
+ assert.match(get('storedStandings').innerHTML,/1:56\.325[\s\S]*1:58\.000/);assert.doesNotMatch(get('storedStandings').innerHTML,/2:00\.119/);
+ sandbox.__liveTest.history(true);sandbox.__liveTest.render(twice);assert.match(get('storedStandings').innerHTML,/2:00\.119/);sandbox.__liveTest.history(false);
  sandbox.__liveTest.history(true);sandbox.__liveTest.render(live);
  assert.equal(get('liveStandingsPanel').style.display,'none');assert.equal(get('liveSidebar').style.display,'none');assert.match(get('storedStandings').innerHTML,/Alice/);assert.match(get('storedStandings').innerHTML,/Bob/);
 });

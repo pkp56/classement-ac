@@ -170,6 +170,9 @@ sur le même circuit avec les mêmes voitures. Un pilote en piste retrouve aussi
 tour si la séance est la même. Ces temps s'effacent quand le serveur change de
 circuit ou de voitures (liste lue place par place à chaque séance, en 15 s environ). Cela concerne CM1, CM2 et le flux UDP d'un serveur AssettoHosting.
 
+Le direct montre une seule ligne par pilote (même nom), celle de son meilleur
+tour ; l'historique des séances garde toutes les lignes.
+
 Le reste du direct ne survit pas à un redémarrage. **Une séance est archivée après observation d’un pilote connecté identifiable
 et d’un temps enregistré dans cette séance** (agent push, UDP local ou source
 HTTP). Une connexion seule ne suffit pas ; les temps hérités des séances
