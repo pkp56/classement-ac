@@ -21,12 +21,14 @@
  *   AC_SERVER_LABEL         nom affiché si acServer ne le fournit pas
  */
 
+const crypto = require('crypto');
 const dgram = require('dgram');
 const http = require('http');
 const https = require('https');
 const { EventEmitter } = require('events');
 const { parsePacket, encode, SESSION_TYPE } = require('./acsp');
 const {loadPitGeometry, updatePit} = require('./pit-detection');
+const { readSavedTimes, writeSavedTimes } = require('./saved-times');
 
 const STALE_AFTER_MS = 8000;      // plus de paquet depuis 8 s → liaison perdue
 // Une voiture en piste envoie sa position en continu : au-delà de ce silence, on
@@ -34,6 +36,11 @@ const STALE_AFTER_MS = 8000;      // plus de paquet depuis 8 s → liaison perdu
 const SILENT_CAR_MS = 15000;
 // La version reçue juste après notre démarrage n'annonce pas un redémarrage du serveur.
 const STARTUP_GRACE_MS = 5000;
+// Écart toléré entre deux débuts de séance pour reconnaître la même séance.
+const SAME_SESSION_MS = 10000;
+const RESUMED_FIELDS = ['laps', 'lastLapMs', 'lastLapCuts', 'bestLapMs', 'totalMs', 'topSpeedKmh', 'pitStops'];
+// Sans réponse à autant de relances (une par battement), la place suivante n'existe pas.
+const SCAN_RETRIES = 2;
 const MAX_EVENTS = 60;
 const MAX_COLLISIONS = 30;
 
@@ -146,6 +153,8 @@ class LiveTimingCollector extends EventEmitter {
       label: options.label || process.env.AC_SERVER_LABEL || 'Serveur Assetto Corsa',
       // Serveur distant : seuls les paquets venant de cette adresse sont lus.
       allowFrom: options.allowFrom || null,
+      // Fichier où garder les temps quand le site redémarre (facultatif).
+      savedTimesFile: options.savedTimesFile || null,
       autoStart: options.autoStart !== false
     };
     this.socket = null;
@@ -162,11 +171,17 @@ class LiveTimingCollector extends EventEmitter {
     this.pitGeometry = null;
     this.pitGeometryKey = null;
     this.reset();
+    this.pendingTimes = this.options.savedTimesFile ? readSavedTimes(this.options.savedTimesFile) : null;
+    this.timesOnDisk = !!this.pendingTimes; // à remplacer si le circuit a changé entre-temps
     if (this.options.autoStart) this.start();
   }
 
   reset() {
     this.savedTimes = new Map();
+    this.resumeCars = new Map();
+    this.timesModels = null;    // voitures du serveur quand ces temps ont été faits
+    this.serverModels = null;   // voitures du serveur en ce moment, une fois lues
+    this.carScan = null;
     this.driverSerial = 0;
     this.lapEpoch = 0;
     this.sessionObservedLaps = 0;
@@ -246,6 +261,96 @@ class LiveTimingCollector extends EventEmitter {
     return true;
   }
 
+  /** Temps relus au démarrage : repris dès que le serveur confirme le même circuit. */
+  restoreTimes(data) {
+    if (!data) return;
+    this.pendingTimes = data;
+    if (this.state.session) this.applyPendingTimes();
+  }
+
+  applyPendingTimes() {
+    const data = this.pendingTimes, state = this.state;
+    this.pendingTimes = null;
+    if (!data || data.track !== state.track || (data.trackConfig || '') !== (state.trackConfig || '')) return;
+    const restored = data.times.map(([key, row]) => {
+      // Sans identifiant Steam, « instance:3 » désignerait une autre voiture après redémarrage.
+      const [id, model] = JSON.parse(key);
+      return [id.startsWith('instance:') ? JSON.stringify(['instance:avant-' + crypto.randomUUID(), model]) : key, { ...row, lastToken: null }];
+    });
+    this.savedTimes = new Map([...restored, ...this.savedTimes]);
+    this.timesModels = Array.isArray(data.models) ? data.models : null;
+    // Même séance encore en cours : les pilotes en piste retrouvent aussi leur ligne.
+    if (data.sessionIndex === state.session.index && Math.abs(data.sessionStartedAt - state.sessionStartedAt) < SAME_SESSION_MS) {
+      this.resumeCars = new Map(data.cars.map(c => [JSON.stringify([c.guid, c.model]), c]));
+    }
+    this.checkModels();
+  }
+
+  /** Lit les voitures du serveur, place après place : chaque réponse demande la suivante. */
+  startCarScan() {
+    this.serverModels = null;
+    this.carScan = { next: 0, models: new Set(), silent: 0 };
+    this.send(encode.getCarInfo(0));
+  }
+
+  advanceCarScan(carId, model) {
+    const scan = this.carScan;
+    if (!scan || carId !== scan.next) return;
+    if (model) scan.models.add(model);
+    scan.next++; scan.silent = 0;
+    if (scan.next > 255) this.finishCarScan(); else this.send(encode.getCarInfo(scan.next));
+  }
+
+  continueCarScan() {
+    const scan = this.carScan;
+    if (!scan) return;
+    if (scan.silent++ < SCAN_RETRIES || !scan.models.size) this.send(encode.getCarInfo(scan.next));
+    else this.finishCarScan();
+  }
+
+  finishCarScan() {
+    this.serverModels = [...this.carScan.models].sort();
+    this.carScan = null;
+    this.checkModels();
+  }
+
+  /** Les temps ne valent que pour les mêmes voitures : sinon ils sont effacés. */
+  checkModels() {
+    const now = this.serverModels, before = this.timesModels;
+    if (!now) return;
+    if (before) {
+      if (JSON.stringify(before) !== JSON.stringify(now)) { this.savedTimes.clear(); this.resumeCars.clear(); }
+    } else {
+      // Liste d'avant inconnue (archive) : garder les voitures encore présentes.
+      for (const [key, row] of this.savedTimes) if (!now.includes(row.model)) this.savedTimes.delete(key);
+    }
+    this.timesModels = now;
+    this.saveTimes();
+  }
+
+  /** Rend ses temps de la séance à un pilote reconnu après un redémarrage du site. */
+  resumeCar(car) {
+    const key = JSON.stringify([car.guid, car.model]), saved = this.resumeCars.get(key);
+    if (!car.guid || !saved) return;
+    this.resumeCars.delete(key);
+    if (!car.lastLapMs) for (const field of RESUMED_FIELDS) if (saved[field] != null) car[field] = saved[field];
+  }
+
+  saveTimes() {
+    const file = this.options.savedTimesFile, state = this.state;
+    if (!file || !state.session || !state.track) return;
+    if (!this.savedTimes.size && !this.timesOnDisk) return;
+    this.timesOnDisk = true;
+    writeSavedTimes(file, {
+      track: state.track, trackConfig: state.trackConfig,
+      sessionIndex: state.session.index, sessionStartedAt: state.sessionStartedAt,
+      models: this.timesModels,
+      times: [...this.savedTimes],
+      cars: [...state.cars.values()].filter(c => c.connected && c.guid && c.lastLapMs)
+        .map(c => Object.fromEntries(['guid', 'model', ...RESUMED_FIELDS].map(f => [f, c[f] ?? null])))
+    });
+  }
+
   storedResults() {
     const active=new Set();for(const car of this.state.cars.values())if(car.connected){const key=this.resultKey(car);if(key)active.add(key);if(car.model)active.add(JSON.stringify(['instance:'+car.instance,car.model]));}
     return [...this.savedTimes.entries()].map(([key,row])=>({
@@ -298,6 +403,7 @@ class LiveTimingCollector extends EventEmitter {
     // les 5 s maintient l'état live tant que le serveur répond, sans masquer
     // une véritable interruption (le statut dépend toujours des paquets reçus).
     this.requestSessionInfo();
+    this.continueCarScan();
     // Un départ peut nous échapper (serveur coupé, paquet perdu) : la réponse
     // CAR_INFO dit si la place est encore occupée.
     const now = Date.now();
@@ -373,9 +479,9 @@ class LiveTimingCollector extends EventEmitter {
         const trackChanged=!!(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||'')));
         const changed = !state.session || previousIndex !== payload.sessionIndex || restarted || trackChanged || this.serverRestarted;
         if(changed && state.session) this.emit('beforeSessionChange',this.snapshot());
-        if(changed) { this.lapEpoch++; this.sessionObservedLaps = 0; }
+        if(changed) { this.lapEpoch++; this.sessionObservedLaps = 0; this.resumeCars.clear(); }
         if(this.serverRestarted) { state.cars.clear(); this.serverRestarted = false; }
-        if(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||''))) this.savedTimes.clear();
+        if(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||''))) { this.savedTimes.clear(); this.timesModels = null; }
         state.sessionElapsedMs = payload.elapsedMs;
         state.serverName = payload.serverName || state.serverName;
         state.track = payload.track || state.track;
@@ -408,6 +514,8 @@ class LiveTimingCollector extends EventEmitter {
           }
           this.log('session', `Session ${state.session.type} : ${state.session.name || state.track || ''}`);
         }
+        if (this.pendingTimes) this.applyPendingTimes();
+        if (changed) { this.saveTimes(); this.startCarScan(); }
         // Les positions temps réel n'arrivent que si on les demande.
         this.send(encode.setRealtimeInterval(this.options.realtimeMs));
         break;
@@ -435,6 +543,7 @@ class LiveTimingCollector extends EventEmitter {
         car.connected = false;
         if (payload.driverName) car.name = payload.driverName;
         this.log('driver', `${car.name || 'Pilote #' + payload.carId} quitte le serveur`, { carId: payload.carId });
+        this.saveTimes();
         break;
       }
       case 'car_info': {
@@ -455,6 +564,8 @@ class LiveTimingCollector extends EventEmitter {
           car.guid = payload.driverGuid;
         }
         car.connected = payload.isConnected;
+        if (car.connected) this.resumeCar(car);
+        this.advanceCarScan(payload.carId, payload.model);
         break;
       }
       case 'client_loaded': {
@@ -509,6 +620,7 @@ class LiveTimingCollector extends EventEmitter {
           if (!car.name) this.requestCarInfo(entry.carId);
         }
         if(this.rememberLap(author,payload.lapTimeMs,payload.cuts,payload.cars.find(e=>e.carId===payload.carId)?.laps))this.sessionObservedLaps++;
+        this.saveTimes();
         this.log('lap', `${author.name || 'Voiture #' + payload.carId} — tour ${fmtMs(payload.lapTimeMs)}${payload.cuts ? ' (coupures)' : ''}`, { carId: payload.carId });
         break;
       }
@@ -534,7 +646,8 @@ class LiveTimingCollector extends EventEmitter {
       }
       case 'error': {
         this.log('error', 'acServer : ' + payload.message);
-        this.error = payload.message;
+        // Demander une place qui n'existe pas n'est pas une panne du serveur.
+        if (!this.carScan) this.error = payload.message;
         break;
       }
       default:

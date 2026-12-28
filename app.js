@@ -874,7 +874,7 @@ function getSavedLiveServers(){
         let udp=null;
         if(s.udp){
           const {LiveTimingCollector}=require('./tools/live-timing/collector'),host=new URL(s.url).hostname;
-          udp=new LiveTimingCollector({host,allowFrom:host,pluginPort:s.udp.remotePort,listenPort:s.udp.listenPort,httpUrl:'',label:s.name,autoStart:false});
+          udp=new LiveTimingCollector({host,allowFrom:host,pluginPort:s.udp.remotePort,listenPort:s.udp.listenPort,httpUrl:'',label:s.name,autoStart:false,savedTimesFile:liveTimesFile(s.id)});
           udp.on('event',entry=>broadcastLive('log',entry,s.id));
           udp.on('beforeSessionChange',snap=>recordLiveHistory(snap,s.id));
           udp.on('packet',packet=>{if(LIVE_HISTORY_PACKETS.includes(packet.typeName))recordLiveHistory(udp.snapshot(),s.id,packet.typeName==='lap_completed'||packet.typeName==='closed_connection')});
@@ -885,6 +885,17 @@ function getSavedLiveServers(){
     if(liveTimingEnabled())savedLiveServers.start();
   }
   return savedLiveServers;
+}
+// Temps du Live, relus après un redémarrage du site (dossier privé, identifiants Steam).
+function liveTimesFile(id){return path.join(rcEngineDir(),'live-times-'+id+'.json')}
+// Première fois sans fichier : reprendre la dernière séance archivée de ce serveur.
+async function recoverLiveTimes(collector,source){
+  if(!liveTimingEnabled()||fs.existsSync(liveTimesFile(source)))return;
+  try{
+    const store=await getLiveHistory();if(!store)return;
+    const last=(await store.list(50)).find(row=>(row.archive_source||row.snapshot?.archiveSource)===source);
+    if(last)collector.restoreTimes(require('./tools/live-timing/saved-times').timesFromArchive(await store.get(last.id)));
+  }catch(e){console.error('live-timing: temps archivés non repris —',e.message)}
 }
 function rcEngineDir(){return process.env.RC_ENGINE_DIR?path.resolve(process.env.RC_ENGINE_DIR):path.join(ROOT,'data','race-control-engine')}
 // Capture enregistrée d'un serveur que le site ne peut pas joindre directement
@@ -959,7 +970,8 @@ function getLivePush(){
 function getLiveTiming(){
   if(!liveTiming){
     const {LiveTimingCollector}=require('./tools/live-timing/collector');
-    liveTiming=new LiveTimingCollector();
+    liveTiming=new LiveTimingCollector({savedTimesFile:liveTimesFile('local1')});
+    recoverLiveTimes(liveTiming,'local1');
     liveTiming.on('event',entry=>broadcastLive('log',entry,'local1'));
     liveTiming.on('beforeSessionChange',snap=>recordLiveHistory(snap,'local1'));
     liveTiming.on('packet',packet=>{if(['lap_completed','new_session','session_info','new_connection','car_info','closed_connection'].includes(packet.typeName))recordLiveHistory(liveTiming.snapshot(),'local1',packet.typeName==='lap_completed'||packet.typeName==='closed_connection')});
@@ -978,7 +990,8 @@ function getSecondLiveTiming(){
   const cfg=secondLiveConfig();if(!cfg)return null;
   if(!liveTimingSecond){
     const {LiveTimingCollector}=require('./tools/live-timing/collector');
-    liveTimingSecond=new LiveTimingCollector(cfg);
+    liveTimingSecond=new LiveTimingCollector({...cfg,savedTimesFile:liveTimesFile('local2')});
+    recoverLiveTimes(liveTimingSecond,'local2');
     liveTimingSecond.on('event',entry=>broadcastLive('log',entry,'local2'));
     liveTimingSecond.on('beforeSessionChange',snap=>recordLiveHistory(snap,'local2'));
     liveTimingSecond.on('packet',packet=>{if(['lap_completed','new_session','session_info','new_connection','car_info','closed_connection'].includes(packet.typeName))recordLiveHistory(liveTimingSecond.snapshot(),'local2',packet.typeName==='lap_completed'||packet.typeName==='closed_connection')});

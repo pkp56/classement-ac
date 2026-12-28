@@ -211,7 +211,7 @@ test('Archives des deux collecteurs : sources isolées et boucle conservée',asy
  async function freeUdp(){const s=dgram.createSocket('udp4');s.bind(0,'127.0.0.1');await once(s,'listening');const port=s.address().port;await new Promise(r=>s.close(r));return port;}
  const p1=await freeUdp();let p2=await freeUdp();while(p2===p1)p2=await freeUdp();
  const reservation=http.createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');const port=reservation.address().port;await new Promise(r=>reservation.close(r));
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gdsp-two-history-'));const child=spawn(process.execPath,['app.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(port),LIVE_TIMING_ENABLED:'1',LIVE_HISTORY_FILE:path.join(dir,'history.json'),DATABASE_URL:'',LIVE_MIRROR_FILE:'off',AC_LISTEN_PORT:String(p1),AC_PLUGIN_PORT:'1',AC_SECOND_LISTEN_PORT:String(p2),AC_SECOND_PLUGIN_PORT:'2',AC_SECOND_HTTP_URL:''}});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gdsp-two-history-'));const child=spawn(process.execPath,['app.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(port),LIVE_TIMING_ENABLED:'1',LIVE_HISTORY_FILE:path.join(dir,'history.json'),RC_ENGINE_DIR:dir,DATABASE_URL:'',LIVE_MIRROR_FILE:'off',AC_LISTEN_PORT:String(p1),AC_PLUGIN_PORT:'1',AC_SECOND_LISTEN_PORT:String(p2),AC_SECOND_PLUGIN_PORT:'2',AC_SECOND_HTTP_URL:''}});
  t.after(()=>{child.kill();fs.rmSync(dir,{recursive:true,force:true});});
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Démarrage trop long')),15000);child.stdout.on('data',v=>{if(String(v).includes('démarré')){clearTimeout(timeout);resolve();}});child.once('exit',()=>{clearTimeout(timeout);reject(Error('Serveur arrêté'));});});
  const udp=dgram.createSocket('udp4');t.after(()=>udp.close());const send=(buf,port)=>new Promise((resolve,reject)=>udp.send(buf,port,'127.0.0.1',e=>e?reject(e):resolve()));
@@ -302,7 +302,7 @@ test('Une voiture silencieuse est revérifiée auprès du serveur',()=>{
  const asked=()=>sent.splice(0).filter(b=>b[0]===encode.getCarInfo(0)[0]).map(b=>b[1]);
  try{
   c.handleDatagram(sessionPacket(),{});c.handleDatagram(connection(0,'Alice',''),{});c.handleDatagram(connection(1,'Bob',''),{});
-  asked();now+=10000;c.handleDatagram(carUpdate(0,0.5,50),{});c.heartbeat();assert.deepEqual(asked(),[]);
+  c.carScan=null;asked();now+=10000;c.handleDatagram(carUpdate(0,0.5,50),{});c.heartbeat();assert.deepEqual(asked(),[]);
   now+=6000;c.heartbeat();assert.deepEqual(asked(),[1]);
   c.handleDatagram(carInfo(1,true,'Bob'),{});assert.equal(c.snapshot().cars.filter(r=>r.connected).length,2);
   c.handleDatagram(carInfo(1,false),{});assert.deepEqual(c.snapshot().cars.filter(r=>r.connected).map(r=>r.name),['Alice']);
