@@ -23,6 +23,9 @@ test('Live : deux tableaux distincts, carte récente et archive sans tableau en 
  sandbox.__liveTest.render({...live,cars:live.cars.concat({name:'Voiture #3',driverIdentified:false,connected:false})});assert.equal(get('kDriversSub').textContent,'1 parti(s)');
  const row=(name,model,bestLapMs,bestLap)=>({name,model,laps:1,connected:false,bestLapMs,bestLap});
  const twice={...live,storedTimes:[row('Bob','alfa',null,null),row('Bob','lola',120119,'2:00.119'),row('bob ','alfa',116325,'1:56.325'),row('Carl','alfa',118000,'1:58.000')]};
+ sandbox.__liveTest.render(twice);assert.equal(get('kBest').textContent,'1:56.325');assert.equal(get('kBestSub').textContent,'bob  · 1 tour');
+ sandbox.__liveTest.render({...twice,bestLaps:[{name:'Alice',bestLap:'1:55.000',bestLapMs:115000,laps:3}]});assert.equal(get('kBest').textContent,'1:55.000');assert.equal(get('kBestSub').textContent,'Alice · 3 tours');
+ sandbox.__liveTest.render(live);assert.equal(get('kBest').textContent,'—');assert.equal(get('kBestSub').textContent,'personne');
  sandbox.__liveTest.render(twice);assert.equal(get('storedCount').textContent,'2 pilotes');
  assert.match(get('storedStandings').innerHTML,/1:56\.325[\s\S]*1:58\.000/);assert.doesNotMatch(get('storedStandings').innerHTML,/2:00\.119/);
  sandbox.__liveTest.history(true);sandbox.__liveTest.render(twice);assert.match(get('storedStandings').innerHTML,/2:00\.119/);sandbox.__liveTest.history(false);

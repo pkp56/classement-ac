@@ -252,9 +252,12 @@
     // Une place jamais occupée n'est pas un pilote parti.
     var others = (d.cars || []).filter(function (c) { return !c.connected && c.driverIdentified !== false; }).length;
     $('kDriversSub').textContent = others > 0 ? others + ' parti(s)' : 'tous en piste';
-    var best = (d.bestLaps || [])[0];
+    // Temps conservés compris : le record reste affiché après le départ du pilote.
+    var best = (d.bestLaps || []).concat(d.storedTimes || []).reduce(function (a, b) {
+      return b.bestLapMs > 0 && (!a || b.bestLapMs < a.bestLapMs) ? b : a;
+    }, null);
     $('kBest').textContent = best ? best.bestLap : '—';
-    $('kBestSub').textContent = best ? best.name + ' · ' + best.laps + ' tours' : 'personne';
+    $('kBestSub').textContent = best ? best.name + ' · ' + best.laps + (best.laps > 1 ? ' tours' : ' tour') : 'personne';
     $('kWeather').textContent = d.server && d.server.weather ? d.server.weather : (d.server && d.server.ambientTemp != null ? d.server.ambientTemp + '°C' : '—');
     $('kTemp').textContent = d.server && d.server.roadTemp != null ? 'air ' + d.server.ambientTemp + '° / piste ' + d.server.roadTemp + '°' : '—';
 
