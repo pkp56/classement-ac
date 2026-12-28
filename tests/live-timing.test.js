@@ -302,7 +302,7 @@ test('Une voiture silencieuse est revérifiée auprès du serveur',()=>{
  const asked=()=>sent.splice(0).filter(b=>b[0]===encode.getCarInfo(0)[0]).map(b=>b[1]);
  try{
   c.handleDatagram(sessionPacket(),{});c.handleDatagram(connection(0,'Alice',''),{});c.handleDatagram(connection(1,'Bob',''),{});
-  asked();now+=10000;c.handleDatagram(carUpdate(0,0.5,50),{});c.heartbeat();assert.deepEqual(asked(),[]);
+  c.carScan=null;asked();now+=10000;c.handleDatagram(carUpdate(0,0.5,50),{});c.heartbeat();assert.deepEqual(asked(),[]);
   now+=6000;c.heartbeat();assert.deepEqual(asked(),[1]);
   c.handleDatagram(carInfo(1,true,'Bob'),{});assert.equal(c.snapshot().cars.filter(r=>r.connected).length,2);
   c.handleDatagram(carInfo(1,false),{});assert.deepEqual(c.snapshot().cars.filter(r=>r.connected).map(r=>r.name),['Alice']);

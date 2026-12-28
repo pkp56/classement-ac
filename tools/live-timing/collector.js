@@ -39,6 +39,8 @@ const STARTUP_GRACE_MS = 5000;
 // Écart toléré entre deux débuts de séance pour reconnaître la même séance.
 const SAME_SESSION_MS = 10000;
 const RESUMED_FIELDS = ['laps', 'lastLapMs', 'lastLapCuts', 'bestLapMs', 'totalMs', 'topSpeedKmh', 'pitStops'];
+// Sans réponse à autant de relances (une par battement), la place suivante n'existe pas.
+const SCAN_RETRIES = 2;
 const MAX_EVENTS = 60;
 const MAX_COLLISIONS = 30;
 
@@ -177,6 +179,9 @@ class LiveTimingCollector extends EventEmitter {
   reset() {
     this.savedTimes = new Map();
     this.resumeCars = new Map();
+    this.timesModels = null;    // voitures du serveur quand ces temps ont été faits
+    this.serverModels = null;   // voitures du serveur en ce moment, une fois lues
+    this.carScan = null;
     this.driverSerial = 0;
     this.lapEpoch = 0;
     this.sessionObservedLaps = 0;
@@ -273,10 +278,54 @@ class LiveTimingCollector extends EventEmitter {
       return [id.startsWith('instance:') ? JSON.stringify(['instance:avant-' + crypto.randomUUID(), model]) : key, { ...row, lastToken: null }];
     });
     this.savedTimes = new Map([...restored, ...this.savedTimes]);
+    this.timesModels = Array.isArray(data.models) ? data.models : null;
     // Même séance encore en cours : les pilotes en piste retrouvent aussi leur ligne.
     if (data.sessionIndex === state.session.index && Math.abs(data.sessionStartedAt - state.sessionStartedAt) < SAME_SESSION_MS) {
       this.resumeCars = new Map(data.cars.map(c => [JSON.stringify([c.guid, c.model]), c]));
     }
+    this.checkModels();
+  }
+
+  /** Lit les voitures du serveur, place après place : chaque réponse demande la suivante. */
+  startCarScan() {
+    this.serverModels = null;
+    this.carScan = { next: 0, models: new Set(), silent: 0 };
+    this.send(encode.getCarInfo(0));
+  }
+
+  advanceCarScan(carId, model) {
+    const scan = this.carScan;
+    if (!scan || carId !== scan.next) return;
+    if (model) scan.models.add(model);
+    scan.next++; scan.silent = 0;
+    if (scan.next > 255) this.finishCarScan(); else this.send(encode.getCarInfo(scan.next));
+  }
+
+  continueCarScan() {
+    const scan = this.carScan;
+    if (!scan) return;
+    if (scan.silent++ < SCAN_RETRIES || !scan.models.size) this.send(encode.getCarInfo(scan.next));
+    else this.finishCarScan();
+  }
+
+  finishCarScan() {
+    this.serverModels = [...this.carScan.models].sort();
+    this.carScan = null;
+    this.checkModels();
+  }
+
+  /** Les temps ne valent que pour les mêmes voitures : sinon ils sont effacés. */
+  checkModels() {
+    const now = this.serverModels, before = this.timesModels;
+    if (!now) return;
+    if (before) {
+      if (JSON.stringify(before) !== JSON.stringify(now)) { this.savedTimes.clear(); this.resumeCars.clear(); }
+    } else {
+      // Liste d'avant inconnue (archive) : garder les voitures encore présentes.
+      for (const [key, row] of this.savedTimes) if (!now.includes(row.model)) this.savedTimes.delete(key);
+    }
+    this.timesModels = now;
+    this.saveTimes();
   }
 
   /** Rend ses temps de la séance à un pilote reconnu après un redémarrage du site. */
@@ -295,6 +344,7 @@ class LiveTimingCollector extends EventEmitter {
     writeSavedTimes(file, {
       track: state.track, trackConfig: state.trackConfig,
       sessionIndex: state.session.index, sessionStartedAt: state.sessionStartedAt,
+      models: this.timesModels,
       times: [...this.savedTimes],
       cars: [...state.cars.values()].filter(c => c.connected && c.guid && c.lastLapMs)
         .map(c => Object.fromEntries(['guid', 'model', ...RESUMED_FIELDS].map(f => [f, c[f] ?? null])))
@@ -353,6 +403,7 @@ class LiveTimingCollector extends EventEmitter {
     // les 5 s maintient l'état live tant que le serveur répond, sans masquer
     // une véritable interruption (le statut dépend toujours des paquets reçus).
     this.requestSessionInfo();
+    this.continueCarScan();
     // Un départ peut nous échapper (serveur coupé, paquet perdu) : la réponse
     // CAR_INFO dit si la place est encore occupée.
     const now = Date.now();
@@ -430,7 +481,7 @@ class LiveTimingCollector extends EventEmitter {
         if(changed && state.session) this.emit('beforeSessionChange',this.snapshot());
         if(changed) { this.lapEpoch++; this.sessionObservedLaps = 0; this.resumeCars.clear(); }
         if(this.serverRestarted) { state.cars.clear(); this.serverRestarted = false; }
-        if(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||''))) this.savedTimes.clear();
+        if(state.track && payload.track && (state.track!==payload.track || (state.trackConfig||'')!==(payload.trackConfig||''))) { this.savedTimes.clear(); this.timesModels = null; }
         state.sessionElapsedMs = payload.elapsedMs;
         state.serverName = payload.serverName || state.serverName;
         state.track = payload.track || state.track;
@@ -464,7 +515,7 @@ class LiveTimingCollector extends EventEmitter {
           this.log('session', `Session ${state.session.type} : ${state.session.name || state.track || ''}`);
         }
         if (this.pendingTimes) this.applyPendingTimes();
-        if (changed) this.saveTimes();
+        if (changed) { this.saveTimes(); this.startCarScan(); }
         // Les positions temps réel n'arrivent que si on les demande.
         this.send(encode.setRealtimeInterval(this.options.realtimeMs));
         break;
@@ -514,6 +565,7 @@ class LiveTimingCollector extends EventEmitter {
         }
         car.connected = payload.isConnected;
         if (car.connected) this.resumeCar(car);
+        this.advanceCarScan(payload.carId, payload.model);
         break;
       }
       case 'client_loaded': {
@@ -594,7 +646,8 @@ class LiveTimingCollector extends EventEmitter {
       }
       case 'error': {
         this.log('error', 'acServer : ' + payload.message);
-        this.error = payload.message;
+        // Demander une place qui n'existe pas n'est pas une panne du serveur.
+        if (!this.carScan) this.error = payload.message;
         break;
       }
       default:

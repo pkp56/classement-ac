@@ -82,3 +82,49 @@ test('La dernière archive du même circuit peut être reprise, avant ou après 
   assert.deepEqual(stored(other), []);
   assert.equal(timesFromArchive({ track: 'horsma', snapshot: { cars: [] } }), null);
 });
+
+// Serveur simulé : répond aux demandes CAR_INFO pour ses places, se tait au-delà.
+function serve(c, models) {
+  c.socket = { send(buf) {
+    if (buf.length !== 2 || buf[0] !== 0xc9 || buf[1] >= models.length) return;
+    c.apply({ typeName: 'car_info', payload: { carId: buf[1], model: models[buf[1]], isConnected: false } });
+  } };
+  return c;
+}
+const beats = c => { for (let i = 0; i < 3; i++) c.heartbeat(); return c; };
+const restart = { typeName: 'version', payload: { protocolVersion: 4 } };
+
+test('Même circuit : les temps restent avec les mêmes voitures, s’effacent si elles changent', t => {
+  const { start } = setup(t);
+  const c = serve(start(), ['skoda', 'bx', 'skoda']);
+  beats(c.feed(session(1000)));
+  assert.deepEqual(c.serverModels, ['bx', 'skoda']);
+  c.feed(join(0, 'Alice', '111111'), lap(0, 90000, 1), leave(0, 'Alice', '111111'));
+  serve(c, ['bx', 'skoda']); beats(c.feed(restart, session(500)));
+  assert.deepEqual(stored(c), [['Alice', 1, 90000, false]]);
+  // Site relancé : mêmes voitures, puis voitures changées pendant l'arrêt.
+  assert.equal(stored(beats(serve(start(), ['skoda', 'bx']).feed(session(2000)))).length, 1);
+  assert.deepEqual(stored(beats(serve(start(), ['skoda']).feed(session(2000)))), []);
+  assert.deepEqual(stored(beats(serve(start(), ['skoda', 'bx']).feed(session(2000)))), []);
+});
+
+test('Serveur relancé avec une autre voiture sur le même circuit : temps effacés sans redémarrer le site', t => {
+  const { start } = setup(t);
+  const c = serve(start(), ['skoda']);
+  beats(c.feed(session(1000)));
+  c.feed(join(0, 'Alice', '111111'), lap(0, 90000, 1));
+  let archived = null; c.on('beforeSessionChange', snap => { archived = snap; });
+  serve(c, ['bx']); beats(c.feed(restart, session(500)));
+  assert.deepEqual(stored(c), []);
+  assert.equal(archived.storedTimes.length, 1);
+});
+
+test('Sans réponse sur les voitures, les temps restent ; une archive ne garde que les voitures présentes', t => {
+  const { start } = setup(t);
+  start(session(1000), join(0, 'Alice', '111111'), lap(0, 90000, 1));
+  assert.equal(stored(beats(start(session(2000)))).length, 1);
+  const row = model => ({ name: 'P ' + model, model, laps: 1, averageLapMs: 90000 });
+  const c = beats(serve(start(), ['skoda']).feed(session(1000, 'autre')));
+  c.restoreTimes(timesFromArchive({ track: 'autre', track_config: 'club', snapshot: { storedTimes: [row('skoda'), row('bx')] } }));
+  assert.deepEqual(stored(c).map(r => r[0]), ['P skoda']);
+});

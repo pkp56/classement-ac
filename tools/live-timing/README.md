@@ -166,9 +166,9 @@ Notes pratiques :
 Les « Temps conservés » du Live survivent à un redémarrage du site : ils sont
 écrits à chaque tour dans `live-times-<serveur>.json`, dans
 `data/race-control-engine` (dossier privé), et relus si le serveur est toujours
-sur le même circuit. Un pilote en piste retrouve aussi son dernier et son meilleur
+sur le même circuit avec les mêmes voitures. Un pilote en piste retrouve aussi son dernier et son meilleur
 tour si la séance est la même. Ces temps s'effacent quand le serveur change de
-circuit. Cela concerne CM1, CM2 et le flux UDP d'un serveur AssettoHosting.
+circuit ou de voitures (liste lue place par place à chaque séance, en 15 s environ). Cela concerne CM1, CM2 et le flux UDP d'un serveur AssettoHosting.
 
 Le reste du direct ne survit pas à un redémarrage. **Une séance est archivée après observation d’un pilote connecté identifiable
 et d’un temps enregistré dans cette séance** (agent push, UDP local ou source
@@ -184,7 +184,7 @@ Sur la page `/live-timing`, le panneau **« Historique des séances »** liste
 les séances les plus récentes ; « Ouvrir » montre les temps conservés
 (bandeau « Archives »), « Retour au direct » revient au flux temps réel.
 La moyenne des temps conservés porte sur les tours effectivement reçus, y compris
-les tours avec coupures, par pilote et voiture depuis l'arrivée sur ce circuit.
+les tours avec coupures, par pilote et voiture depuis l'arrivée sur ce circuit avec ces voitures.
 Les anciennes archives sans moyenne affichent « — ». Dans le classement direct,
 le menu de colonnes permet de choisir les colonnes visibles. Faire glisser un
 en-tête pour le déplacer ou son bord droit pour le redimensionner ; les flèches
