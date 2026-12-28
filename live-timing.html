@@ -580,9 +580,21 @@
     $('trackMap').innerHTML=html+'</svg><div class="timing-hint admin-only">Position ACSP récente sur la ligne AI locale. Les positions non reçues ne sont pas affichées.</div>';
   }
 
+  // Direct : une seule ligne par pilote, celle de son meilleur tour. Les archives gardent tout.
+  function bestPerDriver(rows) {
+    var best = new Map(), unnamed = [];
+    rows.forEach(function (c) {
+      var name = String(c.name || '').trim().toLowerCase();
+      if (!name) { unnamed.push(c); return; }
+      var kept = best.get(name);
+      if (!kept || (c.bestLapMs || Infinity) < (kept.bestLapMs || Infinity)) best.set(name, c);
+    });
+    return Array.from(best.values()).concat(unnamed);
+  }
+
   function renderStored(d) {
     var rows = Array.isArray(d.storedTimes) ? d.storedTimes : (Array.isArray(d.cars) ? d.cars.filter(function(c){return c.laps > 0 || c.bestLapMs;}) : []);
-    if (!viewingHistory) rows = rows.filter(function(c){return c.connected === false;});
+    if (!viewingHistory) rows = bestPerDriver(rows.filter(function(c){return c.connected === false;}));
     $('storedCount').textContent = rows.length + (rows.length > 1 ? ' pilotes' : ' pilote');
     if (!rows.length) { $('storedStandings').innerHTML = '<div class="empty">Aucun temps conservé pour le moment.</div>'; return; }
     rows = rows.slice().sort(function(a,b){return (a.bestLapMs||Infinity)-(b.bestLapMs||Infinity);});
