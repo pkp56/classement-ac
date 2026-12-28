@@ -5,15 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Télémétrie & BoP — GDSP</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23102a32%22 width=%22100%22 height=%22100%22/><text y=%2276%22 x=%2210%22 font-size=%2272%22 fill=%22%23d8a347%22>G</text></svg>">
+<link rel="icon" href="/assets/logo.png">
 <style>
   :root{--ink:#102a32;--ink-2:#173a45;--cream:#f4ecd8;--paper:#f8f2e4;--red:#9c3021;--gold:#cd9a42;--line:#bdb09a;--green:#3b6341;--grey:#6d726c}
   *{box-sizing:border-box}
   body{margin:0;background:#e9e0cb;color:var(--ink);font-family:Arial,sans-serif}
   header{background:var(--ink);color:var(--cream);border-bottom:5px solid #a33426}
   .top{max-width:1400px;margin:auto;display:flex;align-items:center;gap:20px;padding:12px 26px;flex-wrap:wrap}
-  .brand{font-family:Georgia,serif;font-weight:bold;font-size:19px;letter-spacing:2px;border:2px solid #e4d9c1;padding:6px 10px;text-decoration:none;color:var(--cream)}
-  .brand span{color:#d59c43}
+  /* Même logo que l'accueil du site (index.html, assets/site.css). */
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#e7dec9}
+  .brand img{width:42px;height:48px;object-fit:contain;display:block}
+  .brand span{font-size:9px;font-weight:bold;letter-spacing:1px;line-height:1.4}
   .top h1{font-family:Impact,'Arial Narrow',sans-serif;font-size:20px;letter-spacing:1.4px;margin:0;font-weight:normal;text-transform:uppercase}
   .top .meta{margin-left:auto;display:flex;gap:14px;align-items:center;font-size:11px;letter-spacing:1.2px;color:#cfc6b0;flex-wrap:wrap}
   .top a.nav{color:#cfc6b0;text-decoration:none;border-bottom:1px solid #57696c}
@@ -71,7 +73,7 @@
 <body>
 <header>
   <div class="top">
-    <a class="brand" href="/">GD<span>SP</span></a>
+    <a class="brand" href="/" aria-label="GDSP, accueil du site"><img src="/assets/logo.png" alt="" width="42" height="48"><span>GENTLEMEN<br>DRIVERS<br>PROJECT</span></a>
     <h1>Télémétrie &amp; Balance of Performance</h1>
     <div class="meta">
       <span id="stateText">Connexion…</span>
