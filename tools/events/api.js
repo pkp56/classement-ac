@@ -48,11 +48,13 @@ function defaultGlobalCoefForKind(kind) {
   return Object.hasOwn(EVENT_KIND_META, kind) ? EVENT_KIND_META[kind].globalCoef : 1.0;
 }
 // Le poids Global dépend uniquement de la sorte d'événement. D'anciens événements
-// gardent un coefficient saisi à la main : il est ignoré, sauf pour les archives,
-// qui conservent le poids qu'elles avaient pendant leur saison.
+// gardent un coefficient saisi à la main : il est ignoré. Une archive prend le poids
+// de sa catégorie d'origine ; sans catégorie d'origine, elle garde le poids enregistré.
 function withKindCoef(kind, pointsConfig) {
-  if (!pointsConfig || typeof pointsConfig !== 'object' || kind === 'archive' || !Object.hasOwn(EVENT_KIND_META, kind)) return pointsConfig;
-  return Object.assign({}, pointsConfig, { globalCoef: defaultGlobalCoefForKind(kind) });
+  if (!pointsConfig || typeof pointsConfig !== 'object') return pointsConfig;
+  const source = kind === 'archive' ? pointsConfig.originalKind : kind;
+  if (source === 'archive' || !Object.hasOwn(EVENT_KIND_META, String(source))) return pointsConfig;
+  return Object.assign({}, pointsConfig, { globalCoef: defaultGlobalCoefForKind(source) });
 }
 function normalizeEventRow(row) {
   return row ? Object.assign({}, row, { points_config: withKindCoef(row.kind, row.points_config) }) : null;

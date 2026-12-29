@@ -2532,7 +2532,7 @@ function renderEventsAdmin(){
         <select id="evinfo-kind" data-nodirty aria-label="Sorte d’événement" onchange="changeCurrentEventKind(this.value)">
           ${EVENT_KINDS.map(k=>`<option value="${k.id}" ${(eventContext.kind||'championship')===k.id?'selected':''}>${esc(k.label)}${k.id==='archive'?' (saison terminée)':` — poids Global ×${formatGlobalCoef(k.coef)}`}</option>`).join('')}
         </select>
-        <small>Modifie immédiatement le type affiché et le poids dans le classement Global.${eventContext.kind==='archive'?` Saison archivée : poids conservé ×${formatGlobalCoef(eventGlobalWeight({kind:'archive',points_config:pointsConfig()}))}.`:''}</small>
+        <small>Modifie immédiatement le type affiché et le poids dans le classement Global.${eventContext.kind==='archive'?` Saison archivée : poids de sa catégorie d’origine ×${formatGlobalCoef(eventGlobalWeight({kind:'archive',points_config:pointsConfig()}))}.`:''}</small>
       </label>
       <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer" data-edtab="infos"${edTabAttr('infos')}>
         <input id="evinfo-no-commission" type="checkbox" ${rawInfo.noCommission||NO_COMMISSION_KINDS.has(eventContext.kind)?'checked':''} ${NO_COMMISSION_KINDS.has(eventContext.kind)?'disabled':''} style="width:auto;margin:0">

@@ -611,17 +611,19 @@ test('Sortes endurance, cup, fiesta et trackday : init SQL, création et changem
     assert.equal(stored.points_config.globalCoef, expectedCoef);
   }
 
-  // Un ancien coefficient saisi à la main est ignoré, à la création comme à la lecture ; une archive garde le sien.
+  // Un ancien coefficient saisi à la main est ignoré, à la création comme à la lecture ; une archive suit sa catégorie d'origine, si elle est connue.
   const forced = await harness.call('post', '/api/events', { headers: auth, body: { slug: 'cup-forcee', name: 'Cup forcée', kind: 'cup', pointsConfig: { globalCoef: 0.5 } } });
   assert.equal(forced.statusCode, 200);
   assert.equal(pool.rows.find(r => r.slug === 'cup-forcee').points_config.globalCoef, 0.75);
   pool.rows.push({ slug: 'cup-ancienne', name: 'Ancienne', kind: 'cup', points_config: { globalCoef: 0.5, polePoints: 2 }, data: {} });
   pool.rows.push({ slug: 'open-archive', name: 'Archive', kind: 'archive', points_config: { globalCoef: 0.5, originalKind: 'annual' }, data: {} });
+  pool.rows.push({ slug: 'archive-inconnue', name: 'Archive 2', kind: 'archive', points_config: { globalCoef: 0.5 }, data: {} });
+  assert.equal((await store.get('archive-inconnue')).points_config.globalCoef, 0.5);
   assert.deepEqual((await store.get('cup-ancienne')).points_config, { globalCoef: 0.75, polePoints: 2 });
-  assert.equal((await store.get('open-archive')).points_config.globalCoef, 0.5);
+  assert.equal((await store.get('open-archive')).points_config.globalCoef, 1);
   const listed = await store.list();
   assert.equal(listed.find(r => r.slug === 'cup-ancienne').points_config.globalCoef, 0.75);
-  assert.equal(listed.find(r => r.slug === 'open-archive').points_config.globalCoef, 0.5);
+  assert.equal(listed.find(r => r.slug === 'open-archive').points_config.globalCoef, 1);
 
   // PUT kind met à jour globalCoef automatiquement tout en conservant le reste de points_config
   const cupPut = await harness.call('put', '/api/events/:slug', {
