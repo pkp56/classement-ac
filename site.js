@@ -2390,6 +2390,8 @@ function renderEventShell(){
     return renderEventShellContent();
   }finally{sessions=previousSessions;eventContext=previousContext;}
 }
+// Bandes GDSP du titre d'événement : même dessin que GDSP_STRIPES de mobile/mobile.js.
+const GDSP_STRIPES='<svg class="gdsp-stripes" viewBox="0 0 170 200" aria-hidden="true" focusable="false"><path d="M60 0h22L12 200H-10z" fill="#c8352a"/><path d="M90 0h20L40 200H20z" fill="#e99a2c"/><path d="M118 0h20L68 200H48z" fill="#f4ecd8" opacity=".85"/><path d="M146 0h24L100 200H76z" fill="#1d7a73"/></svg>';
 function renderEventShellContent(){
   if(backendMulti&&!eventContext)return hub();
   const ev=eventContext||{slug:LEGACY_DEFAULT_SLUG,name:'International Series Lola T290',kind:'championship'};
@@ -2415,7 +2417,7 @@ function renderEventShellContent(){
   const subBody=activeSub==='classement'?ranking():activeSub==='manches'?manche():activeSub==='pilotes'?drivers():activeSub==='circuit'?circuit():activeSub==='voiture'?carSheet():activeSub==='replay'?eventReplayTab():activeSub==='galerie'?eventGalleryTab():eventHome();
 
   return `<div class="ev-shell">`
-    +`<div class="ev-banner"><div><div class="ev-banner-kicker">${badgeHtml}<span style="font-size:11px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase">Espace événement GDSP</span></div><h1>${esc(ev.name)}</h1><div class="ev-banner-meta">${rs.length?`${rs.length} manche(s) importée(s) · ${ds.length} pilote(s) engagé(s)`:'Saison en préparation · Inscriptions sur l’accueil de l’événement'} · Coefficient Global ×${formatGlobalCoef(cfg.globalCoef??eventKindMeta(ev.kind).coef)}</div></div>`
+    +`<div class="ev-banner">${GDSP_STRIPES}<div><div class="ev-banner-kicker">${badgeHtml}<span style="font-size:11px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase">Espace événement GDSP</span></div><h1>${esc(ev.name)}</h1><div class="ev-banner-meta">${rs.length?`${rs.length} manche(s) importée(s) · ${ds.length} pilote(s) engagé(s)`:'Saison en préparation · Inscriptions sur l’accueil de l’événement'} · Coefficient Global ×${formatGlobalCoef(cfg.globalCoef??eventKindMeta(ev.kind).coef)}</div></div>`
     +`</div>`
     +`<div class="ev-subtabs ev-primary-tabs" aria-label="Rubriques de l’événement">`
     +`<button type="button" class="ev-subtab ${activeGroup==='accueil'?'active':''}" onclick="setEventSubTab('event')">Accueil <span class="ev-subtab-badge">Affiche &amp; Infos</span></button>`
