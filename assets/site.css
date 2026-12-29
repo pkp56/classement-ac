@@ -276,6 +276,9 @@ nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a
 .ev-shell{margin-bottom:26px;border:1px solid var(--line);background:#f8f2e4;box-shadow:0 8px 24px rgba(16,42,50,.09)}
 .ev-banner{background:var(--ink);color:#f8f2e4;padding:24px 30px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:3px solid var(--red);position:relative}
 .ev-banner::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:#d7a347}
+.ev-banner{overflow:hidden;padding-right:200px}.ev-banner>div{position:relative}
+.ev-banner .gdsp-stripes{position:absolute;right:26px;top:0;height:100%;width:auto;aspect-ratio:170/200;opacity:.9;overflow:visible;pointer-events:none}
+@media(max-width:700px){.ev-banner{padding-right:96px}.ev-banner .gdsp-stripes{right:-44px;height:150px}}
 .ev-banner-kicker{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .ev-banner h1{margin:0;font-size:clamp(30px,3.8vw,50px);line-height:.98;color:#f8f2e4}
 .ev-banner-meta{margin-top:8px;font-size:12px;color:#d6cbb4;letter-spacing:.6px}
