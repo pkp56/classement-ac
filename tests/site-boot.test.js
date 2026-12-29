@@ -3785,7 +3785,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=270/);
+  assert.match(indexSource, /site\.js\?v=271/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3831,7 +3831,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=270/);
+  assert.match(indexSource, /site\.js\?v=271/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4146,6 +4146,8 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   assert.equal(data.counts.find(x=>x.id==='a').wins,1);
   assert.equal(data.counts.find(x=>x.id==='a').poles,1);
   assert.equal(data.counts.find(x=>x.id==='b').fastest,1);
+  assert.ok(data.counts.find(x=>x.id==='a').races>=1);
+  assert.match(vm.runInContext('hallOfFame()',sandbox),/Le plus de courses[\s\S]*Meilleure progression/);
   assert.equal(data.champions.length,1);
   assert.equal(data.champions[0].winners[0].name,'Alice');
   vm.runInContext("events[0].points_config.fastestLapPoints=20",sandbox);
@@ -5052,4 +5054,21 @@ test('Calendrier : la fiche d’un circuit remplacé dans sa manche disparaît',
   await vm.runInContext('loadAdminCode()',sandbox);
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(orphanCircuitFiches().map(o=>o.row.name))',sandbox)),['Bihoku Highland']);
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(adminSheetRounds(eventContext.data).map(r=>r.name))',sandbox)),['VDC Bikernieki 2022']);
+});
+
+test('« C’est moi » : choix partagé avec le mobile, mis en avant et effaçable',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const run=code=>vm.runInContext(code,sandbox);
+  run("localStorage.removeItem('gdsp_my_driver')");
+  assert.equal(run('myDriverHome()'),'');assert.equal(run("myDriverMark('a')"),'');
+  assert.match(run("myDriverButton('a','<b>Al</b>')"),/data-name="&lt;b&gt;Al[^>]*aria-pressed="false"[^>]*>☆ C’est moi/);
+  sandbox.btn={dataset:{pid:'a',name:'<b>Al</b>'},setAttribute(k,v){this[k]=v;}};
+  run('toggleMyDriver(btn)');
+  assert.deepEqual(JSON.parse(run("localStorage.getItem('gdsp_my_driver')")),{id:'a',name:'<b>Al</b>'},'même format que l’application mobile');
+  assert.equal(sandbox.btn['aria-pressed'],'true');assert.match(run("myDriverMark('a')"),/MOI/);assert.equal(run("myDriverMark('b')"),'');
+  assert.match(run('myDriverHome()'),/&lt;b&gt;Al/);assert.doesNotMatch(run('myDriverHome()'),/<b>Al/);
+  run('toggleMyDriver(btn)');assert.equal(run('readMyDriver()'),null);assert.match(sandbox.btn.textContent,/C’est moi/);
+  run("localStorage.setItem('gdsp_my_driver','{abîmé')");assert.equal(run('readMyDriver()'),null);
+  run("localStorage.removeItem('gdsp_my_driver')");
 });

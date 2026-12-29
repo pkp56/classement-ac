@@ -53,6 +53,9 @@
   tbody tr.best td.best-cell{color:#2f6b39;font-weight:bold}
   tbody tr.pit td.driver-cell::after{content:' PIT estimé';font-size:9px;background:#9c3021;color:#fff;padding:1px 4px;margin-left:6px;letter-spacing:1px;vertical-align:middle}
   tbody tr.off td{opacity:.45}
+  tbody tr.is-mine td{background:#fff1d9}
+  tbody tr.is-mine td:first-child{box-shadow:inset 4px 0 0 #d8a347}
+  .drv .mine-pill{display:inline-block;padding:0 6px;border-radius:999px;background:#d8a347;color:#102a32;font-size:9px;font-weight:bold}
   .pos{font-family:Impact,sans-serif;font-size:16px}
   .drv{display:flex;flex-direction:column;line-height:1.25}
   .drv b{font-weight:bold;font-size:13px}
@@ -527,6 +530,15 @@
   standingsElement.addEventListener('pointercancel',function(e){finishColumnGesture(e,true);});
   standingsElement.addEventListener('lostpointercapture',function(e){finishColumnGesture(e,true);});
 
+  // « Mon pilote » choisi sur le site : le direct n'a pas d'identifiant commun, on compare
+  // le nom exact (casse ignorée), et seulement s'il est unique.
+  function myDriverCar(cars){
+    var name='';
+    try{var v=JSON.parse(localStorage.getItem('gdsp_my_driver')||'null');if(v&&typeof v.name==='string')name=v.name.trim().toLocaleLowerCase('fr');}catch(e){}
+    if(!name)return null;
+    var found=cars.filter(function(c){return String(c.name||'').trim().toLocaleLowerCase('fr')===name;});
+    return found.length===1?found[0]:null;
+  }
   function renderStandings(d) {
     if(columnGesture)return;
     var cars = Array.isArray(d.cars) ? d.cars.filter(function(c){return c.connected === true;}) : [];
@@ -534,6 +546,7 @@
     if (!cars.length) { $('standings').innerHTML = '<div class="empty">Aucune voiture connectée pour le moment.</div>'; return; }
     var visible=columns.filter(function(c){return c.visible;});
     if(!visible.length){$('standings').innerHTML='<div class="empty">Sélectionnez au moins une colonne.</div>';return;}
+    var mine=myDriverCar(cars);
     var fastestLapMs=cars.reduce(function(f,c){var ms=bestLapTimeFor(c,sectorRecordFor(c.name,c.model));return ms!=null&&ms<f?ms:f;},Infinity);
     var html='<table style="width:'+visible.reduce(function(n,c){return n+c.width;},0)+'px"><colgroup>'+visible.map(function(c){return '<col style="width:'+c.width+'px">';}).join('')+'</colgroup><thead><tr>'+visible.map(function(c){return '<th data-column="'+c.id+'" title="Faire glisser pour déplacer">'+esc(columnLabel(c.id))+'<span class="column-resize" title="Tirer pour redimensionner" aria-hidden="true"></span></th>';}).join('')+'</tr></thead><tbody>';
     cars.forEach(function(c){
@@ -544,7 +557,7 @@
       var potentialMs=timing&&timing.potentialLapMs!=null?timing.potentialLapMs:sumSectorTimes(bestSectors);
       var cells={
         position:'<td class="pos">'+(c.position==null?'—':esc(c.position))+'</td>',
-        driver:'<td class="driver-cell"><span class="drv"><b>'+esc(c.name)+'</b><span>'+esc(c.team||c.model||'')+'</span></span>'+(c.pitState==='stopped'?'<small> · arrêt estimé</small>':c.pitState==='lane'?'<small> · voie estimée</small>':'')+'</td>',
+        driver:'<td class="driver-cell"><span class="drv"><b>'+esc(c.name)+(c===mine?' <span class="mine-pill">MOI</span>':'')+'</b><span>'+esc(c.team||c.model||'')+'</span></span>'+(c.pitState==='stopped'?'<small> · arrêt estimé</small>':c.pitState==='lane'?'<small> · voie estimée</small>':'')+'</td>',
         tyres:'<td>—</td>',current:'<td>'+(c.currentLapMs!=null?esc(formatTimingMs(c.currentLapMs)):'—')+'</td>',delta:'<td>—</td>',
         laps:'<td>'+esc(c.laps||0)+'</td>',gap:'<td>'+esc(c.gap==='leader'?'—':c.gap)+'</td>',interval:'<td class="muted">'+esc(c.position===1?'':c.interval||'')+'</td>',
         last:'<td class="lap-cell"><span class="time-main">'+esc(lastLap)+(c.lastLapCuts?' c':'')+'</span>'+renderSectorChips(timing&&timing.lastSectorsMs,bestSectors)+'</td>',
@@ -552,7 +565,7 @@
         potential:'<td class="potential-cell"><span class="time-main">'+(potentialMs!=null?esc(formatTimingMs(potentialMs)):'—')+'</span>'+renderSectorChips(bestSectors,bestSectors)+'</td>',
         pits:'<td>'+(c.pitStops!=null?esc(c.pitStops):'—')+'</td>',speed:'<td>'+(c.speedKmh!=null?esc(c.speedKmh):'—')+'</td>',topSpeed:'<td>'+(c.topSpeedKmh!=null?esc(c.topSpeedKmh):'—')+'</td>',ping:'<td>—</td>'
       };
-      html+='<tr class="'+cls+'">'+visible.map(function(col){return cells[col.id];}).join('')+'</tr>';
+      html+='<tr class="'+cls+(c===mine?' is-mine':'')+'">'+visible.map(function(col){return cells[col.id];}).join('')+'</tr>';
     });
     $('standings').innerHTML=html+'</tbody></table>';
   }

@@ -234,6 +234,26 @@
     }
     return points;
   }
+  // Hall of Fame : écart entre le premier point de la courbe de chaque pilote
+  // (sa 5e course) et son score Global actuel. Dix courses minimum pour que la courbe ait un sens.
+  function progression(ratings,recordsAt,{minRaces=5,minCount=10,hidden={}}={}){
+    const byPilot=new Map();
+    for(const r of recordsAt(Infinity)){
+      if(hidden[r.id]||!Number.isFinite(r.ts)||r.dns||r.started===false)continue;
+      const weight=Number(r.weight??1);if(!Number.isFinite(weight)||weight<=0)continue;
+      if(!byPilot.has(r.id))byPilot.set(r.id,new Map());byPilot.get(r.id).set(r.key,r.ts);
+    }
+    const rows=[];
+    for(const rating of Array.isArray(ratings)?ratings:[]){
+      const times=[...(byPilot.get(rating.id)?.values()||[])].sort((a,b)=>a-b);
+      if(times.length<Math.max(minCount,minRaces))continue;
+      const start=aggregate(recordsAt(times[minRaces-1],rating.id),{minRaces,hidden}).find(r=>r.id===rating.id);
+      if(!start||!Number.isFinite(rating.score))continue;
+      const gain=Math.round((rating.score-start.score)*10)/10;
+      if(gain>0)rows.push({id:rating.id,name:rating.name,from:start.score,to:rating.score,gain,count:times.length});
+    }
+    return rows.sort((a,b)=>b.gain-a.gain||a.name.localeCompare(b.name,'fr'));
+  }
   function profileTrendMarkup(points){
     const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const date=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(d):'Date inconnue';};
@@ -247,5 +267,5 @@
     const rows=valid.slice().reverse().map(p=>`<tr><td>${escape(date(p.date))}</td><td>${escape(p.label)}${p.sameTime>1?' · '+(p.sameTime-1)+' autre(s) course(s) au même instant':''}</td><td>${p.score.toFixed(1)} / 100${p.provisional?' · Provisoire / partiel':''}</td><td>${p.count}</td></tr>`).join('');
     return `<div class="eyebrow">Reconstitution · score Global</div><h2>Évolution du score</h2>${note}<p class="global-trend-note">${shown.length<valid.length?`Graphique : ${shown.length} derniers points. `:''}De gauche à droite : ordre chronologique des courses ; échelle de 0 à 100. Survole ou sélectionne un point pour le détail.</p><svg class="global-trend-chart" viewBox="0 0 640 160" role="img" aria-label="Évolution reconstituée du score Global, de 0 à 100"><g class="global-trend-grid"><line x1="44" y1="16" x2="620" y2="16"/><line x1="44" y1="76" x2="620" y2="76"/><line x1="44" y1="136" x2="620" y2="136"/><text x="5" y="20">100</text><text x="12" y="80">50</text><text x="19" y="140">0</text></g>${shown.length>1?`<polyline class="global-trend-line" points="${line}"/>`:''}<g class="global-trend-dots">${dots}</g></svg><details class="global-trend-details"><summary>Voir le détail des ${valid.length} point(s)</summary><div class="global-trend-table-wrap"><table><thead><tr><th>Date</th><th>Course</th><th>Score Global</th><th>Courses</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }
-  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights,profileMedians,profileTrend,profileTrendMarkup};
+  return {SEVERITIES,conduct,autoConduct,percentile,aggregate,reviewSignature,profileHighlights,profileMedians,profileTrend,progression,profileTrendMarkup};
 });
