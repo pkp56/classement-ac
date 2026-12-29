@@ -30,6 +30,9 @@ const {
 
 const PILOT_COOKIE = '__Host-gdsp_pilot';
 const PILOT_DEV_COOKIE = 'gdsp_dev_pilot';
+// Vote aux sondages par nom + SteamID64 : ce jeton ne donne aucun droit en Commission.
+const VOTER_COOKIE = '__Host-gdsp_voter';
+const VOTER_DEV_COOKIE = 'gdsp_dev_voter';
 const STEWARD_COOKIE = '__Host-gdsp_steward';
 const STEWARD_DEV_COOKIE = 'gdsp_dev_steward';
 const PILOT_TTL_SECONDS = 12 * 3600;
@@ -329,14 +332,24 @@ function mountCommissionRoutes(app, deps = {}) {
     return auth;
   }
 
-  function verifyPilotWrite(req, res) {
+  // Sondages : session Pilote Steam si elle existe, sinon connexion nom + SteamID64.
+  function resolveVoterAuth(req) {
+    const pilot = resolvePilotAuth(req);
+    if (pilot.ok) return { ...pilot, via: 'steam' };
+    const tok = readNamedCookie(req, VOTER_COOKIE, VOTER_DEV_COOKIE);
+    const payload = verifyRoleToken(tok, 'voter', env);
+    if (!payload || typeof payload.driverId !== 'string' || !payload.driverId) return { ok: false };
+    return { ok: true, driverId: payload.driverId, name: String(payload.name || ''), via: 'steamid', csrfToken: csrfForToken(tok, 'gdsp-voter-csrf-v1') };
+  }
+
+  function verifyPilotWrite(req, res, resolve = resolvePilotAuth) {
     if (!sameOrigin(req)) {
       res.status(403).json({ error: 'Origine refusée.', code: 'csrf-rejected' });
       return null;
     }
-    const pilot = resolvePilotAuth(req);
+    const pilot = resolve(req);
     if (!pilot.ok) {
-      res.status(401).json({ error: 'Connexion Pilote requise (Se connecter avec Steam).' });
+      res.status(401).json({ error: resolve === resolvePilotAuth ? 'Connexion Pilote requise (Se connecter avec Steam).' : 'Connecte-toi pour voter.' });
       return null;
     }
     const header = req.headers['x-gdsp-commission-csrf'] || req.headers['x-gdsp-csrf'];
@@ -514,10 +527,36 @@ function mountCommissionRoutes(app, deps = {}) {
     }
   });
 
-  // Sondages des manches au choix des pilotes (vote = connexion Pilote Steam).
+  // Sondages des manches au choix des pilotes (vote = nom + SteamID64, ou session Pilote Steam).
   if (deps.pollStore && deps.loadEvent) {
     require('../round-polls/api').mountRoundPollRoutes(app, {
-      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData, resolvePilotAuth, verifyPilotWrite
+      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData,
+      resolvePilotAuth: resolveVoterAuth, verifyPilotWrite: (req, res) => verifyPilotWrite(req, res, resolveVoterAuth)
+    });
+    app.post('/api/round-polls/login', async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de connexion refusée.' });
+      if (!req.secure && !localHttp(req)) return res.status(400).json({ error: 'Utilise HTTPS pour te connecter.' });
+      const rate = loginLimiter(req.ip || 'unknown');
+      if (!rate.allowed) {
+        return res.set('Retry-After', String(rate.retryAfterSec)).status(429).json({ error: 'Trop de tentatives de connexion. Réessaie dans quelques minutes.' });
+      }
+      try {
+        const verified = verifyPilotIdentity({ name: String(req.body?.name || ''), steamId: String(req.body?.steamId || '') }, await loadFullEvents());
+        if (!verified.ok) return res.status(401).json({ error: verified.error });
+        const token = signRoleToken({ role: 'voter', driverId: verified.pilot.driverId, name: verified.pilot.name }, PILOT_TTL_SECONDS, env);
+        setNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE, token, PILOT_TTL_SECONDS);
+        return res.json({ ok: true });
+      } catch (e) {
+        console.error('round-polls login:', e.message);
+        return res.status(503).json({ error: 'Connexion impossible pour le moment. Réessaie.' });
+      }
+    });
+    app.post('/api/round-polls/logout', (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine refusée.' });
+      clearNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE);
+      res.json({ ok: true });
     });
   }
 

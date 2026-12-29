@@ -3,7 +3,7 @@
  * Une page affiche un emplacement par manche au choix :
  *   <div data-round-poll="AAAA-MM-JJ" data-options='[{"key":"thruxton/","name":"Thruxton","code":"3A"}]'></div>
  * puis appelle GDSPRoundPoll.mount(racine, slug, { next, onFinalized }).
- * Le vote passe par la connexion Pilote Steam de la Commission (un vote par
+ * On se connecte avec son nom de pilote et son SteamID64, ou avec Steam (un vote par
  * pilote, modifiable jusqu'à la clôture). Seuls les totaux sont publics.
  */
 (function(root){
@@ -87,12 +87,20 @@
       box.append(row);
     }
     if(poll.status==='open'&&!ctx.pilot){
-      const a=el('a','round-poll-login','Se connecter avec Steam pour voter');
+      const form=el('form','round-poll-form');
+      const field=(label,name,attrs)=>{const l=el('label','',label),i=el('input');Object.assign(i,{name,required:true,type:'text',...attrs});l.append(i);form.append(l);return i;};
+      const name=field('Nom de pilote','name',{maxLength:100,autocomplete:'nickname',value:ctx.typed?.name||''});
+      const steam=field('SteamID64 (17 chiffres)','steamId',{maxLength:120,inputMode:'numeric',autocomplete:'off',placeholder:'7656119…',value:ctx.typed?.steamId||''});
+      const go=el('button','round-poll-login','Se connecter pour voter');go.type='submit';form.append(go);
+      form.addEventListener('submit',e=>{e.preventDefault();go.disabled=true;ctx.login(slot,name.value.trim(),steam.value.trim());});
+      box.append(form,el('small','round-poll-note','Ton nom comme dans les résultats. Ton SteamID64 se trouve dans Steam : clic sur ton pseudo en haut à droite, puis « Détails du compte ».'));
+      const a=el('a','round-poll-steam','Ou se connecter avec Steam');
       a.href='/api/commission/pilot/steam'+(ctx.next?'?next='+encodeURIComponent(ctx.next):'');a.rel='nofollow';
       a.addEventListener('click',()=>{try{root.sessionStorage.setItem(RETURN_KEY,JSON.stringify({slug:ctx.slug,day:slot.getAttribute('data-round-poll'),at:Date.now()}));}catch(_){}});
       box.append(a);
     }else if(poll.status==='open'){
       box.append(el('small','round-poll-note','Connecté : '+ctx.pilotName+'. Touche une option pour voter, ou ton vote pour le retirer.'));
+      if(ctx.via==='steamid'){const out=el('button','round-poll-steam','Changer de pilote');out.type='button';out.addEventListener('click',()=>ctx.logout());box.append(out);}
     }else if(!poll.chosen){
       box.append(el('small','round-poll-note','Égalité ou aucun vote : l’organisation choisira le circuit.'));
     }else{
@@ -108,7 +116,7 @@
     if(!slots.length)return;
     load(slug,false).then(state=>{
       const polls=state&&state.polls||{};
-      const ctx={slug,pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',next:opts.next||'',error:state?.pilot?.authenticated?'':loginError};
+      const ctx={slug,pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',via:state?.pilot?.via||'',next:opts.next||'',error:state?.pilot?.authenticated?'':loginError};
       ctx.vote=async(option,btn)=>{
         const slot=btn.closest('[data-round-poll]'),day=slot.getAttribute('data-round-poll');
         btn.disabled=true;
@@ -120,6 +128,20 @@
         }catch(e){ctx.error=e.message||'Vote impossible.';}
         render(slot,polls[day],ctx);
       };
+      const post=(action,body)=>fetch('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const reload=()=>{loginError='';cache.delete(slug);mount(scope,slug,opts);};
+      ctx.login=async(slot,name,typedId)=>{
+        ctx.typed={name,steamId:typedId};
+        try{
+          // Une adresse de profil Steam collée entière convient aussi.
+          const r=await post('login',{name,steamId:(typedId.match(/7656119\d{10}/)||[typedId])[0]});
+          const j=await r.json().catch(()=>({}));
+          if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+          reload();return;
+        }catch(e){ctx.error=e.message||'Connexion impossible.';}
+        render(slot,polls[slot.getAttribute('data-round-poll')],ctx);
+      };
+      ctx.logout=async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}reload();};
       let finalized=false;
       for(const slot of slots){
         const day=slot.getAttribute('data-round-poll'),poll=polls[day];
