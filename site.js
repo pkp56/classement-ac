@@ -5369,7 +5369,7 @@ function renderView(){
       }
     }
     app.innerHTML=renderEventShell();updateTableScrollHints();
-    if((page==='event'||page==='circuit')&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug,onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
+    if((page==='event'||page==='circuit')&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug+(page==='circuit'?'/circuit':''),onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
     if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
     return;
   }

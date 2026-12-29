@@ -38,7 +38,7 @@ const STEAM_STATE_DEV_COOKIE = 'gdsp_dev_steam_state';
 // Page où revenir après la connexion Steam (ex. voter à un sondage de manche).
 const STEAM_NEXT_COOKIE = '__Host-gdsp_steam_next';
 const STEAM_NEXT_DEV_COOKIE = 'gdsp_dev_steam_next';
-const SAFE_NEXT = /^\/(?:evenements\/[a-z0-9][a-z0-9-]{1,60}|mobile\/(?:#event=[a-z0-9][a-z0-9-]{1,60})?)$/;
+const SAFE_NEXT = /^\/(?:evenements\/[a-z0-9][a-z0-9-]{1,60}(?:\/circuit)?|mobile\/(?:#event=[a-z0-9][a-z0-9-]{1,60})?)$/;
 const STEAM_STATE_TTL_SECONDS = 10 * 60;
 const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
 const OPENID_NS = 'http://specs.openid.net/auth/2.0';
@@ -376,7 +376,11 @@ function mountCommissionRoutes(app, deps = {}) {
   }
   function backToPortal(res, code, next = '') {
     res.set('Cache-Control', 'no-store');
-    if (code === 'ok' && SAFE_NEXT.test(next)) return res.redirect(303, next);
+    // Même en cas d'échec, on revient à la page de départ : ?pilot=<code> y affiche la raison.
+    if (SAFE_NEXT.test(next)) {
+      const [page, hash] = next.split('#');
+      return res.redirect(303, code === 'ok' ? next : page + '?pilot=' + encodeURIComponent(code) + (hash ? '#' + hash : ''));
+    }
     return res.redirect(303, '/commission?pilot=' + encodeURIComponent(code));
   }
 
@@ -393,7 +397,8 @@ function mountCommissionRoutes(app, deps = {}) {
       res.cookie(localHttp(req) ? STEAM_NEXT_DEV_COOKIE : STEAM_NEXT_COOKIE, next, {
         httpOnly: true, secure: !localHttp(req), sameSite: 'lax', path: '/', maxAge: STEAM_STATE_TTL_SECONDS * 1000
       });
-    }
+      // Une tentative abandonnée depuis un sondage ne doit pas détourner celle-ci.
+    } else clearNamedCookie(req, res, STEAM_NEXT_COOKIE, STEAM_NEXT_DEV_COOKIE);
     const origin = siteOrigin(req);
     const params = new URLSearchParams({
       'openid.ns': OPENID_NS,
@@ -411,20 +416,20 @@ function mountCommissionRoutes(app, deps = {}) {
     clearNamedCookie(req, res, STEAM_STATE_COOKIE, STEAM_STATE_DEV_COOKIE);
     const next = readNamedCookie(req, STEAM_NEXT_COOKIE, STEAM_NEXT_DEV_COOKIE);
     if (next) clearNamedCookie(req, res, STEAM_NEXT_COOKIE, STEAM_NEXT_DEV_COOKIE);
-    if (!req.secure && !localHttp(req)) return backToPortal(res, 'https');
+    if (!req.secure && !localHttp(req)) return backToPortal(res, 'https', next);
     const rate = loginLimiter(req.ip || 'unknown');
-    if (!rate.allowed) return backToPortal(res, 'rate');
+    if (!rate.allowed) return backToPortal(res, 'rate', next);
     const q = req.query || {};
     const stateValue = String(q.state || '');
-    if (!expectedState || !equalSafe(stateValue, expectedState)) return backToPortal(res, 'expired');
-    if (q['openid.mode'] === 'cancel') return backToPortal(res, 'cancel');
+    if (!expectedState || !equalSafe(stateValue, expectedState)) return backToPortal(res, 'expired', next);
+    if (q['openid.mode'] === 'cancel') return backToPortal(res, 'cancel', next);
     const claimed = String(q['openid.claimed_id'] || '');
     const match = /^https:\/\/steamcommunity\.com\/openid\/id\/(7656119\d{10})$/.exec(claimed);
     if (q['openid.ns'] !== OPENID_NS || q['openid.mode'] !== 'id_res' || !match ||
         String(q['openid.identity'] || '') !== claimed ||
         String(q['openid.op_endpoint'] || '') !== steamEndpoint ||
         String(q['openid.return_to'] || '') !== steamReturnTo(req, stateValue)) {
-      return backToPortal(res, 'invalid');
+      return backToPortal(res, 'invalid', next);
     }
     // Vérification directe auprès de Steam (signature et nonce à usage unique).
     let valid = false;
@@ -443,12 +448,12 @@ function mountCommissionRoutes(app, deps = {}) {
       valid = /^is_valid\s*:\s*true\s*$/m.test(text);
     } catch (e) {
       console.error('commission steam check:', e.message);
-      return backToPortal(res, 'steam-unavailable');
+      return backToPortal(res, 'steam-unavailable', next);
     }
-    if (!valid) return backToPortal(res, 'invalid');
+    if (!valid) return backToPortal(res, 'invalid', next);
     try {
       const found = findPilotBySteamId(match[1], await loadFullEvents());
-      if (!found.ok) return backToPortal(res, 'unknown');
+      if (!found.ok) return backToPortal(res, 'unknown', next);
       const token = signRoleToken(
         { role: 'pilot', driverId: found.pilot.driverId, name: found.pilot.name, team: found.pilot.team, via: 'steam' },
         PILOT_TTL_SECONDS,
@@ -458,7 +463,7 @@ function mountCommissionRoutes(app, deps = {}) {
       return backToPortal(res, 'ok', next);
     } catch (e) {
       console.error('commission steam login:', e.message);
-      return backToPortal(res, 'error');
+      return backToPortal(res, 'error', next);
     }
   });
 

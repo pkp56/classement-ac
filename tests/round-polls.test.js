@@ -97,6 +97,29 @@ test('connexion Steam : retour vers la page du sondage, jamais vers un autre sit
   assert.match(String(ok.headers.get('set-cookie')),/gdsp_dev_steam_next=%2Fmobile%2F%23event%3Dford-rs1600/);
   for(const bad of ['https://evil.example/','//evil.example','/evenements/../admin','/admin']){
     const r=await fetch(base+'?next='+encodeURIComponent(bad),{redirect:'manual'});
-    assert.doesNotMatch(String(r.headers.get('set-cookie')),/steam_next/,bad);
+    assert.doesNotMatch(String(r.headers.get('set-cookie')),/steam_next=[^;]/,bad);
   }
+});
+
+test('connexion Steam : un échec ramène aussi à la page du sondage, avec la raison', async t=>{
+  const {mountCommissionRoutes}=require('../tools/commission/api');
+  const app=express();app.use(express.json());
+  mountCommissionRoutes(app,{env:{JWT_SECRET:'x'.repeat(40)},getCommissionStore:async()=>null,loadFullEvents:async()=>[],saveEventData:async()=>null,
+    fetch:async()=>({ok:true,text:async()=>'ns:x\nis_valid:true\n'})});
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}/api/commission/pilot/steam`;
+  const go=async(next,extra)=>{
+    const start=await fetch(base+(next?'?next='+encodeURIComponent(next):''),{redirect:'manual'});
+    const cookie=start.headers.getSetCookie().map(c=>c.split(';')[0]).filter(c=>!c.endsWith('=')).join('; ');
+    const back=new URL(new URL(start.headers.get('location')).searchParams.get('openid.return_to'));
+    const id='https://steamcommunity.com/openid/id/76561190000000001';
+    const q={'openid.ns':'http://specs.openid.net/auth/2.0','openid.mode':'id_res','openid.claimed_id':id,'openid.identity':id,'openid.op_endpoint':'https://steamcommunity.com/openid/login','openid.return_to':back.href,...extra};
+    const url=new URL(back);for(const [k,v] of Object.entries(q))url.searchParams.set(k,v);
+    return (await fetch(url,{headers:{cookie},redirect:'manual'})).headers.get('location');
+  };
+  assert.equal(await go('/evenements/ford-rs1600/circuit'),'/evenements/ford-rs1600/circuit?pilot=unknown');
+  assert.equal(await go('/mobile/#event=ford-rs1600',{'openid.mode':'cancel'}),'/mobile/?pilot=cancel#event=ford-rs1600');
+  assert.equal(await go(''),'/commission?pilot=unknown');
+  const plain=await fetch(base,{redirect:'manual'});
+  assert.match(plain.headers.getSetCookie().join('\n'),/gdsp_dev_steam_next=;/,'oublie le retour d’une tentative abandonnée');
 });
