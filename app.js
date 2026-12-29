@@ -238,7 +238,7 @@ async function ahFetchChampionship(serverUrl,uuid,opts){
   return data;
 }
 
-// Tours d'essais obligatoires : total par pilote sur toutes les sessions PRACTICE
+// Tours obligatoires : total par pilote sur toutes les sessions PRACTICE ou QUALIFY
 // d'un circuit entre deux dates (tools/lib/ah-practice.js).
 const ahPractice=require('./tools/lib/ah-practice');
 const ahPracticeReader=ahPractice.createPracticeReader({
@@ -257,7 +257,7 @@ app.get('/api/ah-practice', async(req,res)=>{
       try{entrants=ahPractice.championshipEntrants(await ahFetchChampionship(server,uuid))}
       catch(e){entrantsError='Liste des engagés AssettoHosting indisponible ('+e.message+').'}
     }
-    const out=await ahPracticeReader.read({servers:AH_SERVERS,track,layout:q('layout'),from,to,entrants});
+    const out=await ahPracticeReader.read({type:q('type')==='QUALIFY'?'QUALIFY':'PRACTICE',servers:AH_SERVERS,track,layout:q('layout'),from,to,entrants});
     if(entrantsError)out.warnings.push(entrantsError);
     res.json(out);
   }catch(e){res.status(502).json({error:e.message})}

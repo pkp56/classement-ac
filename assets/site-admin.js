@@ -174,6 +174,8 @@ function importSessionJson(text,fileName,opts){
     if(!j.Type&&j.Results){j=j.Results}
     if(!j.Type){if(!opts.silent)adminNotice('Ce fichier JSON ne semble pas être un résultat de session Assetto Corsa (champ Type/Date manquant). Utilise un fichier /results/download/*.json ou l\'export session AH.');return false}
     if(j.Type==='PRACTICE'){if(!opts.silent)adminNotice('Les sessions PRACTICE ne sont pas importées.');return false}
+    // Qualifs étalées : une session isolée créerait une fausse manche à sa date.
+    if(j.Type==='QUALIFY'&&qualifyingWindow()){if(!opts.silent)adminNotice('Qualifs étalées sur plusieurs jours : crée la qualification dans « Qualifs & tours valides », pas session par session.');return false}
     // Filtre "test"
     const serverName=String(j.ServerName||j.Name||''), trackName=String(j.TrackName||'');
     if(/\btest\b/i.test(serverName+' '+trackName)){if(!opts.silent)adminNotice('Session ignorée (nom contient "test").');return false}
@@ -2952,7 +2954,7 @@ function renderChampPointsPanel(){
     </div>
   </div>`;
 }
-const adminEventTools=[['practice','Tours d’essais','Tours valides par pilote avant une manche (AssettoHosting).'],['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
+const adminEventTools=[['practice','Qualifs & tours valides','Tours valides avant une manche et qualifs sur plusieurs jours (AssettoHosting).'],['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes & équipes','Équipes, miniatures, inscrits'],['adjust','Pénalités & points','Ajustements manuels, relevés Race Control'],['videos','Vidéos des courses','MP4 de l’onglet Replay'],['data','Sauvegardes','Données de cet événement']];
 const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['replays','Replays .acreplay','Ouvre la page d’envoi /replays'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page par défaut','Vignettes · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
@@ -3745,6 +3747,7 @@ async function ahImport(){
     // Filtres:
     // 1) Enlever PRACTICE
     items=items.filter(x=>x._type!=='PRACTICE');
+    if(qualifyingWindow())items=items.filter(x=>x._type!=='QUALIFY');
     // 2) Enlever celles qui contiennent "test" en mot entier dans le nom/serveur/url (insensible à la casse)
     const isTest=x=>/\btest\b/i.test((x.eventName||'')+' '+(x.sessionName||'')+' '+(x.filename||'')+' '+(x.server||''));
     items=items.filter(x=>!isTest(x));
@@ -3936,9 +3939,74 @@ function renderAfterRacePanel(){
     +`<ol class="after-race-steps" style="list-style:none;margin:0;padding:0;display:grid;gap:8px">${steps.map(s=>`<li data-step="${s.id}" data-state="${s.state}" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid rgba(19,45,53,.15);border-left:4px solid ${color[s.state]};background:#fff;border-radius:4px"><div style="display:flex;gap:10px;align-items:center"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:${color[s.state]};color:#fff;font-weight:700">${icon[s.state]}</span><div><b>${esc(s.title)}</b><div class="muted" style="font-size:13px">${esc(s.detail)}</div></div></div><div>${actions[s.id]||''}</div></li>`).join('')}</ol>`;
 }
 
-// ---------- Tours d'essais obligatoires ----------
+// ---------- Qualifs étalées et tours valides obligatoires ----------
+// data.qualifyingWindow {enabled,days,minLaps} : les qualifs tournent en boucle les
+// jours précédant la course ; le site en fait une seule qualification par manche.
+function qualifyingWindow(){
+  const q=eventContext?.data?.qualifyingWindow;
+  if(!q||typeof q!=='object'||!q.enabled)return null;
+  const int=(v,def,max)=>{const n=Math.round(Number(v));return n>=1&&n<=max?n:def;};
+  return {days:int(q.days,7,31),minLaps:int(q.minLaps,10,500)};
+}
+async function setQualifyingMode(enabled){
+  if(!currentSlug)return;
+  try{
+    await saveEventHomePatch(currentSlug,data=>{data.qualifyingWindow={days:7,minLaps:10,...(data.qualifyingWindow||{}),enabled:!!enabled};},enabled?'✓ Les qualifs sont lues sur les jours avant la course.':'✓ Les essais libres sont lus.');
+    practiceState.key='';
+  }catch(e){adminNotice('Erreur : '+(e.message||e));}
+  render();
+}
+// Range la qualification dans la manche (date de la course) sans décaler les
+// sanctions déjà posées, repérées par « manche:session:pilote ».
+function placeRoundQualifying(session){
+  const slots=()=>{const m=new Map();rounds().forEach((r,ri)=>r.sessions.forEach((s,si)=>m.set(s,ri+':'+si)));return m;};
+  const before=slots(),day=session.date.slice(0,10);
+  const old=sessions.filter(s=>s&&s.type==='QUALIFY'&&String(s.date).slice(0,10)===day);
+  const kept=sessions.filter(s=>!old.includes(s));
+  sessions.length=0;sessions.push(...kept,session);
+  sessions.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const after=slots(),moved=new Map();
+  for(const [s,slot] of before)moved.set(slot,after.get(old.includes(s)?session:s));
+  const next={};
+  for(const [k,v] of Object.entries(penMap||{})){
+    const m=k.match(/^(\d+:\d+):(.*)$/s),slot=m&&moved.get(m[1]);
+    next[slot?slot+':'+m[2]:k]=v;
+  }
+  penMap=next;circuitsCache=null;circuitsError='';
+  return old.length>0;
+}
+function buildRoundQualifying(){
+  const s=practiceState,r=s.result,item=practiceRounds().find(x=>x.key===s.key);
+  if(!item||!r||r.type!=='QUALIFY'||!r.sessions)return null;
+  const results=practiceRows(r,eventContext?.data?.ahEntrants).list.filter(d=>d.id&&d.total>0&&d.model!=='dodge_monaco_police')
+    .sort((a,b)=>(a.best||Infinity)-(b.best||Infinity)||a.name.localeCompare(b.name,'fr'))
+    .map(d=>({id:d.id,name:d.name,team:d.team||'',skin:d.skin||'',model:d.model||'',grid:null,laps:d.total,best:d.best||0,time:d.best||0,validLaps:d.valid,...(d.valid<s.min?{pitStart:true}:{})}));
+  if(!results.length)return null;
+  // Midi : la manche porte la date de la course quel que soit le fuseau.
+  return {date:item.date+'T12:00:00Z',type:'QUALIFY',track:r.found?.track||item.trackId,trackConfig:r.found?.layout||'',results,laps:[],events:[],incidentEvents:[],raceStart:null,
+    qualifyingWindow:{from:s.from,to:s.to,sessions:r.sessions,minLaps:s.min}};
+}
+async function saveRoundQualifying(){
+  const session=buildRoundQualifying();if(!session)return;
+  const round=rounds().find(x=>x.date===session.date.slice(0,10)),has=type=>!!round?.sessions.some(s=>s.type===type);
+  const ask=[];
+  if(practiceIncomplete(practiceState.result))ask.push('Le décompte est encore provisoire (sessions non lues).');
+  if(has('QUALIFY'))ask.push('La qualification déjà enregistrée pour cette manche sera remplacée.');
+  else if(has('RACE'))ask.push('Les courses de cette manche sont déjà importées : les sanctions seront recalées, mais vérifie les dossiers Commission déjà ouverts sur cette manche.');
+  if(ask.length&&!confirm(ask.join('\n')+'\n\nEnregistrer la qualification ?'))return;
+  const saved={sessions:[...sessions],penMap};
+  placeRoundQualifying(session);
+  try{
+    saveState({remote:false});await saveRemote();
+    adminNotice('✓ Qualification enregistrée dans la manche ('+session.results.length+' pilotes).');
+  }catch(e){
+    sessions.length=0;sessions.push(...saved.sessions);penMap=saved.penMap;saveState({remote:false});
+    adminNotice('Qualification non enregistrée : '+(e.message||e));
+  }
+  render();
+}
 // Le serveur additionne les tours valides (sans coupe) de chaque pilote sur toutes
-// les sessions PRACTICE du circuit : AssettoHosting en crée une toutes les 1 à 2 h.
+// les sessions du circuit : AssettoHosting en crée une toutes les 1 à 2 h.
 let practiceState={slug:'',key:'',from:'',to:'',min:10,loading:false,result:null,error:'',run:0};
 function practiceShiftDay(day,delta){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);}
 // Circuits du calendrier, puis manches importées absentes du calendrier.
@@ -3959,7 +4027,8 @@ function practiceRounds(){
 }
 function practiceSelect(key){
   const item=practiceRounds().find(x=>x.key===key);if(!item)return;
-  practiceState={...practiceState,slug:currentSlug,key,from:practiceShiftDay(item.date,-14),to:item.date,loading:false,result:null,error:'',run:practiceState.run+1};
+  const q=qualifyingWindow();
+  practiceState={...practiceState,slug:currentSlug,key,from:practiceShiftDay(item.date,q?-q.days:-14),to:q?practiceShiftDay(item.date,-1):item.date,min:q?q.minLaps:practiceState.min,loading:false,result:null,error:'',run:practiceState.run+1};
 }
 function selectPracticeRound(key){practiceSelect(String(key||''));render();}
 function setPracticeField(name,value){
@@ -3974,7 +4043,7 @@ async function loadPracticeLaps(){
   const run=++practiceState.run,mine=()=>practiceState.run===run;
   practiceState.loading=true;practiceState.error='';practiceState.result=null;render();
   try{
-    const params=new URLSearchParams({track:item.trackId,layout:item.layoutId,from:practiceState.from,to:practiceState.to});
+    const params=new URLSearchParams({type:qualifyingWindow()?'QUALIFY':'PRACTICE',track:item.trackId,layout:item.layoutId,from:practiceState.from,to:practiceState.to});
     if(ahConfig?.server&&ahConfig?.uuid){params.set('server',ahConfig.server);params.set('uuid',ahConfig.uuid);}
     // Lecture par lots : le serveur rend la main toutes les 20 s environ.
     for(let lot=0;lot<100;lot++){
@@ -4007,6 +4076,14 @@ function practiceDiscordText(){
   const item=practiceRounds().find(x=>x.key===practiceState.key),{list}=practiceRows(practiceState.result,eventContext?.data?.ahEntrants),min=practiceState.min;
   const day=d=>d.split('-').reverse().slice(0,2).join('/'),line=d=>`${d.name.replace(/([\\*_~`|>])/g,'\\$1')} : ${d.valid}/${min}`;
   const ok=list.filter(d=>d.valid>=min),ko=list.filter(d=>d.valid<min);
+  if(practiceState.result?.type==='QUALIFY'){
+    const timed=list.filter(d=>d.best).sort((a,b)=>a.best-b.best),row=(d,i)=>`${i+1}. ${line(d).replace(/ : [^:]*$/,'')} · ${fmt(d.best)}`;
+    const grid=timed.filter(d=>d.valid>=min),pit=[...timed.filter(d=>d.valid<min),...list.filter(d=>!d.best)];
+    return [`**Qualifications · ${item?.label||''} · du ${day(practiceState.from)} au ${day(practiceState.to)}**`,
+      ...(practiceIncomplete(practiceState.result)?['⚠️ Classement provisoire']:[]),
+      ...(grid.length?['','🏁 **Grille de départ**',...grid.map(row)]:[]),
+      ...(pit.length?['',`🚧 **Départ des stands** (moins de ${min} tours valides)`,...pit.map(d=>line(d)+(d.best?' · '+fmt(d.best):''))]:[])].join('\n');
+  }
   return [`**Tours d’essais · ${item?.label||''} · du ${day(practiceState.from)} au ${day(practiceState.to)}**`,
     ...(practiceIncomplete(practiceState.result)?['⚠️ Décompte provisoire']:[]),
     ...(ok.length?['',`✅ **${min} tours validés**`,...ok.map(line)]:[]),
@@ -4017,7 +4094,7 @@ async function copyPracticeDiscord(){
   catch(_){adminNotice('Copie impossible dans ce navigateur : sélectionne le texte sous le tableau.');}
 }
 function renderPracticePanel(){
-  const title='<h2>Tours d’essais</h2>';
+  const title='<h2>Qualifs &amp; tours valides</h2>';
   if(!currentSlug||!eventContext)return title+'<p class="note">Choisis d’abord un événement.</p>';
   const list=practiceRounds();
   if(!list.length)return title+'<p class="note">Aucune manche au calendrier. Ajoute-la dans « Gérer les manches ».</p>';
@@ -4025,24 +4102,26 @@ function renderPracticePanel(){
     const today=new Date().toISOString().slice(0,10);
     practiceSelect((list.find(x=>x.date>=today)||list[list.length-1]).key);
   }
-  const s=practiceState,r=s.result,day=d=>d.split('-').reverse().slice(0,2).join('/');
+  const mode=qualifyingWindow(),s=practiceState,r=s.result,day=d=>d.split('-').reverse().slice(0,2).join('/');
   let body='';
   if(s.error)body=`<p class="note" style="color:#9c3021">✗ ${esc(s.error)}</p>`;
   else if(s.loading)body=`<p class="note" role="status">Lecture des sessions AssettoHosting…${r?` encore ${r.remaining} à lire.`:' La première lecture peut prendre plusieurs minutes.'}</p>`;
   else if(r){
-    const {known,list:rows,extra}=practiceRows(r,eventContext.data?.ahEntrants),ok=rows.filter(d=>d.valid>=s.min).length;
+    const {known,list:rows,extra}=practiceRows(r,eventContext.data?.ahEntrants),quali=r.type==='QUALIFY',ok=rows.filter(d=>d.valid>=s.min).length;
     const notes=[...(r.warnings||[])];
+    if(quali)rows.sort((a,b)=>(b.valid>=s.min)-(a.valid>=s.min)||(a.best||Infinity)-(b.best||Infinity)||a.name.localeCompare(b.name,'fr'));
     if(r.failed)notes.push(`${r.failed} session(s) illisible(s) : relance le calcul.`);
     if(r.remaining)notes.push(`${r.remaining} session(s) pas encore lue(s) : relance le calcul.`);
     if(!known&&rows.length)notes.push('Aucune liste d’engagés connue : seuls les pilotes qui ont roulé apparaissent.');
-    body=`<p class="note"><b>${r.sessions}</b> session(s) d’essais additionnée(s) sur ce circuit${r.last?`, la dernière commencée le ${day(r.last.slice(0,10))} à ${esc(r.last.slice(11))}`:''}. La session en cours sur le serveur n’est comptée qu’une fois terminée.</p>`
+    body=`<p class="note"><b>${r.sessions}</b> session(s) ${r.type==='QUALIFY'?'de qualification':'d’essais'} additionnée(s) sur ce circuit${r.last?`, la dernière commencée le ${day(r.last.slice(0,10))} à ${esc(r.last.slice(11))}`:''}. La session en cours sur le serveur n’est comptée qu’une fois terminée.</p>`
       +notes.map(n=>`<p class="note" style="color:#8a5a14">⚠ ${esc(n)}</p>`).join('')+(r.infos||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')
       +(!r.sessions&&r.others?.length?`<p class="note">Circuits trouvés sur cette période : ${r.others.map(o=>`<code>${esc(o.name)}</code> (${o.count})`).join(', ')}. Circuit cherché : <code>${esc(s.key.split('|').slice(1).filter(Boolean).join('/'))}</code>.</p>`:'')
-      +(rows.length&&(r.sessions||known)?`<p><b>${ok} / ${rows.length}</b> pilotes ont leurs ${s.min} tours valides.</p><div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Tours valides</th><th>Tours bouclés</th><th>Sessions</th><th>Départ</th></tr></thead><tbody>${rows.map(d=>`<tr data-practice="${d.valid>=s.min?'ok':'ko'}"><td><b>${esc(d.name)}</b></td><td style="color:${d.valid>=s.min?'#3b6341':'#9c3021'}"><b>${d.valid} / ${s.min}</b></td><td>${d.total}</td><td>${d.sessions}</td><td>${d.valid>=s.min?'✓ Sur la grille':'<b style="color:#9c3021">Départ des stands</b>'}</td></tr>`).join('')}</tbody></table></div>
+      +(rows.length&&(r.sessions||known)?`<p><b>${ok} / ${rows.length}</b> pilotes ont leurs ${s.min} tours valides.</p><div class="table-wrap"><table><thead><tr>${quali?'<th>Grille</th>':''}<th>Pilote</th>${quali?'<th>Meilleur tour</th>':''}<th>Tours valides</th><th>Tours bouclés</th><th>Sessions</th><th>Départ</th></tr></thead><tbody>${rows.map((d,i)=>`<tr data-practice="${d.valid>=s.min?'ok':'ko'}">${quali?`<td class="pos">${d.valid>=s.min?String(i+1).padStart(2,'0'):'—'}</td>`:''}<td><b>${esc(d.name)}</b></td>${quali?`<td>${d.best?fmt(d.best):'—'}</td>`:''}<td style="color:${d.valid>=s.min?'#3b6341':'#9c3021'}"><b>${d.valid} / ${s.min}</b></td><td>${d.total}</td><td>${d.sessions}</td><td>${d.valid>=s.min?'✓ Sur la grille':'<b style="color:#9c3021">Départ des stands</b>'}</td></tr>`).join('')}</tbody></table></div>
         ${extra.length?`<p class="note">Ont roulé sans être engagés : ${extra.map(d=>`${esc(d.name)} (${d.valid})`).join(', ')}.</p>`:''}
-        <button type="button" class="btn" style="margin-top:10px" onclick="copyPracticeDiscord()">Copier pour Discord</button><details style="margin-top:10px"><summary>Voir le texte</summary><pre style="white-space:pre-wrap">${esc(practiceDiscordText())}</pre></details>`:'');
+        ${quali&&buildRoundQualifying()?`<button type="button" class="btn" style="margin-top:10px" onclick="saveRoundQualifying()">Enregistrer la qualification dans la manche</button> `:''}<button type="button" class="btn${quali?' secondary':''}" style="margin-top:10px" onclick="copyPracticeDiscord()">Copier pour Discord</button><details style="margin-top:10px"><summary>Voir le texte</summary><pre style="white-space:pre-wrap">${esc(practiceDiscordText())}</pre></details>`:'');
   }
-  return `${title}<p class="note">Total des tours valides (sans coupe) de chaque pilote, sur toutes les sessions Practice AssettoHosting du circuit. Les pilotes sont reconnus par leur compte Steam.</p>
+  return `${title}<p class="note">${mode?`Le site lit toutes les sessions Qualify AssettoHosting du circuit sur les ${mode.days} jours avant la course et garde le meilleur tour valide (sans coupe) de chaque pilote. Clique sur « Enregistrer » une fois les qualifs closes : la manche reçoit une seule qualification, qui donne le point de pole. Les sessions Qualify isolées ne sont plus importées pour cet événement.`:'Total des tours valides (sans coupe) de chaque pilote, sur toutes les sessions Practice AssettoHosting du circuit.'} Les pilotes sont reconnus par leur compte Steam.</p>
+    <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" data-nodirty ${mode?'checked':''} onchange="setQualifyingMode(this.checked)"> <span>Qualifs étalées sur les jours avant la course (réglage de tout l’événement)</span></label>
     <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0"><label>Manche<br><select data-nodirty onchange="selectPracticeRound(this.value)">${list.map(x=>`<option value="${esc(x.key)}" ${x.key===s.key?'selected':''}>${esc(x.date)} · ${esc(x.label)}</option>`).join('')}</select></label>
     <label>Du<br><input type="date" data-nodirty value="${esc(s.from)}" onchange="setPracticeField('from',this.value)"></label><label>Au (inclus)<br><input type="date" data-nodirty value="${esc(s.to)}" onchange="setPracticeField('to',this.value)"></label>
     <label>Tours exigés<br><input type="number" data-nodirty min="1" max="500" style="width:90px" value="${s.min}" onchange="setPracticeField('min',this.value)"></label>

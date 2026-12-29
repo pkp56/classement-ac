@@ -49,7 +49,7 @@ for (const base of [0, 1]) test('additionne toutes les pages, un pilote = un com
   const reader = createPracticeReader({ fetch });
   const out = await reader.read({ ...query, entrants: championshipEntrants({ Classes: [{ Entrants: {
     a: { Name: 'Alice Officielle', GUID: steam(1) }, c: { Name: 'Chloé', GUID: steam(3) }, d: { Name: 'Vide', IsPlaceHolder: true } } }] }) });
-  assert.deepEqual(out.drivers, [
+  assert.deepEqual(out.drivers.map(({ name, valid, total, sessions, entrant }) => ({ name, valid, total, sessions, entrant })), [
     { name: 'Bob', valid: 3, total: 3, sessions: 2, entrant: false },
     { name: 'Alice Officielle', valid: 2, total: 3, sessions: 2, entrant: true },
     { name: 'Chloé', valid: 0, total: 0, sessions: 0, entrant: true }]);
@@ -87,6 +87,22 @@ test('échecs signalés et retentés ; temps imparti dépassé : le reste est an
 
 test('tour valide : bouclé, chronométré, sans coupe', () => {
   const s = summarizePractice(session('spa', [lap(1, 'A', 1000), lap(1, 'A', 1000, 2), lap(1, 'A', 0), lap(1, 'A', 999999999)]));
-  assert.deepEqual(Object.values(s.drivers), [{ name: 'A', valid: 1, total: 2 }]);
+  assert.deepEqual(Object.values(s.drivers).map(d => [d.name, d.valid, d.total, d.best]), [['A', 1, 2, 1000]]);
   assert.throws(() => summarizePractice({}), /illisible/);
+});
+
+test('qualifs étalées : seules les sessions QUALIFY, meilleur tour valide et identifiant pilote du site', async () => {
+  const { pseudonymizeGuid } = require('../tools/commission/store');
+  const q = (Laps, skin) => ({ Type: 'QUALIFY', TrackName: 'zandvoort', TrackConfig: '1985', Laps,
+    Cars: [{ CarId: 1, Model: 'rs1600', Skin: skin, Driver: { Guid: steam(1), Name: 'Alice', Team: 'GDSP' } }] });
+  const f = {
+    '2027_2_9_23_29_QUALIFY': q([lap(1, 'Alice', 80000, 1), lap(1, 'Alice', 88000)], 'b'),
+    '2027_2_8_23_29_QUALIFY': q([lap(1, 'Alice', 87000), lap(1, 'Alice', 90000)], 'a'),
+    '2027_2_8_20_00_PRACTICE': session('zandvoort', [lap(1, 'Alice', 70000)], '1985')
+  };
+  const { fetch, calls } = fakeAh([Object.keys(f)], f, 0);
+  const out = await createPracticeReader({ fetch }).read({ ...query, type: 'QUALIFY' });
+  assert.deepEqual(out.drivers, [{ name: 'Alice', valid: 3, total: 4, sessions: 2, best: 87000, id: pseudonymizeGuid(steam(1)), entrant: false, team: 'GDSP', skin: 'a', model: 'rs1600' }]);
+  assert.deepEqual([out.type, out.sessions, out.found], ['QUALIFY', 2, { track: 'zandvoort', layout: '1985' }]);
+  assert.ok(!calls.some(c => c.includes('_PRACTICE')));
 });

@@ -3765,7 +3765,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=268/);
+  assert.match(indexSource, /site\.js\?v=269/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3811,7 +3811,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=268/);
+  assert.match(indexSource, /site\.js\?v=269/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4732,6 +4732,45 @@ test('Administration / Tours d’essais : total par pilote, engagés absents et 
   assert.match(text,/validés\*\*\nAlice : 11\/10/);assert.match(text,/Départ des stands\*\*\nBob : 6\/10\nChloé : 0\/10/);assert.doesNotMatch(text,/provisoire/);
   vm.runInContext("setPracticeField('min','5')",sandbox);
   assert.match(getElementById('app').innerHTML,/2 \/ 3<\/b> pilotes/);
+});
+
+test('Administration / Qualifs étalées : une seule qualification dans la manche, pole et sanctions conservées', async () => {
+  const res=(id,name,t)=>({id,name,team:'',grid:1,laps:12,best:89000,time:t});
+  const custom={slug:'ford',name:'Ford',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{pointsScale:[10,8],polePoints:3},data:{
+    qualifyingWindow:{enabled:true,days:7,minLaps:10},
+    sessions:[{type:'RACE',date:'2027-02-10T20:30:00Z',track:'zandvoort',results:[res('alice','Alice',1200000),res('bob','Bob',1210000)],laps:[],events:[]}],
+    penMap:{'0:0:bob':{note:'avertissement',warning:true}},ahEntrants:[{name:'Alice'},{name:'Bob'},{name:'Chloé'}],
+    customCalendar:{'2027-02-10':'zandvoort'}}};
+  const calls=[],saves=[];
+  const {sandbox,getElementById}=makeBrowser([custom],(url,opts)=>{
+    if(url==='/api/events/ford')return response(JSON.parse(JSON.stringify(custom)));
+    if(url==='/api/events/ford/data'){saves.push(JSON.parse(opts.body));return response({ok:true});}
+    if(url.startsWith('/api/ah-practice?')){
+      calls.push(new URLSearchParams(url.split('?')[1]));
+      return response({type:'QUALIFY',found:{track:'zandvoort',layout:''},drivers:[{id:'alice',name:'Alice',valid:12,total:14,sessions:3,best:81000},{id:'bob',name:'Bob',valid:6,total:9,sessions:1,best:80000},{id:'zoe',name:'Zoé',valid:20,total:20,sessions:1,best:70000}],
+        sessions:5,last:'2027-02-09T21:29',remaining:0,failed:0,warnings:[],infos:[],others:[]});
+    }
+    return null;
+  });
+  const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setTimeout(r,0));await new Promise(r=>setImmediate(r));}};
+  await settle();
+  await vm.runInContext("switchEvent('ford')",sandbox);
+  vm.runInContext("confirm=()=>true;adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='practice';page='admin';render()",sandbox);
+  await vm.runInContext('loadPracticeLaps()',sandbox);await settle();
+  assert.deepEqual(['type','from','to'].map(k=>calls[0].get(k)),['QUALIFY','2027-02-03','2027-02-09']);
+  assert.match(getElementById('app').innerHTML,/Enregistrer la qualification dans la manche/);
+  assert.match(vm.runInContext('practiceDiscordText()',sandbox),/Grille de départ\*\*\n1\. Alice[^]*Départ des stands[^]*Bob : 6\/10[^]*Chloé : 0\/10/);
+  for(let i=0;i<2;i++){await vm.runInContext('saveRoundQualifying()',sandbox);await settle();}
+  const saved=saves.at(-1);
+  assert.deepEqual(saved.sessions.map(s=>s.type).sort(),['QUALIFY','RACE'],'réenregistrer remplace');
+  const q=saved.sessions.find(s=>s.type==='QUALIFY');
+  assert.deepEqual(q.results.map(r=>[r.name,r.best,r.validLaps,!!r.pitStart]),[['Bob',80000,6,true],['Alice',81000,12,false]]);
+  assert.deepEqual(Object.keys(saved.penMap),['0:1:bob'],'la sanction suit la course');
+  assert.deepEqual(saved.qualifyingWindow,custom.data.qualifyingWindow);
+  assert.equal(vm.runInContext('rounds().length',sandbox),1);
+  assert.equal(vm.runInContext("calculate().find(d=>d.id==='bob').total",sandbox),(8+3)*2,'pole au meilleur temps');
+  assert.match(vm.runInContext("round=0;sessionIndex=0;manche()",sandbox),/<b>Bob<\/b> <span class="tag" title="6 tours valides">Départ des stands/);
+  assert.equal(vm.runInContext(`importSessionJson(JSON.stringify({Type:'QUALIFY',Date:'2027-02-08T20:00:00Z',TrackName:'zandvoort',Cars:[],Laps:[],Result:[]}),'x',{silent:true})`,sandbox),false);
 });
 
 test('Administration / Après la course : étapes d’une manche lues sur le site', async () => {
