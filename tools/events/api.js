@@ -47,6 +47,16 @@ const VALID_KINDS = Object.freeze(Object.keys(EVENT_KIND_META));
 function defaultGlobalCoefForKind(kind) {
   return Object.hasOwn(EVENT_KIND_META, kind) ? EVENT_KIND_META[kind].globalCoef : 1.0;
 }
+// Le poids Global dépend uniquement de la sorte d'événement. D'anciens événements
+// gardent un coefficient saisi à la main : il est ignoré, sauf pour les archives,
+// qui conservent le poids qu'elles avaient pendant leur saison.
+function withKindCoef(kind, pointsConfig) {
+  if (!pointsConfig || typeof pointsConfig !== 'object' || kind === 'archive' || !Object.hasOwn(EVENT_KIND_META, kind)) return pointsConfig;
+  return Object.assign({}, pointsConfig, { globalCoef: defaultGlobalCoefForKind(kind) });
+}
+function normalizeEventRow(row) {
+  return row ? Object.assign({}, row, { points_config: withKindCoef(row.kind, row.points_config) }) : null;
+}
 
 const DEFAULT_POINTS = {
   pointsScale: [41, 38, 35, 32, 30, 28, 26, 24, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
@@ -268,14 +278,14 @@ class EventStore {
         CASE WHEN kind = 'archive' THEN COALESCE(dates.last_day, '') END DESC,
         updated_at DESC`
     );
-    return rows;
+    return rows.map(normalizeEventRow);
   }
   async get(slug) {
     const { rows } = await this.pool.query(
       `SELECT slug, name, kind, points_config, data, updated_at FROM gdsp_events WHERE slug = $1`,
       [slug]
     );
-    return rows[0] || null;
+    return normalizeEventRow(rows[0]);
   }
   /**
    * Photos des galeries de tous les événements, sans leur contenu : elles sont
@@ -343,7 +353,7 @@ class EventStore {
         RETURNING slug, name, kind, points_config, updated_at`,
       values
     );
-    return { event: rows[0] || null };
+    return { event: normalizeEventRow(rows[0]) };
   }
   async saveData(slug, data, user) {
     const { rows } = await this.pool.query(
@@ -553,7 +563,7 @@ function mountEventRoutes(app, deps) {
     if (!validSlug(slug)) return res.status(400).json({ error: 'Identifiant (slug) invalide. Utilisez lettres, chiffres et tirets.' });
     if (!name || name.length > 120) return res.status(400).json({ error: 'Nom manquant ou trop long.' });
     if (!VALID_KINDS.includes(kind)) return res.status(400).json({ error: 'Type invalide.' });
-    const pointsConfig = Object.assign({}, DEFAULT_POINTS, { globalCoef: defaultGlobalCoefForKind(kind) }, body.pointsConfig || {});
+    const pointsConfig = withKindCoef(kind, Object.assign({}, DEFAULT_POINTS, body.pointsConfig || {}));
     const data = isNonEmptyObject(body.data) ? body.data : {};
     try {
       const store = await storeOrDelegate(next,res);

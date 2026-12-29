@@ -22,6 +22,7 @@ function fastestLapDiagnosis(){
   });
   return `Barème : meilleur tour en course = ${fl?'+'+fl+' pt par course (parmi les pilotes classés)':'aucun'}. `+(parts.length?parts.join(' · '):'Aucune course importée.');
 }
+function showFastestLapDiagnosis(){const el=document.getElementById('sr-status');if(el)el.textContent=fastestLapDiagnosis();}
 function markEventSlugDeleted(slug,deleted){
   if(!slug)return;
   if(deleted)deletedEventSlugs[slug]=true;
@@ -906,9 +907,8 @@ async function createEventPrompt(){
     intro:openEv?`Un nouvel événement est créé à côté des autres. « ${openEv} » n’est pas modifié.`:'Un nouvel événement est créé à côté des autres.',
     fields:[
       {key:'name',label:'Nom du championnat/open (ex: Open de Spa 2026) ?',required:true,placeholder:'Open de Spa 2026'},
-      {key:'kind',label:'Catégorie de l’événement',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.label}))},
+      {key:'kind',label:'Catégorie de l’événement',type:'select',value:'open',options:EVENT_KINDS.map(k=>({value:k.id,label:k.id==='archive'?k.label:`${k.label} — poids Global ×${formatGlobalCoef(k.coef)}`}))},
       {key:'slug',label:'Identifiant URL (lettres minuscules, chiffres, tirets, ex: open-spa-2026) ?',value:slugOf,required:true},
-      {key:'coef',label:'Coefficient global (rempli selon la catégorie : 1 = Super Series, World Series et course annuelle, 0.75 = Cup Series, 0.5 = Open, 0 = Fiesta et Trackday)',value:v=>String(eventKindMeta(String(v.kind||'open').trim().toLowerCase()).coef)},
       {key:'scale',label:'Barème (points de la 1re à la 28e place, séparés par des virgules) ?',value:defaultScale},
       {key:'long2',label:'Les courses d\'1 heure (une seule course par manche) donnent-elles le double de points ? OK=oui',type:'checkbox'},
       {key:'jokerOn',label:'Activer le classement Joker (meilleures manches retenues) ? OK=oui, Annuler = sans Joker',type:'checkbox'},
@@ -923,10 +923,7 @@ async function createEventPrompt(){
   const kind=String(form.kind||'').trim().toLowerCase();
   if(!EVENT_KIND_MAP[kind])return adminNotice('Type invalide.');
   const slugIn=String(form.slug||'').trim();if(!slugIn)return;
-  const defaultCoef=eventKindMeta(kind).coef;
-  const coefS=String(form.coef??'');
-  const parsedCoef=Number(coefS.replace(',','.').trim());
-  const globalCoef=(coefS.trim()!==''&&Number.isFinite(parsedCoef)&&parsedCoef>=0)?parsedCoef:defaultCoef;
+  const globalCoef=eventKindMeta(kind).coef;
   const scale=String(form.scale??'').split(/[,;\s–-]+/).filter(Boolean).map(Number).filter(x=>Number.isFinite(x)&&x>=0).slice(0,28);
   if(!scale.length)return adminNotice('Barème invalide : indique au moins une valeur de points.');
   const long2=!!form.long2,jokerOn=!!form.jokerOn;
@@ -1758,9 +1755,9 @@ function renderStructuredSportingEditor(ev){
   return `<div class="sporting-layout"><div class="sporting-editor" oninput="updateStructuredPreview()" onchange="updateStructuredPreview()"><div class="sporting-editor-head"><div class="eyebrow">Configuration</div><h3>Règlement sportif</h3><p class="note">Les points enregistrés ici sont appliqués aux classements. Les formats et lignes libres sont descriptifs.</p></div>
     <div class="sporting-section"><h4><span>01</span> Événement &amp; voiture</h4><div class="admin-evhome-grid"><label>Type d’événement<select id="sr-kind">${EVENT_KINDS.map(k=>`<option value="${k.id}" ${ev.kind===k.id?'selected':''}>${esc(k.label)}</option>`).join('')}</select></label><label>Voiture / catégorie<input id="sr-car" maxlength="200" value="${esc(car)}"></label></div></div>
     <div class="sporting-section"><h4><span>02</span> Format des manches</h4><p class="note">Un ou plusieurs formats possibles selon les manches (ex. 3 × 20 min, 2 × 30 min, 1 h).</p><div id="sr-formats-rows" class="admin-sporting-rules">${renderStructuredFormatRows(structuredInitialFormats(st))}</div><button type="button" class="btn secondary small" onclick="addStructuredFormat()">+ Ajouter un format</button></div>
-    <div class="sporting-section"><h4><span>03</span> Distribution des points</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Barème · de la 1re à la dernière place<input id="sr-scale" value="${esc((cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(', '))}"></label><label>Points qualification · pole<input id="sr-pole" type="number" min="0" max="20" step="1" value="${Number(cfg.polePoints)||0}"></label><label>Points meilleur tour en course<input id="sr-fast" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label><label>Joker<select id="sr-joker"><option value="on" ${jokerEnabledFor(ev,cfg)?'selected':''}>Activé${lola?' · 1 pire manche décomptée':''}</option><option value="off" ${!jokerEnabledFor(ev,cfg)?'selected':''}>Désactivé</option></select><small>Le nombre de manches retenues reste réglable dans le barème ci-dessous.</small></label><label style="flex-direction:row;align-items:center"><input id="sr-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} ${lola?'disabled':''}> Points doublés ×2 pour une manche à course unique</label></div>${lola?'<p class="note">Le double barème est imposé pour ce championnat Lola historique.</p>':''}<div id="sr-extra-rows" class="admin-sporting-rules">${renderStructuredFreeRows('extra',extra)}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('extra')">+ Ajouter une ligne libre</button></div>
+    <div class="sporting-section"><h4><span>03</span> Distribution des points</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Barème · de la 1re à la dernière place<input id="sr-scale" value="${esc((cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(', '))}"></label><label>Points qualification · pole<input id="sr-pole" type="number" min="0" max="20" step="1" value="${Number(cfg.polePoints)||0}"></label><label>Points meilleur tour en course<input id="sr-fast" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label><label>Joker<select id="sr-joker"><option value="on" ${jokerEnabledFor(ev,cfg)?'selected':''}>Activé${lola?' · 1 pire manche décomptée':''}</option><option value="off" ${!jokerEnabledFor(ev,cfg)?'selected':''}>Désactivé</option></select></label>${lola?'':`<label>Joker · meilleures manches retenues (0 = toutes)<input id="sr-joker-count" type="number" min="0" max="99" step="1" value="${Number(cfg.jokerCount)||0}"></label>`}<label>Distance minimale pour marquer (%)<input id="sr-minpct" type="number" min="10" max="100" step="1" value="${Math.round((cfg.minPercentDistance||0.75)*100)}"></label><label style="flex-direction:row;align-items:center"><input id="sr-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} ${lola?'disabled':''}> Points doublés ×2 pour une manche à course unique</label></div>${lola?'<p class="note">Le double barème est imposé pour ce championnat Lola historique.</p>':''}<div id="sr-extra-rows" class="admin-sporting-rules">${renderStructuredFreeRows('extra',extra)}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('extra')">+ Ajouter une ligne libre</button></div>
     <div class="sporting-section" id="sr-free-area" ${free?'':'hidden'}><h4><span>04</span> Rubrique libre</h4><div class="admin-evhome-grid"><label style="grid-column:1/-1">Titre de la rubrique<input id="sr-free-title" maxlength="100" value="${esc(free?.title||'')}"></label></div><div id="sr-free-rows" class="admin-sporting-rules">${renderStructuredFreeRows('free',free?.rows||[])}</div><button type="button" class="btn secondary small" onclick="addStructuredRule('free')">+ Ajouter une ligne libre</button> <button type="button" class="btn secondary small" onclick="toggleStructuredFree(false)">Retirer le 04</button></div><button type="button" id="sr-add-free" class="btn secondary small" ${free?'hidden':''} onclick="toggleStructuredFree(true)">+ Ajouter un 04 libre</button>
-    <div style="margin-top:16px"><button type="button" class="btn small" onclick="saveStructuredSportingRules()">Enregistrer le règlement</button> <span id="sr-status" class="note" role="status"></span></div></div><aside class="sporting-preview"><div class="sporting-preview-head"><div class="eyebrow">Aperçu public</div><h3>Règlement sportif</h3></div><div id="sr-preview-rows">${initial.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div><p class="note">Aperçu indicatif avant enregistrement.</p></aside></div>`;
+    <div style="margin-top:16px"><button type="button" class="btn small" onclick="saveStructuredSportingRules()">Enregistrer le règlement</button> <button type="button" class="btn secondary small" onclick="showFastestLapDiagnosis()">🔍 Qui reçoit le point du meilleur tour ?</button> <span id="sr-status" class="note" role="status"></span></div></div><aside class="sporting-preview"><div class="sporting-preview-head"><div class="eyebrow">Aperçu public</div><h3>Règlement sportif</h3></div><div id="sr-preview-rows">${initial.map(r=>`<div class="sporting-preview-row"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div><p class="note">Aperçu indicatif avant enregistrement.</p></aside></div>`;
 }
 async function saveStructuredSportingRules(){
   if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
@@ -1768,6 +1765,9 @@ async function saveStructuredSportingRules(){
   const scaleText=value('sr-scale'),parts=scaleText.split(/[,;\s–-]+/).filter(Boolean);
   if(!EVENT_KIND_MAP[kind]||/(^|[,;])\s*[-–]\s*\d/.test(scaleText)||!parts.length||parts.length>28||parts.some(x=>!/^\d+$/.test(x)||Number(x)>10000)){adminNotice('Vérifie le type et le barème : 1 à 28 nombres positifs ou nuls.');return;}
   const pole=value('sr-pole'),fast=value('sr-fast');if(!/^\d+$/.test(pole)||!/^\d+$/.test(fast)||Number(pole)>20||Number(fast)>20){adminNotice('Les bonus doivent être des nombres entiers entre 0 et 20.');return;}
+  const jokerCount=value('sr-joker-count'),minPct=value('sr-minpct');
+  if(jokerCount&&(!/^\d+$/.test(jokerCount)||Number(jokerCount)>99)){adminNotice('Joker : indique un nombre de manches entre 0 et 99.');return;}
+  if(minPct&&(!/^\d+$/.test(minPct)||Number(minPct)<10||Number(minPct)>100)){adminNotice('La distance minimale doit être entre 10 et 100 %.');return;}
   const formats=readStructuredFormats().filter(Boolean);
   const freeArea=get('sr-free-area'),free=freeArea&&!freeArea.hidden?{title:value('sr-free-title').slice(0,100)||'Rubrique libre',rows:readStructuredFreeRows('free').filter(r=>r.label||r.value)}:null;
   const st={formats,standard:formats[0]||'',long:formats[1]||'',extra:readStructuredFreeRows('extra').filter(r=>r.label||r.value),free};
@@ -1777,7 +1777,9 @@ async function saveStructuredSportingRules(){
     const remote=await r.json();if(!remote||remote.slug!==slug)throw Error('Événement invalide.');
     const cfg={...DEFAULT_POINTS,...(remote.points_config||{}),pointsScale:parts.map(Number),polePoints:Number(pole),fastestLapPoints:Number(fast),jokerEnabled:value('sr-joker')==='on',doubleLongRaces:isLola?true:!!get('sr-double')?.checked};
     if(cfg.bestLapPoints!==undefined)cfg.bestLapPoints=cfg.fastestLapPoints;
-    if(kind!==remote.kind&&kind!=='archive')cfg.globalCoef=eventKindMeta(kind).coef;
+    if(jokerCount)cfg.jokerCount=Number(jokerCount);
+    if(minPct)cfg.minPercentDistance=Number(minPct)/100;
+    if(kind!=='archive')cfg.globalCoef=eventKindMeta(kind).coef;
     const data={...(remote.data||{}),eventInfo:{...(remote.data?.eventInfo||{}),car,sportingStructured:st}};
     const resp=await apiPut('/api/events/'+encodeURIComponent(slug),{kind,pointsConfig:cfg,data});const out=await resp.json().catch(()=>({}));if(!resp.ok)throw Error(out.error||('HTTP '+resp.status));
     const finalCfg=out.event?.points_config||cfg;
@@ -1785,38 +1787,6 @@ async function saveStructuredSportingRules(){
     const listed=events.find(e=>e.slug===slug);if(listed){listed.kind=kind;listed.points_config=finalCfg;listed.data=data;}
     render();const status=get('sr-status');if(status)status.textContent='✓ Règlement et barème enregistrés.';
   }catch(err){const status=get('sr-status');if(status){status.textContent='✗ Non enregistré : '+(err.message||err);status.style.color='#9c3021';}else adminNotice('Non enregistré : '+(err.message||err));}
-}
-function renderEventSportingRuleRows(rows){
-  const rules=Array.isArray(rows)?rows.slice(0,12):[];
-  return `<input type="hidden" id="evinfo-rules-count" value="${rules.length}">`
-    +rules.map((row,index)=>`<div class="admin-rule-row"><label>Intitulé<input id="evinfo-rule-label-${index}" type="text" maxlength="100" value="${esc(row&&row.label||'')}" placeholder="Ex. Départ"></label><label>Règle / valeur<input id="evinfo-rule-value-${index}" type="text" maxlength="500" value="${esc(row&&row.value||'')}" placeholder="Texte ou lien Markdown"></label><button type="button" class="btn secondary small" aria-label="Retirer cette ligne" onclick="removeEventSportingRule(${index})">Retirer</button></div>`).join('');
-}
-function readEventSportingRulesEditor(){
-  const countEl=document.getElementById('evinfo-rules-count');
-  if(!countEl)return null;
-  const count=Number(countEl.value);
-  if(!Number.isInteger(count)||count<0)return null;
-  const value=id=>{const el=document.getElementById(id);return el&&typeof el.value==='string'?el.value.trim():'';};
-  return Array.from({length:Math.min(count,12)},(_,index)=>({
-    label:value(`evinfo-rule-label-${index}`).slice(0,100),
-    value:value(`evinfo-rule-value-${index}`).slice(0,500)
-  }));
-}
-function addEventSportingRule(){
-  const rows=readEventSportingRulesEditor();
-  if(!rows)return;
-  if(rows.length>=12){adminNotice('Maximum 12 lignes de règlement sportif.');return;}
-  rows.push({label:'',value:''});
-  const box=document.getElementById('evinfo-sporting-rules');
-  if(box){box.innerHTML=renderEventSportingRuleRows(rows);const field=document.getElementById(`evinfo-rule-label-${rows.length-1}`);if(field&&field.focus)field.focus();}
-}
-function removeEventSportingRule(index){
-  const rows=readEventSportingRulesEditor();
-  if(!rows)return;
-  if(index<0||index>=rows.length)return;
-  rows.splice(index,1);
-  const box=document.getElementById('evinfo-sporting-rules');
-  if(box)box.innerHTML=renderEventSportingRuleRows(rows);
 }
 function eventLayoutFormIds(){return layoutFormIds('evlay-');}
 // ---------- Classement par rang : réglage par événement ----------
@@ -1940,7 +1910,6 @@ async function saveEventInfoForm(){
     car:val('evinfo-car'),
     schedule:val('evinfo-schedule'),
     briefing:val('evinfo-briefing'),
-    formatText:val('evinfo-format'),
     rulesUrl:val('evinfo-rules'),
     skinsUrl:val('evinfo-skins'),
     registrationUrl:val('evinfo-registration'),
@@ -1948,12 +1917,6 @@ async function saveEventInfoForm(){
     ...(noCommEl&&noCommEl.checked?{noCommission:true}:{})
   };
   if(!noCommEl||!noCommEl.checked)delete info.noCommission;
-  const ruleDraft=readEventSportingRulesEditor();
-  const oldRules=eventContext?.data?.eventInfo?.sportingRules;
-  const defaultRules=defaultSportingRules(eventContext,{...getEventInfo(eventContext),car:info.car||getEventInfo(eventContext).car},pointsConfig());
-  info.sportingRules=ruleDraft===null
-    ?(Array.isArray(oldRules)?oldRules:defaultRules)
-    :ruleDraft.filter(row=>row.label||row.value);
   for(const k of ['rulesUrl','skinsUrl','discordUrl','registrationUrl']){
     if(info[k]&&!isSafeHttpUrl(info[k])){
       adminNotice('URL invalide pour '+k+' (doit commencer par https://, http:// ou /).');
@@ -1966,15 +1929,6 @@ async function saveEventInfoForm(){
       if(hasAny)d.eventInfo=info;
       else delete d.eventInfo;
     },'✓ Informations de l’onglet Accueil événement enregistrées.');
-    // Le règlement saisi décrit un autre barème que celui appliqué aux classements :
-    // proposer de l'appliquer (distribution, pole, meilleur tour…) plutôt que de laisser
-    // la page publique afficher une règle qui n'est pas calculée.
-    const divergence=info.sportingStructured?'':sportingRulesMismatch(eventContext,pointsConfig());
-    const parsed=divergence?parseSportingRulesToPoints(info.sportingRules,pointsConfig()):null;
-    if(parsed&&confirm('Le règlement sportif enregistré décrit un barème différent de celui appliqué aux classements :\n\n'+parsed.changes.join(' · ')+'\n\nAppliquer ces règles au barème des classements (Général, Joker, équipes, mobile, fiches Discord) ? OK = oui')){
-      const applied=await applySportingRulesToPoints(info.sportingRules,{rerender:true});
-      if(applied)return;
-    }
   }catch(e){
     const statusEl=document.getElementById('event-poster-status');
     if(statusEl){statusEl.style.color='#9c3021';statusEl.textContent='✗ '+(e.message||e);}
@@ -2558,7 +2512,6 @@ function renderEventsAdmin(){
   const currentPoster=getEventPoster(eventContext);
   const rawInfo=(eventContext&&eventContext.data&&eventContext.data.eventInfo)||{};
   const currentInfo=getEventInfo(eventContext);
-  const sportingRulesForEditor=Array.isArray(rawInfo.sportingRules)?rawInfo.sportingRules:defaultSportingRules(eventContext,currentInfo,pointsConfig());
   const gallery=getEventGallery(eventContext);
   const evHomeEditor=activeEv?`<section class="adm-subpanel">
     <div class="adm-subhead">
@@ -2579,7 +2532,7 @@ function renderEventsAdmin(){
         <select id="evinfo-kind" data-nodirty aria-label="Sorte d’événement" onchange="changeCurrentEventKind(this.value)">
           ${EVENT_KINDS.map(k=>`<option value="${k.id}" ${(eventContext.kind||'championship')===k.id?'selected':''}>${esc(k.label)}${k.id==='archive'?' (saison terminée)':` — poids Global ×${formatGlobalCoef(k.coef)}`}</option>`).join('')}
         </select>
-        <small>Modifie immédiatement le type affiché et le coefficient dans le classement Global (actuel : ×${formatGlobalCoef(pointsConfig().globalCoef??eventKindMeta(eventContext.kind).coef)}).</small>
+        <small>Modifie immédiatement le type affiché et le poids dans le classement Global.${eventContext.kind==='archive'?` Saison archivée : poids conservé ×${formatGlobalCoef(eventGlobalWeight({kind:'archive',points_config:pointsConfig()}))}.`:''}</small>
       </label>
       <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-direction:row;cursor:pointer" data-edtab="infos"${edTabAttr('infos')}>
         <input id="evinfo-no-commission" type="checkbox" ${rawInfo.noCommission||NO_COMMISSION_KINDS.has(eventContext.kind)?'checked':''} ${NO_COMMISSION_KINDS.has(eventContext.kind)?'disabled':''} style="width:auto;margin:0">
@@ -2590,16 +2543,12 @@ function renderEventsAdmin(){
       <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="14" style="field-sizing:content;min-height:280px;max-height:75vh;line-height:1.5;resize:vertical" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
       <p class="note" style="grid-column:1 / -1;margin:0" data-edtab="infos"${edTabAttr('infos')}>Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
       <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
-      <label style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>Précision format sportif (optionnel)<input id="evinfo-format" type="text" value="${esc(rawInfo.formatText||'')}" placeholder="Laisser vide pour le résumé automatique du barème"></label>
-      <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}<details style="margin-top:12px"><summary>Anciennes lignes du règlement (conservées)</summary><p class="note">Les lignes historiques restent enregistrées. Le nouveau règlement structuré prend leur place à l’affichage après son enregistrement.</p><div id="evinfo-sporting-rules" class="admin-sporting-rules">${renderEventSportingRuleRows(sportingRulesForEditor)}</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addEventSportingRule()">+ Ajouter une ligne de règlement</button></details></div>
+      <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}</div>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderRankRankingEditor()}</div>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Pack Skins / Mod (optionnel)<input id="evinfo-skins" type="text" value="${esc(rawInfo.skinsUrl||'')}" placeholder="https://..."></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien d’inscription (encadré Pilotes engagés)<input id="evinfo-registration" type="text" value="${esc(rawInfo.registrationUrl||'')}" placeholder="https://…"><small>Si vide, l’icône ouvre le lien Discord.</small></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Discord (optionnel)<input id="evinfo-discord" type="text" value="${esc(rawInfo.discordUrl||'')}" placeholder="https://discord.gg/kDZXwRgRS"></label>
-    </div>
-    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-edtab="regles"${edTabAttr('regles')}>
-      <button type="button" class="btn secondary small" onclick="saveEventInfoForm()">💾 Enregistrer les lignes du règlement</button>
     </div>
     <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-edtab="infos"${edTabAttr('infos')}>
       <button type="button" class="btn small" onclick="saveEventInfoForm()">💾 Enregistrer les infos</button>
@@ -2626,188 +2575,10 @@ function renderEventsAdmin(){
       </div>
     </div>
     ${activeEv?editorTabsBar():''}
-    <div data-edtab="plateau"${edTabAttr('plateau')}>${renderLocalModsPanel()}</div>${evHomeEditor}<div data-edtab="plateau"${edTabAttr('plateau')}>${renderEventParticipantsEditor()}${renderEligibleCarsEditor()}</div><div data-edtab="regles"${edTabAttr('regles')}>${renderEventPointsEditor()}</div><div data-edtab="videos"${edTabAttr('videos')}>${renderEventVideosAdmin()}</div>
+    <div data-edtab="plateau"${edTabAttr('plateau')}>${renderLocalModsPanel()}</div>${evHomeEditor}<div data-edtab="plateau"${edTabAttr('plateau')}>${renderEventParticipantsEditor()}${renderEligibleCarsEditor()}</div><div data-edtab="videos"${edTabAttr('videos')}>${renderEventVideosAdmin()}</div>
   </div>`;
 
   return subTabs+catalogPanel+editorPanel;
-}
-// ---------- Barème du championnat : la règle réellement appliquée aux classements ----------
-// points_config de l'événement (échelle, pole, meilleur tour, course longue, distance,
-// joker, coefficient) pilote Général, Joker, équipes, résultats par session et fiches
-// Discord. Les « lignes du règlement sportif » sont des textes d'affichage : on peut les
-// régénérer depuis ce barème pour que la page publique montre exactement la règle appliquée.
-function renderEventPointsEditor(){
-  if(!currentSlug||!eventContext)return '';
-  const cfg=pointsConfig();
-  const scale=(Array.isArray(cfg.pointsScale)?cfg.pointsScale:[]).join(', ');
-  const coef=cfg.globalCoef??eventKindMeta(eventContext.kind).coef;
-  return `<section class="adm-subpanel">
-    <div class="adm-subhead">
-      <div><div class="eyebrow">Événement courant · Classements</div><h3>Barème du championnat</h3></div>
-      <button type="button" class="btn secondary small" onclick="go('classement')">Voir le classement →</button>
-    </div>
-    <p class="note" style="margin:0">C'est ce barème qui calcule les classements (Général, Joker, équipes), les points par session et les fiches Discord. Une valeur modifiée recalcule immédiatement tout l'événement.</p>
-    ${sportingRulesMismatch(eventContext,cfg)?`<p class="note" role="alert" style="margin:8px 0 0;color:#9c3021"><b>⚠ Règlement affiché ≠ barème appliqué.</b> ${esc(sportingRulesMismatch(eventContext,cfg))}</p>`:''}
-    <div class="admin-evhome-grid" id="evpts-form">
-      <label style="grid-column:1 / -1">Distribution des points (de la 1re à la dernière place, séparés par des virgules)<input id="evpts-scale" type="text" value="${esc(scale)}" placeholder="Ex : 13, 11, 9, 7, 6, 5, 4, 3, 2, 1"></label>
-      <label>Bonus pole qualification (pts)<input id="evpts-pole" type="number" min="0" max="20" step="1" value="${Number(cfg.polePoints)||0}"></label>
-      <label>Meilleur tour en course (pts par course, 0 = aucun)<input id="evpts-fastest-lap" type="number" min="0" max="20" step="1" value="${Number(cfg.fastestLapPoints)||0}"></label>
-      <label>Distance minimale pour marquer (%)<input id="evpts-minpct" type="number" min="10" max="100" step="1" value="${Math.round((cfg.minPercentDistance||0.75)*100)}"></label>
-      <label>Joker : meilleures manches retenues (0 = toutes)<input id="evpts-joker" type="number" min="0" max="99" step="1" value="${Number(cfg.jokerCount)||0}"></label>
-      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;cursor:pointer"><input id="evpts-joker-on" type="checkbox" ${jokerEnabledFor(eventContext,cfg)?'checked':''} style="width:auto;margin:0"><span><b>Classement Joker activé</b> <small class="muted">(onglet « ${esc(jokerTabLabel())} » des Classements${shouldDropWorstJoker()?' · 1 pire manche décomptée':''} ; décoché = pas d'onglet Joker, cumuls sur toutes les manches)</small></span></label>
-      <label>Coefficient Global<input id="evpts-coef" type="number" min="0" max="2" step="0.05" value="${esc(coef)}"></label>
-      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;cursor:pointer"><input id="evpts-double" type="checkbox" ${cfg.doubleLongRaces!==false?'checked':''} style="width:auto;margin:0"><span><b>Course unique d'1 h : points doublés</b> <small class="muted">(barème, pole et meilleur tour ×2)</small></span></label>
-    </div>
-    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="btn small" onclick="saveEventPointsConfigForm()">💾 Enregistrer le barème</button>
-      <button type="button" class="btn secondary small" onclick="regenerateSportingRulesFromPoints()">🔄 Régénérer les lignes du règlement depuis le barème</button>
-      <span class="muted">Puis « 💾 Enregistrer les lignes du règlement » pour publier les lignes régénérées.</span>
-      <button type="button" class="btn secondary small" onclick="applySportingRulesFromEditor()">📥 Appliquer les lignes du règlement au barème</button>
-      <button type="button" class="btn secondary small" onclick="setEventPointsStatus(fastestLapDiagnosis(),false)">🔍 Qui reçoit le point du meilleur tour ?</button>
-      <span class="muted">Lit la distribution des points, la pole, le meilleur tour, la distance, la course 1 h et le Joker saisis dans « Lignes du règlement sportif ».</span>
-    </div>
-    <p id="event-points-status" class="note" role="status" style="color:#132d35"></p>
-  </section>`;
-}
-// Compare les lignes du règlement sportif affichées sur la page publique avec le barème
-// réellement appliqué : signale une distribution des points ou un bonus divergent.
-function sportingRulesMismatch(ev,cfg){
-  if(ev?.data?.eventInfo?.sportingStructured)return '';
-  const rows=Array.isArray(ev&&ev.data&&ev.data.eventInfo&&ev.data.eventInfo.sportingRules)?ev.data.eventInfo.sportingRules:[];
-  if(!rows.length)return '';
-  const scale=Array.isArray(cfg&&cfg.pointsScale)?cfg.pointsScale:DEFAULT_POINTS.pointsScale;
-  const nums=v=>(String(v||'').match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(String(x).replace(',','.')));
-  const row=re=>rows.find(r=>r&&re.test(String(r.label||'')));
-  const dist=row(/distribution|bar[eè]me|points/i);
-  if(dist){
-    const shown=nums(dist.value);
-    if(shown.length&&shown.some((x,i)=>x!==Number(scale[i]||0))){
-      return `Le règlement affiche « ${String(dist.value).trim().slice(0,90)} » alors que les classements appliquent ${scale.slice(0,Math.max(shown.length,5)).join(' - ')}${scale.length>Math.max(shown.length,5)?'…':''}. Corrige le barème ci-dessous ou régénère les lignes du règlement.`;
-    }
-  }
-  const bonus=(re,applied,what)=>{
-    const r=row(re);
-    if(!r)return '';
-    const shown=nums(r.value);
-    if((shown.length?shown[0]:0)!==(Number(applied)||0)){
-      return `Le règlement affiche « ${String(r.label).trim()} : ${String(r.value).trim().slice(0,60)} » alors que ${Number(applied)||0?`le barème applique +${applied} pt`:`aucun point n'est appliqué`} (${what}). Corrige le barème ci-dessous ou régénère les lignes du règlement.`;
-    }
-    return '';
-  };
-  return bonus(/pole|p[oô]le/i,cfg&&cfg.polePoints,'Bonus pole qualification')
-    ||bonus(/meilleur (temps|tour)|fastest/i,cfg&&cfg.fastestLapPoints,'Meilleur tour en course');
-}
-// Relit les « lignes du règlement sportif » comme un barème : distribution des points,
-// bonus pole, meilleur temps/tour en course, distance minimale, course unique 1 h, Joker.
-// Ne change que les règles clairement décrites ; renvoie null si rien n'est exploitable.
-function parseSportingRulesToPoints(rows,cfg){
-  const next=Object.assign({},cfg||pointsConfig());
-  const nums=v=>(String(v||'').match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(String(x).replace(',','.')));
-  const changes=[];
-  for(const row of Array.isArray(rows)?rows:[]){
-    if(!row||typeof row!=='object')continue;
-    const label=String(row.label||'').trim(),value=String(row.value||'').trim();
-    const none=/\baucun|\bnon\b|\bjamais/i.test(value)&&!nums(value).length;
-    if(/distribution|bar[eè]me/i.test(label)&&!/top\s*\d/i.test(label)&&!/…|\.\./.test(value)){
-      const scale=nums(value).filter(n=>Number.isInteger(n)&&n>=0).slice(0,28);
-      if(scale.length){next.pointsScale=scale;changes.push('échelle '+scale.slice(0,3).join('/')+(scale.length>3?'…':'')+' ('+scale.length+' places)');}
-    }else if(/pole|p[oô]le/i.test(label)){
-      const n=none?0:nums(value)[0];
-      if(n!=null&&n>=0){next.polePoints=n;changes.push('pole +'+n);}
-    }else if(/meilleur (temps|tour)|fastest/i.test(label)){
-      const n=none?0:nums(value)[0];
-      if(n!=null&&n>=0){next.fastestLapPoints=n;changes.push('meilleur tour en course +'+n);}
-    }else if(/distance/i.test(label)&&/%|pour ?cent/i.test(value)){
-      const n=nums(value)[0];
-      if(n>=10&&n<=100){next.minPercentDistance=Math.round(n)/100;changes.push('distance minimale '+n+' %');}
-    }else if(/course (longue|unique)|1 ?h\b/i.test(label)){
-      if(/doubl/i.test(value)){next.doubleLongRaces=true;changes.push('course unique 1 h ×2');}
-      else if(/standard|simple|normal|^non\b/i.test(value)){next.doubleLongRaces=false;changes.push('course unique 1 h ×1');}
-    }else if(/joker/i.test(label)){
-      if(/sans joker/i.test(value)){next.jokerEnabled=false;changes.push('sans Joker');}
-      else{
-        const m=value.match(/(\d+)\s+meilleures? manches/i);
-        if(m){next.jokerCount=Math.max(0,+m[1]);next.jokerEnabled=true;changes.push('Joker : '+m[1]+' meilleures manches');}
-        else if(/toutes les manches/i.test(value)){next.jokerCount=0;next.jokerEnabled=true;changes.push('Joker : toutes les manches');}
-      }
-    }
-  }
-  return changes.length?{cfg:next,changes}:null;
-}
-async function applySportingRulesToPoints(rows,opts){
-  opts=opts||{};
-  if(!adminAuth||!currentSlug){if(!opts.silent)adminNotice('Session administrateur requise.');return false;}
-  const parsed=parseSportingRulesToPoints(rows,pointsConfig());
-  if(!parsed){
-    if(!opts.silent)setEventPointsStatus('Rien à appliquer : les lignes du règlement ne décrivent ni distribution des points, ni pole, ni meilleur tour, ni distance, ni Joker.',true);
-    return false;
-  }
-  const r=await apiPut('/api/events/'+encodeURIComponent(currentSlug),{pointsConfig:parsed.cfg});
-  if(!r.ok){
-    const j=await r.json().catch(()=>({}));
-    setEventPointsStatus('✗ Barème non appliqué : '+(j.error||('HTTP '+r.status)),true);
-    return false;
-  }
-  eventContext.pointsConfig=parsed.cfg;
-  const listed=events.find(e=>e.slug===currentSlug);if(listed)listed.points_config=parsed.cfg;
-  const msg='✓ Règlement appliqué au barème : '+parsed.changes.join(' · ')+'. Classements recalculés.';
-  if(opts.rerender)render();
-  setEventPointsStatus(msg,false);
-  return true;
-}
-// Bouton de l'éditeur du barème : lit les lignes telles que saisies (non enregistrées)
-// sans recharger la page, pour ne pas perdre la saisie de la présentation.
-async function applySportingRulesFromEditor(){
-  const draft=readEventSportingRulesEditor();
-  const rows=draft===null?(eventContext?.data?.eventInfo?.sportingRules||[]):draft;
-  return applySportingRulesToPoints(rows,{rerender:draft===null});
-}
-function setEventPointsStatus(text,error){
-  const el=document.getElementById&&document.getElementById('event-points-status');
-  if(!el)return;
-  el.style.color=error?'#9c3021':'#132d35';el.textContent=text;
-}
-async function saveEventPointsConfigForm(){
-  if(!adminAuth||!currentSlug)return adminNotice('Session administrateur requise.');
-  const field=id=>document.getElementById(id);
-  const value=id=>{const el=field(id);return el&&typeof el.value==='string'?el.value.trim():'';};
-  // Accepte « 13, 11, 9 », « 13 11 9 » ou la forme du règlement « 13 - 11 - 9 ».
-  const scale=value('evpts-scale').split(/[,;\s–-]+/).filter(Boolean).map(Number).filter(x=>Number.isFinite(x)&&x>=0).slice(0,28);
-  if(!scale.length){setEventPointsStatus('Indique au moins une valeur de points (ex : 13, 11, 9, 7, 6, 5, 4, 3, 2, 1).',true);return;}
-  const num=(id,min,max,fallback)=>{const n=Number(value(id));return value(id)===''?fallback:(Number.isFinite(n)&&n>=min&&n<=max?n:fallback);};
-  const cfg=pointsConfig();
-  const nextCfg=Object.assign({},cfg,{
-    pointsScale:scale,
-    polePoints:Math.round(num('evpts-pole',0,20,Number(cfg.polePoints)||0)),
-    fastestLapPoints:Math.round(num('evpts-fastest-lap',0,20,Number(cfg.fastestLapPoints)||0)),
-    minPercentDistance:Math.round(num('evpts-minpct',10,100,Math.round((cfg.minPercentDistance||0.75)*100)))/100,
-    jokerCount:Math.round(num('evpts-joker',0,99,Number(cfg.jokerCount)||0)),
-    jokerEnabled:!!(field('evpts-joker-on')&&field('evpts-joker-on').checked),
-    globalCoef:num('evpts-coef',0,2,Number(cfg.globalCoef??eventKindMeta(eventContext.kind).coef)),
-    doubleLongRaces:!!(field('evpts-double')&&field('evpts-double').checked)
-  });
-  // Un événement créé depuis AssettoHosting porte aussi bestLapPoints : le garder aligné.
-  if(nextCfg.bestLapPoints!==undefined)nextCfg.bestLapPoints=nextCfg.fastestLapPoints;
-  const r=await apiPut('/api/events/'+encodeURIComponent(currentSlug),{pointsConfig:nextCfg});
-  if(!r.ok){const j=await r.json().catch(()=>({}));return setEventPointsStatus('✗ Barème non enregistré : '+(j.error||('HTTP '+r.status)),true);}
-  eventContext.pointsConfig=nextCfg;
-  const listed=events.find(e=>e.slug===currentSlug);if(listed)listed.points_config=nextCfg;
-  const fl=`, meilleur tour en course +${nextCfg.fastestLapPoints}${nextCfg.fastestLapPoints?'':' (aucun)'}`;
-  const jk=`, ${nextCfg.jokerEnabled?'Joker activé ('+(nextCfg.jokerCount?nextCfg.jokerCount+' meilleures manches':'toutes les manches')+')':'sans Joker'}`;
-  const okMsg=`✓ Barème enregistré : ${scale.length} places${scale.length?' ('+scale.slice(0,3).join('/')+'…)':''}, pole +${nextCfg.polePoints}${fl}${jk}. Classements recalculés.`;
-  setEventPointsStatus(okMsg,false);
-  render();
-  setEventPointsStatus(okMsg,false);
-}
-function regenerateSportingRulesFromPoints(){
-  // Remplit les champs des lignes du règlement avec les valeurs dérivées du barème
-  // enregistré ; l'administrateur valide ensuite avec « Enregistrer les lignes du règlement ».
-  const box=document.getElementById&&document.getElementById('evinfo-sporting-rules');
-  if(!box){adminNotice('Zone des lignes du règlement introuvable.');return;}
-  const info=getEventInfo(eventContext);
-  const rows=defaultSportingRules(eventContext,info,pointsConfig());
-  box.innerHTML=renderEventSportingRuleRows(rows);
-  setEventPointsStatus('Lignes du règlement régénérées depuis le barème : vérifie-les puis clique sur « 💾 Enregistrer les lignes du règlement ».',false);
 }
 // ---------- Vidéos des courses (MP4) : envoi depuis l'administration ----------
 // Une vidéo par course, nommée par le serveur `<slug>-m<manche>-course-<course>.mp4`,
