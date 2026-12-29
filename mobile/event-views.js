@@ -51,7 +51,7 @@
         const label=s.type==='QUALIFY'?'Qualifications':`Course ${(r.sessions||[]).filter((x,j)=>x.type==='RACE'&&j<=i).length}`;
         const rows=(s.results||[]).map((p,j)=>{
           const status=resultStatus(p),time=s.type==='QUALIFY'?p._adjustedBest:p.finalTime;
-          return `<div class="result-row"><span class="position">${j+1}</span><div class="result-person">${driverFlag(ev,p.id)}${p.id?`<a class="driver-link" href="#driver=${encodeURIComponent(ev.slug)}&amp;id=${encodeURIComponent(p.id)}">${esc(p.name||'Pilote')}</a>`:`<b>${esc(p.name||'Pilote')}</b>`}<small>${esc(p.team||'Indépendant')} · ${esc(p.laps??0)} tour${p.laps===1?'':'s'}${status?' · '+esc(status):''}</small><small>${s.type==='QUALIFY'?'Meilleur tour':'Temps'} : ${esc(formatTime(time))}</small></div><div class="score"><b>${esc(p.points)}</b><small>pts</small></div></div>`;
+          return `<div class="result-row"><span class="position">${j+1}</span><div class="result-person">${driverFlag(ev,p.id)}${p.id?`<a class="driver-link" href="#driver=${encodeURIComponent(ev.slug)}&amp;id=${encodeURIComponent(p.id)}">${esc(p.name||'Pilote')}</a>`:`<b>${esc(p.name||'Pilote')}</b>`}<small>${esc(p.team||'Indépendant')} · ${esc(p.laps??0)} tour${p.laps===1?'':'s'}${status?' · '+esc(status):''}${p.pitStart?' · Départ des stands':''}</small><small>${s.type==='QUALIFY'?'Meilleur tour':'Temps'} : ${esc(formatTime(time))}</small></div><div class="score"><b>${esc(p.points)}</b><small>pts</small></div></div>`;
         }).join('')||'<p>Aucun résultat dans cette session.</p>';
         return `<details class="session-detail"><summary>${esc(label)} <span>${(s.results||[]).length} pilotes</span></summary><div class="session-rows">${rows}</div></details>`;
       }).join('');

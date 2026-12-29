@@ -3814,7 +3814,7 @@ function manche(){
   }
 
   const resultrows=s.type==='QUALIFY'
-    ?rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td>${driverFlag(x.id)}<b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x._adjustedBest??x.best)}</td>${penaltyCell(x)}${pointsCell(x)}</tr>`)
+    ?rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td>${driverFlag(x.id)}<b>${esc(x.name)}</b>${x.pitStart?` <span class="tag" title="${esc(x.validLaps??0)} tours valides">Départ des stands</span>`:''}</td><td>${esc(x.team)||'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x._adjustedBest??x.best)}</td>${penaltyCell(x)}${pointsCell(x)}</tr>`)
     :rows.map((x,i)=>`<tr><td class="pos">${String(i+1).padStart(2,'0')}</td><td>${driverFlag(x.id)}<b>${esc(x.name)}</b></td><td>${esc(x.team)||'—'}</td><td>${x.grid??'—'}</td><td>${x.laps??'—'}</td><td>${fmt(x.best)}${flHolder&&flHolder.id===x.id&&flHolder.pts>0?` <span class="tag" title="Meilleur tour en course : +${flHolder.pts} pt au championnat (barème de l'événement)">+${flHolder.pts} meilleur tour</span>`:''}</td>${penaltyCell(x)}<td>${i===0&&winner?'Tête':gapTo(x,winner)}</td><td>${i===0?'—':gapTo(x,rows[i-1])}</td>${pointsCell(x)}</tr>`);
 
   function raceClock(ts,start){
@@ -4587,6 +4587,9 @@ async function saveRemote(){
         if(r.hasPenalty)rr.hasPenalty=true;
         if(r.penaltyTime)rr.penaltyTime=r.penaltyTime;
         if(r.lapPenalty)rr.lapPenalty=r.lapPenalty;
+        // Qualification étalée sur plusieurs jours : tours valides et départ des stands.
+        if(Number.isFinite(r.validLaps))rr.validLaps=r.validLaps;
+        if(r.pitStart)rr.pitStart=true;
         return rr;
       });
     }
@@ -4602,7 +4605,7 @@ async function saveRemote(){
   // Clés ajoutées depuis (2e affiche, mise en page, classement par rang, formats
   // par manche) : sans elles, une sauvegarde des résultats les effacerait.
   if(baseData.posterImage2)payload.posterImage2=baseData.posterImage2;
-  for(const key of ['eventTheme','posterLayout','rankRanking','roundChoices','roundFormats','roundNames','trackFormats'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
+  for(const key of ['eventTheme','posterLayout','rankRanking','roundChoices','roundFormats','roundNames','trackFormats','qualifyingWindow'])if(baseData[key]&&typeof baseData[key]==='object'&&!Array.isArray(baseData[key]))payload[key]=baseData[key];
   if(Array.isArray(baseData.galleryImages)&&baseData.galleryImages.length)payload.galleryImages=baseData.galleryImages;
   if(baseData.eventInfo&&typeof baseData.eventInfo==='object')payload.eventInfo=baseData.eventInfo;
   if(baseData.modSelection&&typeof baseData.modSelection==='object')payload.modSelection=baseData.modSelection;
@@ -5281,7 +5284,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=35'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=36'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

@@ -118,12 +118,17 @@ pas atomique : éviter que deux administrateurs enregistrent le même événemen
 simultanément. Le serveur de production doit pouvoir accéder à AH ;
 les essais automatisés ne remplacent pas une vérification sur le site déployé.
 
-## Tours d'essais obligatoires
+## Qualifs étalées et tours obligatoires
 
-Administration → **Tours d'essais** additionne, pour une manche, les tours valides
+Administration → **Qualifs & tours valides** additionne, pour une manche, les tours valides
 (sans coupe) de chaque pilote sur toutes les sessions PRACTICE AssettoHosting du
 circuit entre deux dates. Chaque session terminée n'est lue qu'une fois ; son
 résumé est gardé dans `data/ah-practice.json` (ou `AH_PRACTICE_FILE`), hors Git.
+
+Avec « Qualifs étalées » (`data.qualifyingWindow`), l'outil lit les sessions
+QUALIFY des 7 jours avant la course et enregistre **une seule** qualification dans
+la manche : meilleur tour valide de chaque pilote, tours valides et départs des
+stands. Les sessions QUALIFY isolées ne sont alors plus importées.
 
 ## Import AssettoHosting : origines autorisées
 
