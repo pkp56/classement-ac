@@ -511,7 +511,7 @@
   // Palmarès : mêmes règles que le Hall of Fame du site (résultats corrigés par la Commission).
   function hallOfFame(events,calc){
     const counts=new Map(),champions=[],current=[],records=new Map(),winners=new Set(),tracks=new Set();let races=0;
-    const add=(p,key)=>{if(!p||p.id==null||!text(p.name))return;const id=String(p.id);if(!counts.has(id))counts.set(id,{id,name:text(p.name),wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
+    const add=(p,key)=>{if(!p||p.id==null||!text(p.name))return;const id=String(p.id);if(!counts.has(id))counts.set(id,{id,name:text(p.name),wins:0,fastest:0,poles:0,races:0});counts.get(id)[key]++;};
     const out=p=>!!(p._dq||p.disqualified||p.comDQ||p.comDNS);
     for(const ev of Array.isArray(events)?events:[]){
       const origin=ev?.points_config?.originalKind,archived=ev?.kind==='archive'&&['championship','cup','endurance','annual'].includes(origin);
@@ -520,6 +520,7 @@
         const res=Array.isArray(s.results)?s.results:[];
         if(s.type==='QUALIFY'){add(res.find(p=>!out(p)&&(p.laps||0)>=2&&Number(p.best)>0),'poles');continue;}
         if(s.type!=='RACE')continue;
+        const started=new Set((s.laps||[]).map(l=>l?.id));res.filter(p=>!p.comDNS&&((p.laps||0)>0||started.has(p.id))).forEach(p=>add(p,'races'));
         const fin=res.filter(p=>!out(p)&&!p.comDNF&&(p.laps||0)>0);if(!fin.length)continue;
         races++;if(text(r.track))tracks.add(r.track);add(fin[0],'wins');winners.add(String(fin[0].id));
         const fast=fin.filter(p=>Number(p.best)>0).sort((a,b)=>a.best-b.best)[0];
@@ -537,7 +538,7 @@
     }
     const list=key=>[...counts.values()].filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'fr'));
     champions.sort((a,b)=>String(b.day).localeCompare(String(a.day)));
-    return {races,winners:winners.size,tracks:tracks.size,wins:list('wins'),poles:list('poles'),fastest:list('fastest'),champions,current,records:[...records.values()].sort((a,b)=>(a.label||'').localeCompare(b.label||'','fr'))};
+    return {races,winners:winners.size,tracks:tracks.size,wins:list('wins'),poles:list('poles'),fastest:list('fastest'),starts:list('races'),champions,current,records:[...records.values()].sort((a,b)=>(a.label||'').localeCompare(b.label||'','fr'))};
   }
   // Recherche (loupe de l'en-tête) : événements et pilotes, filtrés pendant la saisie.
   function searchView(events,pilots,ranked){
@@ -548,9 +549,9 @@
   }
   function lapTime(ms){if(!Number.isFinite(ms)||ms<=0)return '—';const m=Math.floor(ms/60000),s=((ms%60000)/1000).toFixed(3);return m+':'+s.padStart(6,'0');}
   function hofView(h,myName){
-    const board=(key,rows,unit)=>{
+    const board=(key,rows,unit,value=x=>x[key],detail=null)=>{
       const max=rows[0]?.[key]||1;
-      const items=rows.slice(0,15).map((x,i)=>`<div class="hof-row${sameName(x.name,myName)?' is-mine':''}"><span class="position">${i+1}</span><div class="result-person"><b>${esc(x.name)}${sameName(x.name,myName)?' <span class="pill mine-pill">MOI</span>':''}</b><span class="hof-bar" aria-hidden="true"><i style="width:${Math.max(4,Math.round(x[key]/max*100))}%"></i></span></div><b class="hof-count">${esc(x[key])}</b></div>`).join('');
+      const items=rows.slice(0,15).map((x,i)=>`<div class="hof-row${sameName(x.name,myName)?' is-mine':''}"><span class="position">${i+1}</span><div class="result-person"><b>${esc(x.name)}${sameName(x.name,myName)?' <span class="pill mine-pill">MOI</span>':''}</b>${detail?`<small>${esc(detail(x))}</small>`:''}<span class="hof-bar" aria-hidden="true"><i style="width:${Math.max(4,Math.round(x[key]/max*100))}%"></i></span></div><b class="hof-count">${esc(value(x))}</b></div>`).join('');
       return items||`<p class="muted">Aucun${unit} enregistré pour le moment.</p>`;
     };
     const kinds={championship:'GDSP Super Series',endurance:'GDSP World Series',cup:'GDSP Cup Series',annual:'Course annuelle'};
@@ -562,8 +563,8 @@
     const titleCase=v=>readable(v).replace(/(^|\s)(\p{L})/gu,(m,a,b)=>a+b.toLocaleUpperCase('fr'));
     const records=h.records.length?h.records.map(r=>`<div class="record-row">${r.round?`<span class="round-badge">M${esc(r.round)}</span>`:''}<div><b>${esc(r.label&&r.label!==readable(r.track)?r.label:titleCase(r.track))}</b><small>${esc(r.name)} · ${esc(r.event)}</small></div><b class="lap-record">${esc(lapTime(r.best))}</b></div>`).join(''):'<p class="muted">Aucun meilleur tour enregistré.</p>';
     return `<section class="hero hof-hero"><svg class="hof-cup" viewBox="0 0 24 24" width="150" height="150" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.trophy}</svg><div class="eyebrow">Hall of Fame</div><h1>Palmarès GDSP</h1><p>Titres, victoires, pole positions et records du tour, décisions de la Commission comprises.</p><div class="stat-tiles"><div><b>${esc(h.races)}</b><small>courses</small></div><div><b>${esc(h.winners)}</b><small>vainqueurs différents</small></div><div><b>${esc(h.tracks)}</b><small>circuits</small></div></div></section>`
-      +`<div class="segmented" role="group" aria-label="Choisir le classement"><button type="button" data-hof-tab="wins" aria-pressed="true">Victoires</button><button type="button" data-hof-tab="poles" aria-pressed="false">Poles</button><button type="button" data-hof-tab="fastest" aria-pressed="false">Meilleurs tours</button></div>`
-      +`<section class="panel" data-hof-panel="wins"><div class="card-head"><h2>Victoires</h2><span class="muted">toutes séries</span></div>${board('wins',h.wins,'e victoire')}</section><section class="panel" data-hof-panel="poles" hidden><h2>Pole positions</h2>${board('poles',h.poles,'e pole')}</section><section class="panel" data-hof-panel="fastest" hidden><h2>Meilleurs tours en course</h2>${board('fastest',h.fastest,' meilleur tour')}</section>`
+      +`<div class="segmented hof-tabs" role="group" aria-label="Choisir le classement"><button type="button" data-hof-tab="wins" aria-pressed="true">Victoires</button><button type="button" data-hof-tab="poles" aria-pressed="false">Poles</button><button type="button" data-hof-tab="fastest" aria-pressed="false">Meilleurs tours</button><button type="button" data-hof-tab="races" aria-pressed="false">Courses</button><button type="button" data-hof-tab="gain" aria-pressed="false">Progression</button></div>`
+      +`<section class="panel" data-hof-panel="wins"><div class="card-head"><h2>Victoires</h2><span class="muted">toutes séries</span></div>${board('wins',h.wins,'e victoire')}</section><section class="panel" data-hof-panel="poles" hidden><h2>Pole positions</h2>${board('poles',h.poles,'e pole')}</section><section class="panel" data-hof-panel="fastest" hidden><h2>Meilleurs tours en course</h2>${board('fastest',h.fastest,' meilleur tour')}</section><section class="panel" data-hof-panel="races" hidden><div class="card-head"><h2>Le plus de courses</h2><span class="muted">15 premiers</span></div>${board('races',h.starts||[],'e course')}</section><section class="panel" data-hof-panel="gain" hidden><h2>Meilleure progression</h2><p class="muted">Score Global après les 5 premières courses, comparé au score actuel. 10 courses minimum.</p>${h.progression?board('gain',h.progression,'e progression',x=>'+'+x.gain.toFixed(1),x=>`${x.from.toFixed(1)} → ${x.to.toFixed(1)} / 100`):'<p class="muted">Progression indisponible pour le moment.</p>'}</section>`
       +`<section class="panel"><h2>Titres des séries</h2>${series}</section><section class="panel"><h2>Records du tour</h2><p class="muted">Meilleur tour en course par circuit, toutes voitures confondues.</p>${records}</section><p class="muted">Statistiques calculées à partir des résultats importés, décisions de course comprises.</p>`;
   }
   function menuRow(href,ico,title,sub,external,tone=''){
@@ -817,7 +818,8 @@
       }else if(tab==='hof'){
         if(!window.gdspMobileResults)throw new Error('Moteur de résultats indisponible. Recharge l’application.');
         const events=await cachedAllEvents();
-        html=hofView(hallOfFame(events,ev=>window.gdspMobileResults.calculate(ev)),readMyDriver()?.name||'');
+        let progression=null;try{progression=(await cachedGlobalProfiles()).progression();}catch(e){console.error('Progression du palmarès :',e);}
+        html=hofView({...hallOfFame(events,ev=>window.gdspMobileResults.calculate(ev)),progression},readMyDriver()?.name||'');
       }else if(tab==='home'||tab==='events'){
         const data=await request('/api/events');if(!Array.isArray(data.events))throw new Error('Liste des événements indisponible.');
         const all=filterEventsList(data.events,readDeletedEvents());

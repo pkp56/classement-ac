@@ -3785,7 +3785,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=270/);
+  assert.match(indexSource, /site\.js\?v=271/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3831,7 +3831,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=270/);
+  assert.match(indexSource, /site\.js\?v=271/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4146,6 +4146,8 @@ test('Annuaire et Hall of Fame : toutes les participations, résultats et titres
   assert.equal(data.counts.find(x=>x.id==='a').wins,1);
   assert.equal(data.counts.find(x=>x.id==='a').poles,1);
   assert.equal(data.counts.find(x=>x.id==='b').fastest,1);
+  assert.ok(data.counts.find(x=>x.id==='a').races>=1);
+  assert.match(vm.runInContext('hallOfFame()',sandbox),/Le plus de courses[\s\S]*Meilleure progression/);
   assert.equal(data.champions.length,1);
   assert.equal(data.champions[0].winners[0].name,'Alice');
   vm.runInContext("events[0].points_config.fastestLapPoints=20",sandbox);

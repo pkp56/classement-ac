@@ -203,9 +203,9 @@ function gdspIcon(name,cls=''){
 const date=x=>new Date(x).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
 function signed(x){return x===null||x===undefined||!isFinite(x)?'—':`${x>0?'+':''}${Number(x).toFixed(1)}`}
 function track(x){return ({'mt-tremblant_69':'Mont-Tremblant','riverside':'Riverside','sebring_90s':'Sebring','mid_ohio':'Mid-Ohio'})[x]||x}
-// Level badge images (circular pin style, one car per GDSP championship/open)
-const LVL_BADGES={1:{webp:'/assets/lvl1-elite.webp',fallback:'/assets/lvl1-elite.jpg'},2:{webp:'/assets/lvl2-confirme.webp',fallback:'/assets/lvl2-confirme.jpg'},3:{webp:'/assets/lvl3-inter.webp',fallback:'/assets/lvl3-inter.jpg'},4:{webp:'/assets/lvl4-debut.webp',fallback:'/assets/lvl4-debut.jpg'}};
-function levelBadge(level,size){const badge=LVL_BADGES[level];return badge?`<picture style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle"><source type="image/webp" srcset="${badge.webp}?v=28"><img class="lvl-badge" src="${badge.fallback}?v=28" alt="Niveau ${level}" width="${size}" height="${size}" loading="lazy" style="width:${size}px;height:${size}px;border-radius:50%;display:inline-block;vertical-align:middle"></picture>`:`<span class="tag lvl lvl-${level}">${level}</span>`}
+// Écussons de niveau GDSP (fond transparent, plus hauts que larges)
+const LVL_BADGES={1:'lvl1-elite',2:'lvl2-confirme',3:'lvl3-inter',4:'lvl4-debut'};
+function levelBadge(level,size){const badge=LVL_BADGES[level];return badge?`<picture style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle"><source type="image/webp" srcset="/assets/${badge}.webp?v=29"><img class="lvl-badge" src="/assets/${badge}.png?v=29" alt="Niveau ${level}" width="${size}" height="${size}" loading="lazy" style="width:${size}px;height:${size}px"></picture>`:`<span class="tag lvl lvl-${level}">${level}</span>`}
 const PROFILE_TIPS={
   regularite:`<b>Régularité (Race Consistency)</b><br>Écart moyen entre chaque tour et le <b>meilleur tour</b> du pilote sur la course (en secondes).<br>Le 1<sup>er</sup> tour et les tours aux stands / lents (&gt; 21 s plus lent que le meilleur tour) sont exclus.<br>Plus l'écart moyen est petit, plus le score est élevé.<br><i>Méthode iRacing — best minus average non-best.</i>`,
   regulariteGlobal:`<b>Rythme (Race Consistency)</b><br>Écart moyen entre chaque tour et le <b>meilleur tour</b> du pilote sur chaque course (1<sup>er</sup> tour et tours &gt; +21 s exclus), comparé au plateau de chaque course.<br>Moyenne sur les courses retenues parmi les 40 dernières participations, sans pondération temporelle.`,
@@ -1137,7 +1137,7 @@ function archivedEventStandings(ev){
 }
 function hallOfFameData(){
   const counts=new Map(), champions=[];
-  const add=(r,key)=>{if(!r||r.id==null||!r.name)return;const id=String(r.id);if(!counts.has(id))counts.set(id,{id,name:r.name,wins:0,fastest:0,poles:0});counts.get(id)[key]++;};
+  const add=(r,key)=>{if(!r||r.id==null||!r.name)return;const id=String(r.id);if(!counts.has(id))counts.set(id,{id,name:r.name,wins:0,fastest:0,poles:0,races:0});counts.get(id)[key]++;};
   for(const ev of events){
     const data=sportingEvent(ev).data||{}, sess=Array.isArray(data.sessions)?data.sessions:[], pm=data.penMap||{};
     for(const [ri,rd] of groupSessionsByDate(sess).entries())rd.sessions.forEach((session,si)=>{
@@ -1146,6 +1146,9 @@ function hallOfFameData(){
       if(session.type==='QUALIFY'){
         add(sorted.find(x=>!x._dq&&(x.laps||0)>=2&&x._adjustedBest<1e17),'poles');
       }else{
+        // Participation : même règle que les fiches pilotes (parti en course, abandon et disqualification compris).
+        const started=new Set((session.laps||[]).map(l=>l?.id));
+        sorted.filter(x=>!x.comDNS&&((x.laps||0)>0||started.has(x.id))).forEach(x=>add(x,'races'));
         const finishers=sorted.filter(x=>!x._dq&&!x.comDNS&&!x.comDNF&&x._t<1e17&&(x.laps||0)>0);
         add(finishers[0],'wins');
         const fastest=finishers.filter(x=>Number.isFinite(x.best)&&x.best>0).sort((a,b)=>a.best-b.best)[0];
@@ -1164,14 +1167,21 @@ function hallOfFameData(){
   }
   return {counts:[...counts.values()],champions};
 }
+const HOF_LIMIT=20;
+function hallOfFameProgression(){
+  try{return GDSPGlobalRating.progression(globalPerformanceRatings(),globalPerformanceRecords,{minRaces:GLOBAL_MIN_RACES,hidden:globalHidden});}
+  catch(e){console.error('Progression du Hall of Fame :',e);return [];}
+}
 function hallOfFame(){
   const data=hallOfFameData();
-  const list=(title,key)=>{
-    const rows=data.counts.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'fr')).map(x=>`<tr><td><button class="pilot-directory-link" data-pid="${esc(x.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(x.id)}${esc(x.name)}</button></td><td>${x[key]}</td></tr>`);
+  const list=(title,key,limit=Infinity)=>{
+    const rows=data.counts.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'fr')).slice(0,limit).map(x=>`<tr><td><button class="pilot-directory-link" data-pid="${esc(x.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(x.id)}${esc(x.name)}</button></td><td>${x[key]}</td></tr>`);
     return `<div class="panel"><h2>${title}</h2>${rows.length?table(['Pilote','Total'],rows):'<p class="note">Aucun résultat disponible.</p>'}</div>`;
   };
+  const pilot=x=>`<button class="pilot-directory-link" data-pid="${esc(x.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(x.id)}${esc(x.name)}</button>`;
+  const progress=hallOfFameProgression().slice(0,HOF_LIMIT).map(x=>`<tr><td>${pilot(x)}</td><td>${x.from.toFixed(1)}</td><td>${x.to.toFixed(1)}</td><td><b>+${x.gain.toFixed(1)}</b></td></tr>`);
   const champions=data.champions.map(c=>`<tr><td>${esc(c.event)}</td><td>${c.winners.map(w=>`<button class="pilot-directory-link" data-pid="${esc(w.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${esc(w.name)}</button>`).join(', ')}</td></tr>`);
-  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}<div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : séries et courses annuelles archivées dont la catégorie d’origine est renseignée, hors opens. Classement Joker utilisé lorsqu’il est activé.</p>`;
+  return `${head('global','Hall of Fame','Les performances et les titres GDSP.')}<div class="grid">${list('Victoires','wins')}${list('Meilleurs tours en course','fastest')}${list('Meilleures qualifications','poles')}${list('Le plus de courses','races',HOF_LIMIT)}<div class="panel"><h2>Meilleure progression</h2>${progress.length?table(['Pilote','Départ','Actuel','Gain'],progress):'<p class="note">Aucune progression mesurable pour le moment.</p>'}<p class="note">Score Global après les 5 premières courses, comparé au score actuel. 10 courses minimum. La courbe complète est sur la fiche du pilote.</p></div><div class="panel"><h2>Vainqueurs des séries</h2>${champions.length?table(['Saison','Pilote'],champions):'<p class="note">Aucun titre archivé identifiable pour le moment.</p>'}</div></div><p class="note">Statistiques calculées à partir des résultats importés, décisions de course comprises. Titres : séries et courses annuelles archivées dont la catégorie d’origine est renseignée, hors opens. Classement Joker utilisé lorsqu’il est activé. « Le plus de courses » et « Meilleure progression » : ${HOF_LIMIT} premiers.</p>`;
 }
 
 // Global ranking across all events — shown only in multi mode, built on demand
@@ -1240,7 +1250,7 @@ function globalRankingSync(){
       const tip=`<b>${labels[k]} : ${v.toFixed(0)} / 100</b><br>${(tips[k]||'').replace(/^<b>[^<]*<\/b><br>/,'')}`;
       return `<span class="gdsp-tip global-profile-bar global-profile-${k}" tabindex="0" aria-label="${labels[k]} : ${v.toFixed(0)} sur 100"><i style="height:${Math.max(2,Math.min(100,v))}%"></i><span class="gdsp-bubble">${tip}</span></span>`;
     }).join('');
-    return `<tr data-global-rank-row data-level="${d.level}" data-name="${esc(d.name)}" data-team="${esc(d.team||'')}" ${shown?'':'hidden'}><td class="pos">${i+1}</td><td><div class="global-pilot">${levelBadge(d.level,38)}<div><button type="button" class="global-pilot-link" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(d.id)}${esc(d.name)}</button><small>Voir la fiche pilote ↗</small></div></div></td><td><span class="global-level global-level-${d.level}">${names[d.level]||'—'}</span></td><td><b>${d.count}</b><small class="global-detail">${d.retainedCount}/${d.windowCount} retenues</small></td><td><b class="global-score">${d.score.toFixed(0)}</b> <small>/ 100</small><small class="global-detail">${d.provisional?'Provisoire / partiel':'Confirmé'} · ${d.conductReviewed} examen(s) · ${d.conductAuto||0} auto</small></td><td><div class="global-profile-bars">${bars}</div></td></tr>`;
+    return `<tr data-global-rank-row data-level="${d.level}" data-name="${esc(d.name)}" data-team="${esc(d.team||'')}" ${shown?'':'hidden'}><td class="pos">${i+1}</td><td><div class="global-pilot">${levelBadge(d.level,52)}<div><button type="button" class="global-pilot-link" data-pid="${esc(d.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">${driverFlag(d.id)}${esc(d.name)}</button><small>Voir la fiche pilote ↗</small></div></div></td><td><span class="global-level global-level-${d.level}">${names[d.level]||'—'}</span></td><td><b>${d.count}</b><small class="global-detail">${d.retainedCount}/${d.windowCount} retenues</small></td><td><b class="global-score">${d.score.toFixed(0)}</b> <small>/ 100</small><small class="global-detail">${d.provisional?'Provisoire / partiel':'Confirmé'} · ${d.conductReviewed} examen(s) · ${d.conductAuto||0} auto</small></td><td><div class="global-profile-bars">${bars}</div></td></tr>`;
   });
   return `${exclusionsStatus()}${head('global',classementTitle)}
     <div class="global-ranking-layout"><aside class="global-rank-sidebar"><div class="global-side-head"><span>CLASSEMENT GDSP</span><h2>Explorer les niveaux</h2><p>Choisissez un niveau pour filtrer le classement.</p></div><div class="global-filters">${filters}</div><p class="global-side-note">Les niveaux reflètent le score global calculé sur les dernières courses.</p></aside>

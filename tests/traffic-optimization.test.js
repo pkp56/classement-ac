@@ -85,7 +85,7 @@ test('Les réponses texte sont compressées et le flux SSE compressé reste imm�
   }
   const siteScript = await request(port, '/site.js?v=98');
   assert.match(siteScript.body.toString('utf8'), /hero-gdsp\.webp/);
-  assert.match(siteScript.body.toString('utf8'), /lvl3-inter\.webp/);
+  assert.match(siteScript.body.toString('utf8'), /lvl3-inter/);
 
   const live = await new Promise((resolve, reject) => {
     let settled = false;

@@ -35,7 +35,8 @@ test('palmarès : victoires, poles, meilleurs tours et records comme le Hall of 
   const calc=engine();
   const h=hallOfFame([{slug:'lola-t290-gdsp-championnat-2026',name:'Lola',kind:'championship',points_config:{},data:{sessions:lolaSessions()}}],calc);
   assert.equal(h.races,7);assert.equal(h.tracks,4);assert.equal(h.winners,6);
-  assert.deepEqual(h.wins[0],{id:h.wins[0].id,name:'Thomas PONGE',wins:2,fastest:h.wins[0].fastest,poles:h.wins[0].poles});
+  assert.deepEqual(h.wins[0],{id:h.wins[0].id,name:'Thomas PONGE',wins:2,fastest:h.wins[0].fastest,poles:h.wins[0].poles,races:h.wins[0].races});
+  assert.ok(h.wins[0].races>=2&&h.wins[0].races<=7);assert.ok(h.starts.length>=h.wins.length);assert.ok(h.starts.every((x,i)=>!i||h.starts[i-1].races>=x.races),'du plus au moins de courses');
   assert.equal(h.poles[0].name,'Thomas PONGE');assert.equal(h.poles[0].poles,2);
   const mid=h.records.find(r=>r.track==='mid_ohio');assert.equal(mid.name,'51R Sherman');assert.equal(lapTime(mid.best),'1:31.417');
   assert.deepEqual(h.champions,[],'saison en cours : aucun titre');
@@ -52,6 +53,25 @@ test('palmarès : rendu échappé, onglets et pilote mis en avant',()=>{
   assert.match(html,/hof-row is-mine/);assert.match(html,/MOI/);
   assert.match(html,/data-hof-tab="wins" aria-pressed="true"/);assert.match(html,/data-hof-panel="poles" hidden/);
   assert.match(html,/GDSP Cup Series<\/b><span class="hof-title-line"><b>&lt;i&gt;S&lt;\/i&gt; · 2025<\/b> &lt;x&gt;/);assert.match(html,/Mid Ohio/,'circuit lisible');assert.match(html,/GDSP Super Series<\/b><span class="muted">Aucun titre archivé/);assert.match(html,/1:31\.417/);assert.match(html,/Aucune pole enregistré|Aucune pole|Aucun/);
+});
+
+test('palmarès : onglets Courses et Progression',()=>{
+  const base={races:1,winners:1,tracks:1,wins:[],poles:[],fastest:[],champions:[],records:[]};
+  const html=hofView({...base,starts:[{id:'1',name:'Al',races:12}],progression:[{id:'1',name:'<b>Al</b>',from:50,to:61.26,gain:11.3,count:12}]},'');
+  assert.match(html,/data-hof-panel="races" hidden/);assert.match(html,/<b class="hof-count">12<\/b>/);
+  assert.match(html,/data-hof-panel="gain" hidden/);assert.match(html,/50\.0 → 61\.3 \/ 100/);assert.match(html,/<b class="hof-count">\+11\.3<\/b>/);assert.doesNotMatch(html,/<b>Al<\/b><\/b>/);
+  assert.match(hofView({...base,progression:null},''),/Progression indisponible/);
+});
+
+test('progression : premier point de la courbe de la fiche, 10 courses minimum, gains seulement',()=>{
+  const G=require('../assets/global-rating');
+  const mk=(id,n,score)=>Array.from({length:n},(_,i)=>({id,name:id,team:'',key:id+i,ts:1e12+i*864e5,date:new Date(1e12+i*864e5).toISOString(),label:'C'+i,weight:1,conduct:{reviewed:false,auto:true,score:score(i)},axes:{regularite:score(i),proprete:score(i),vitesse:score(i),resultats:score(i)}}));
+  const all=[...mk('monte',12,i=>30+i*4),...mk('descend',12,i=>80-i*4),...mk('court',9,i=>20+i*8),...mk('masque',12,i=>i*8)],hidden={masque:true};
+  const at=(ts,id)=>all.filter(r=>r.ts<=ts&&(!id||r.id===id)),ratings=G.aggregate(all,{minRaces:5,hidden});
+  const rows=G.progression(ratings,at,{minRaces:5,hidden});
+  assert.deepEqual(rows.map(r=>r.id),['monte']);
+  const curve=G.profileTrend('monte',at,{minRaces:5,hidden});
+  assert.equal(rows[0].from,curve[0].score);assert.equal(rows[0].to,curve[curve.length-1].score);assert.equal(rows[0].count,12);
 });
 
 test('menu : accès administration en tête, état de connexion affiché',()=>{
