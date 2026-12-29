@@ -73,6 +73,74 @@ async function insertBriefingLink(key){
   const caret=(before+separator+token).length;
   try{area.setSelectionRange(caret,caret);}catch(_){/* champ non focusable */}
 }
+// Discord affiche ses emojis comme des images : le presse-papiers « texte » les perd, mais sa version
+// HTML les garde dans l'attribut alt. On les remet à leur place dans le texte collé.
+function pastedEmoji(img){
+  const attr=name=>String(img.getAttribute(name)||'').trim();
+  for(const value of [attr('alt'),attr('aria-label')]){
+    if(value&&value.length<=32&&!/[\p{L}<>]/u.test(value)&&/\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20E3/u.test(value))return value;
+  }
+  const flag=[attr('data-name'),attr('alt'),attr('aria-label')].map(v=>v.match(/^:flag_([a-z]{2}):$/)).find(Boolean);
+  return flag?[...flag[1]].map(c=>String.fromCodePoint(0x1F1E6+c.charCodeAt(0)-97)).join(''):'';
+}
+// Suite de morceaux { text } et { emoji }, dans l'ordre de lecture du HTML collé.
+function pastedPieces(root){
+  const pieces=[],push=text=>{const last=pieces[pieces.length-1];if(last&&'text' in last)last.text+=text;else pieces.push({text});};
+  const walk=node=>{
+    if(node.nodeType===3){push(node.nodeValue);return;}
+    if(node.nodeType!==1||/^(SCRIPT|STYLE|TEMPLATE)$/.test(node.tagName))return;
+    if(node.tagName==='BR'){push('\n');return;}
+    if(node.tagName==='IMG'){const emoji=pastedEmoji(node);if(emoji)pieces.push({emoji});return;}
+    const block=/^(P|DIV|LI|UL|OL|H[1-6]|BLOCKQUOTE|TR)$/.test(node.tagName);
+    if(block)push('\n');
+    node.childNodes.forEach(walk);
+    if(block)push('\n');
+  };
+  root.childNodes.forEach(walk);
+  return pieces;
+}
+// Le texte brut reste la référence : seuls les emojis manquants y sont insérés.
+function mergePastedEmojis(plain,pieces){
+  const input=String(plain||'').replace(/\r\n?/g,'\n'),solid=[];
+  for(let i=0;i<input.length;i++)if(!/\s/.test(input[i]))solid.push(i);
+  const packed=solid.map(i=>input[i]).join('');
+  let used=0,at=0,out='',copied=0;
+  for(const piece of pieces){
+    if(piece.emoji){
+      // Le texte brut contient déjà cet emoji : rien à ajouter.
+      const key=piece.emoji.replace(/\s/g,'');
+      if(packed.startsWith(key,used)){used+=key.length;at=solid[used-1]+1;continue;}
+      out+=input.slice(copied,at)+piece.emoji;copied=at;
+      continue;
+    }
+    const words=piece.text.replace(/\s+/g,'');
+    if(words){
+      // Texte introuvable à l'identique (puces, numéros ajoutés) : repère sur ses derniers caractères.
+      let found=packed.indexOf(words,used),size=words.length;
+      if(found<0){size=Math.min(12,words.length);found=packed.indexOf(words.slice(-size),used);}
+      if(found<0)return input;
+      used=found+size;at=solid[used-1]+1;
+    }
+    const gap=words?piece.text.match(/\s*$/)[0]:piece.text;
+    const room=input.slice(at).match(gap.includes('\n')?/^\s*/:/^[^\S\n]*/)[0];
+    at+=gap.includes('\n')?room.lastIndexOf('\n')+1:Math.min(gap.length,room.length);
+  }
+  return out+input.slice(copied);
+}
+function pasteBriefing(event){
+  const area=event.target,data=event.clipboardData,html=data?.getData('text/html');
+  if(!html||!/<img/i.test(html))return;
+  const plain=data.getData('text/plain').replace(/\r\n?/g,'\n');
+  // DOMParser n'exécute rien et ne charge aucune image.
+  const text=mergePastedEmojis(plain,pastedPieces(new DOMParser().parseFromString(html,'text/html').body));
+  if(text===plain)return;
+  event.preventDefault();
+  // insertText conserve l'annulation par Ctrl+Z.
+  if(!document.execCommand('insertText',false,text)){
+    area.setRangeText(text,area.selectionStart,area.selectionEnd,'end');
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+}
 function pseudonymizeGuid(guid){return shaShort(String(guid||''))}
 function saveState(opts={}){
   const cached=events.find(e=>e.slug===currentSlug);
@@ -2540,7 +2608,7 @@ function renderEventsAdmin(){
       </label>
       <label data-edtab="infos"${edTabAttr('infos')}>Voiture / Catégorie<input id="evinfo-car" type="text" value="${esc(rawInfo.car||'')}" placeholder="Ex : Lola T290 · Prototypes historiques"></label>
       <label data-edtab="infos"${edTabAttr('infos')}>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
-      <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="14" style="field-sizing:content;min-height:280px;max-height:75vh;line-height:1.5;resize:vertical" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
+      <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="14" onpaste="pasteBriefing(event)" style="field-sizing:content;min-height:280px;max-height:75vh;line-height:1.5;resize:vertical" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
       <p class="note" style="grid-column:1 / -1;margin:0" data-edtab="infos"${edTabAttr('infos')}>Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
       <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}</div>
