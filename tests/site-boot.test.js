@@ -1905,8 +1905,28 @@ test('cookie existant : rétablit l’interface administrateur au chargement, sa
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(vm.runInContext('adminAuth',sandbox),true);
   assert.equal(vm.runInContext('adminToken',sandbox),true);
-  assert.equal(vm.runInContext('page',sandbox),'admin');
+  assert.equal(vm.runInContext('page',sandbox),'hub','ouvrir le site mène à l’accueil, admin compris');
   assert.doesNotMatch(siteSource,/Authorization.*Bearer/);
+});
+
+test('actualiser garde la vue affichée, sans forcer l’administration',async()=>{
+  const boot=async(pathname,state,authenticatedSession)=>{
+    const location={pathname,search:'',hash:'',href:'https://gdsp.example'+pathname,origin:'https://gdsp.example'};
+    const history={state,pushState(s){this.state=s;},replaceState(s){this.state=s;}};
+    const {sandbox}=makeBrowser([],null,{authenticatedSession,location,history,addEventListener(){}});
+    for(let i=0;i<6;i++){await new Promise(r=>setTimeout(r,0));await new Promise(r=>setImmediate(r));}
+    return vm.runInContext("[page,ranktab,adminTab].join('/')",sandbox);
+  };
+  const slug=fixture.event.slug,st=(page,more)=>({v:1,slug,page,ranktab:'pilotes',adminTab:'desk',...more});
+  assert.equal(await boot('/',st('trophees'),true),'trophees/pilotes/desk');
+  assert.equal(await boot('/',st('admin',{adminTab:'rounds'}),true),'admin/pilotes/rounds');
+  assert.equal(await boot('/',st('admin'),false),'hub/pilotes/desk','session expirée');
+  assert.equal(await boot('/admin',st('annuaire'),true),'annuaire/pilotes/desk');
+  assert.equal(await boot('/admin',null,true),'admin/pilotes/desk');
+  assert.equal(await boot('/evenements/'+slug,st('classement',{ranktab:'equipes'}),true),'classement/equipes/desk');
+  // Admin ouvert depuis un événement : l'adresse reste celle de l'événement.
+  assert.equal(await boot('/evenements/'+slug,st('admin',{adminTab:'practice'}),true),'admin/pilotes/practice');
+  assert.equal(await boot('/evenements/'+slug,st('admin'),false),'event/pilotes/desk');
 });
 
 test('les tableaux débordants sont signalés et accessibles au clavier uniquement sur mobile',async()=>{
@@ -3765,7 +3785,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=269/);
+  assert.match(indexSource, /site\.js\?v=270/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3811,7 +3831,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=269/);
+  assert.match(indexSource, /site\.js\?v=270/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

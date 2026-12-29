@@ -5410,8 +5410,9 @@ function renderView(){
     .then(j=>{if(j&&j.status){window.__gdspLive=j;if(page==='hub'||page==='accueil')render()}})
     .catch(()=>{});
 
+  let reloaded=null;
   if(backendMulti){
-    // Les visiteurs commencent toujours sur l'accueil GDSP. L'événement par
+    // Sans vue à retrouver, on commence sur l'accueil GDSP. L'événement par
     // défaut est préchargé en arrière-plan pour que Résultats réponde vite.
     const last=localStorage.getItem('gdsp_last_event');
     if(last&&!events.some(e=>e.slug===last))localStorage.removeItem('gdsp_last_event');
@@ -5421,7 +5422,7 @@ function renderView(){
         const auth=await apiGet('/api/admin/verify');
         const info=await auth.json().catch(()=>({}));
         if(!auth.ok||!info.ok)throw new Error('Session administrateur invalide');
-        adminAuth=true;adminUser=info.user||'Direction de course';page='admin';
+        adminAuth=true;adminUser=info.user||'Direction de course';
       }catch(e){
         adminToken=null;adminAuth=false;adminUser='';
         localStorage.removeItem('gdsp_admin_token');sessionStorage.removeItem('gdsp_admin_token');
@@ -5430,12 +5431,20 @@ function renderView(){
     // Un lien direct vers un événement reste prioritaire, même si une session
     // administrateur est ouverte (notamment depuis l'application mobile).
     const path=window.location?window.location.pathname:'/';
+    // Actualiser garde la vue : le navigateur conserve l'état de l'entrée d'historique.
+    // Sans état (site ouvert normalement), tout le monde arrive sur l'accueil, admin compris.
+    const saved=window.history&&window.history.state;
+    if(saved&&saved.v===1&&saved.page)reloaded=saved;
     const match=path.match(/^\/evenements\/([^/]+)(?:\/(circuit|voiture|replay|galerie))?\/?$/);
     if(match){
-      try{await loadEvent(decodeURIComponent(match[1]));page=match[2]||'event'}
-      catch(error){return} // Preserve the server's error page rather than showing another event.
-    }else if(adminAuth){
-      if(target&&!eventContext)await loadEvent(target.slug);
+      try{
+        const slug=decodeURIComponent(match[1]);await loadEvent(slug);page=match[2]||'event';
+        if(reloaded&&reloaded.slug===slug&&(reloaded.page!=='admin'||adminAuth))navRestore(reloaded);
+      }catch(error){return} // Preserve the server's error page rather than showing another event.
+    }else if(reloaded&&!isEventPage(reloaded.page)&&!['hub','accueil'].includes(reloaded.page)&&(reloaded.page!=='admin'||adminAuth)){
+      const slug=events.some(e=>e.slug===reloaded.slug)?reloaded.slug:target&&target.slug;
+      if(slug&&!eventContext)await loadEvent(slug).catch(()=>{});
+      navRestore(reloaded);
     }else{
       page='hub';
       if(target&&!eventContext)loadEvent(target.slug).catch(()=>{});
@@ -5467,7 +5476,8 @@ function renderView(){
   }
   // Lien direct vers l'administration : afficher aussi le formulaire de
   // connexion lorsque la session n'est pas encore authentifiée.
-  if(window.location&&['/admin','/mobile/admin'].includes(window.location.pathname)){
+  // (/admin reste dans l'adresse quand on passe à Pilotes ou Hall of Fame : la vue l'emporte.)
+  if(window.location&&(window.location.pathname==='/mobile/admin'||(window.location.pathname==='/admin'&&(!reloaded||reloaded.page==='admin')))){
     page='admin';
     const linkedTool=adminToolFromQuery(window.location.search);
     if(linkedTool)adminTab=linkedTool;
@@ -5476,6 +5486,8 @@ function renderView(){
       const back=document.getElementById('mobile-admin-back');if(back)back.hidden=false;
     }
   }
+  // Ces pages ont besoin des données de tous les événements.
+  if(backendMulti&&['global','gpilote','annuaire','trophees'].includes(page))return go(page);
   render();
 })();
 
