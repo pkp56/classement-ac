@@ -3,7 +3,7 @@
  * Sondages des manches au choix des pilotes.
  *
  * L'admin ouvre un sondage sur une manche au choix (data.roundChoices[jour].poll
- * = { closesAt }). Chaque pilote connecté avec Steam vote pour une option encore
+ * = { closesAt }). Chaque pilote connecté (nom + SteamID64, ou Steam) vote pour une option encore
  * possible, une seule fois (il peut changer d'avis jusqu'à la clôture). À la
  * clôture, l'option en tête est retenue (chosen, chosenBy « sondage ») ; en cas
  * d'égalité ou sans vote, rien n'est retenu et l'admin tranche. Un choix de
@@ -91,7 +91,7 @@ function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePil
       try { ev = await finalize(ev); } catch (e) { console.error('round-polls finalize:', e.message); }
       const pilot = resolvePilotAuth(req);
       res.json({
-        pilot: pilot.ok ? { authenticated: true, name: pilot.name, csrfToken: pilot.csrfToken } : { authenticated: false },
+        pilot: pilot.ok ? { authenticated: true, name: pilot.name, via: pilot.via || 'steam', csrfToken: pilot.csrfToken } : { authenticated: false },
         polls: pollsView(ev, store, pilot.ok ? pilot.driverId : '', now())
       });
     } catch (e) {

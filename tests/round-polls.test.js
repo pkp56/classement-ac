@@ -123,3 +123,31 @@ test('connexion Steam : un échec ramène aussi à la page du sondage, avec la r
   const plain=await fetch(base,{redirect:'manual'});
   assert.match(plain.headers.getSetCookie().join('\n'),/gdsp_dev_steam_next=;/,'oublie le retour d’une tentative abandonnée');
 });
+
+test('sondage : connexion nom + SteamID64, valable pour voter mais pas en Commission', async t=>{
+  const {mountCommissionRoutes}=require('../tools/commission/api');
+  const {pseudonymizeGuid}=require('../tools/commission/store');
+  const steamId='76561190000000001',ev=fordEvent({closesAt:'2099-01-01T00:00:00Z'});
+  const past={slug:'spa',name:'Spa',kind:'cup',data:{sessions:[{type:'RACE',date:'2026-01-01T20:00:00Z',track:'spa',results:[{id:pseudonymizeGuid(steamId),name:'Élodie B'}]}]}};
+  const app=express();app.use(express.json());
+  mountCommissionRoutes(app,{env:{JWT_SECRET:'x'.repeat(40)},getCommissionStore:async()=>null,loadFullEvents:async()=>[past],saveEventData:async()=>null,
+    pollStore:createPollStore(),loadEvent:async slug=>slug===ev.slug?ev:null});
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const base=`http://127.0.0.1:${server.address().port}`;
+  const post=(p,body,headers={})=>fetch(base+p,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+  assert.equal((await post('/api/round-polls/login',{name:'Bob',steamId})).status,401);
+  assert.equal((await post('/api/round-polls/login',{name:'Élodie B',steamId:'123'})).status,401);
+  assert.equal((await post('/api/round-polls/login',{name:'Élodie B',steamId},{Origin:'https://evil.example'})).status,403);
+  const ok=await post('/api/round-polls/login',{name:'elodie b',steamId});assert.equal(ok.status,200);
+  const cookie=ok.headers.getSetCookie()[0].split(';')[0];assert.match(cookie,/^gdsp_dev_voter=/);
+  const state=await (await fetch(base+'/api/round-polls/ford-rs1600',{headers:{cookie}})).json();
+  assert.equal(state.pilot.name,'Élodie B');assert.equal(state.pilot.via,'steamid');
+  const vote='/api/round-polls/ford-rs1600/2027-03-10/vote';
+  assert.equal((await post(vote,{option:'goodwood/'},{cookie})).status,403,'CSRF exigé');
+  const voted=await post(vote,{option:'goodwood/'},{cookie,'X-GDSP-Commission-CSRF':state.pilot.csrfToken});
+  assert.equal((await voted.json()).poll.mine,'goodwood/');
+  // Ni ce cookie, ni son jeton recopié dans le cookie Pilote, n'ouvrent la Commission.
+  for(const c of [cookie,cookie.replace('gdsp_dev_voter','gdsp_dev_pilot')])
+    assert.equal((await (await fetch(base+'/api/commission/session',{headers:{cookie:c}})).json()).pilot.authenticated,false);
+  assert.match((await post('/api/round-polls/logout',{},{cookie})).headers.getSetCookie()[0],/gdsp_dev_voter=;/);
+});
