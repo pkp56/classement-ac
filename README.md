@@ -118,6 +118,13 @@ pas atomique : éviter que deux administrateurs enregistrent le même événemen
 simultanément. Le serveur de production doit pouvoir accéder à AH ;
 les essais automatisés ne remplacent pas une vérification sur le site déployé.
 
+## Tours d'essais obligatoires
+
+Administration → **Tours d'essais** additionne, pour une manche, les tours valides
+(sans coupe) de chaque pilote sur toutes les sessions PRACTICE AssettoHosting du
+circuit entre deux dates. Chaque session terminée n'est lue qu'une fois ; son
+résumé est gardé dans `data/ah-practice.json` (ou `AH_PRACTICE_FILE`), hors Git.
+
 ## Import AssettoHosting : origines autorisées
 
 Les routes d'import AssettoHosting n'acceptent que les origines explicitement

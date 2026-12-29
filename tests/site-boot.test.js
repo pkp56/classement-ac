@@ -3765,7 +3765,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=266/);
+  assert.match(indexSource, /site\.js\?v=267/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3811,7 +3811,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=266/);
+  assert.match(indexSource, /site\.js\?v=267/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
@@ -4700,6 +4700,38 @@ test('palmarès : un modèle unique configuré complète les courses, sans devin
     {sessions:[r()],modSelection:{cars:[{id:'lola'}]},ahEntrants:[{name:'Bob',car:'alfa'}]},
     {sessions:[r()],modSelection:{cars:[{id:'lola'}]},carSheets:[{id:'alfa'}]}
   ])assert.equal(calc(ambiguous).cars.unknown,1);
+});
+
+test('Administration / Tours d’essais : total par pilote, engagés absents et texte Discord', async () => {
+  const custom={slug:'essais',name:'Coupe essais',kind:'cup',updated_at:'2026-11-20T12:00:00Z',points_config:{},data:{sessions:[],penMap:{},
+    ahEntrants:[{name:'Alice'},{name:'Bob'},{name:'Chloé'},{name:'Broadcast'}],
+    customCalendar:{'2020-01-01':'spa','2099-02-10':{trackId:'zandvoort',layoutId:'1985',trackName:'Zandvoort 1985'}}}};
+  const calls=[];
+  const {sandbox,getElementById}=makeBrowser([custom],url=>{
+    if(url==='/api/events/essais')return response(JSON.parse(JSON.stringify(custom)));
+    if(url.startsWith('/api/ah-practice?')){
+      calls.push(new URLSearchParams(url.split('?')[1]));
+      return response({drivers:[{name:'Alice',valid:11,total:14,sessions:3,entrant:false},{name:'Bob',valid:6,total:9,sessions:1,entrant:false},{name:'Zoé',valid:2,total:2,sessions:1,entrant:false}],
+        sessions:calls.length*2,last:'2099-02-09T23:29',remaining:calls.length===1?2:0,failed:0,warnings:[],infos:[],others:[]});
+    }
+    return null;
+  });
+  const settle=async()=>{for(let i=0;i<4;i++){await new Promise(r=>setTimeout(r,0));await new Promise(r=>setImmediate(r));}};
+  await settle();
+  await vm.runInContext("switchEvent('essais')",sandbox);
+  vm.runInContext("adminAuth=true;adminToken='tok';adminUser='Admin';adminTab='practice';page='admin';render()",sandbox);
+  let html=getElementById('app').innerHTML;
+  assert.match(html,/value="2099-01-27"/);assert.match(html,/value="2099-02-10"/);
+  await vm.runInContext('loadPracticeLaps()',sandbox);await settle();
+  assert.equal(calls.length,2,'rappelle le serveur tant qu’il reste des sessions');
+  assert.equal(calls[0].get('track'),'zandvoort');assert.equal(calls[0].get('layout'),'1985');
+  html=getElementById('app').innerHTML;
+  assert.match(html,/1 \/ 3<\/b> pilotes/);assert.match(html,/11 \/ 10/);assert.match(html,/6 \/ 10/);
+  assert.match(html,/sans être engagés : Zoé \(2\)/);assert.doesNotMatch(html,/data-practice="[ok]+"><td><b>Broadcast/);
+  const text=vm.runInContext('practiceDiscordText()',sandbox);
+  assert.match(text,/validés\*\*\nAlice : 11\/10/);assert.match(text,/Départ des stands\*\*\nBob : 6\/10\nChloé : 0\/10/);assert.doesNotMatch(text,/provisoire/);
+  vm.runInContext("setPracticeField('min','5')",sandbox);
+  assert.match(getElementById('app').innerHTML,/2 \/ 3<\/b> pilotes/);
 });
 
 test('Administration / Après la course : étapes d’une manche lues sur le site', async () => {

@@ -45,7 +45,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -181,7 +181,7 @@ async function ahListResults(serverUrl){
 // Outils d'import AssettoHosting : utilisés seulement par l'administration.
 // Réservés à l'admin pour que le site ne serve pas de relais public vers AH
 // (chaque appel déclenche des requêtes sortantes depuis le PC serveur).
-app.use(['/api/ah-scan','/api/ah-fetch','/api/ah-championships','/api/ah-championship-sessions','/api/ah-championship-session-json'],async(req,res,next)=>{
+app.use(['/api/ah-practice','/api/ah-scan','/api/ah-fetch','/api/ah-championships','/api/ah-championship-sessions','/api/ah-championship-session-json'],async(req,res,next)=>{
   const verdict=await verifyAdminDetail(req);
   if(verdict==='ok')return next();
   res.set('Cache-Control','no-store');
@@ -237,6 +237,31 @@ async function ahFetchChampionship(serverUrl,uuid,opts){
   AH_CHAMP_CACHE.set(key,{ts:Date.now(),data});
   return data;
 }
+
+// Tours d'essais obligatoires : total par pilote sur toutes les sessions PRACTICE
+// d'un circuit entre deux dates (tools/lib/ah-practice.js).
+const ahPractice=require('./tools/lib/ah-practice');
+const ahPracticeReader=ahPractice.createPracticeReader({
+  fetch:ahFetch,
+  file:process.env.AH_PRACTICE_FILE?path.resolve(process.env.AH_PRACTICE_FILE):path.join(ROOT,'data','ah-practice.json')
+});
+app.get('/api/ah-practice', async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const q=k=>typeof req.query[k]==='string'?req.query[k].trim().slice(0,200):'';
+  const server=q('server').replace(/\/+$/,''),uuid=q('uuid'),track=q('track'),from=q('from'),to=q('to');
+  if(server){try{ahClient.authorize(server,true)}catch(_){return res.status(400).json({error:'Serveur non autorisé.'})}}
+  if(!track||!/^\d{4}-\d\d-\d\d$/.test(from)||!/^\d{4}-\d\d-\d\d$/.test(to)||from>to)return res.status(400).json({error:'Circuit ou dates invalides.'});
+  try{
+    let entrants=[],entrantsError='';
+    if(server&&/^[0-9a-f-]{36}$/i.test(uuid)){
+      try{entrants=ahPractice.championshipEntrants(await ahFetchChampionship(server,uuid))}
+      catch(e){entrantsError='Liste des engagés AssettoHosting indisponible ('+e.message+').'}
+    }
+    const out=await ahPracticeReader.read({servers:AH_SERVERS,track,layout:q('layout'),from,to,entrants});
+    if(entrantsError)out.warnings.push(entrantsError);
+    res.json(out);
+  }catch(e){res.status(502).json({error:e.message})}
+});
 
 // Liste tous les championnats sur les serveurs, avec méta + barème + sessions connues
 app.get('/api/ah-championships', async(req,res)=>{

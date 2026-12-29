@@ -58,12 +58,15 @@ test('proxy AssettoHosting : les trois routes rejettent les origines forgées sa
   const target='http://fr2.assettohosting.com@127.0.0.1:'+new URL(url).port+'/healthz';
   const params=new URLSearchParams({server:target,uuid:'a'.repeat(36),eventId:'ev1',rawType:'RACE'});
   // Sans session admin : aucun relais public vers AssettoHosting.
-  for(const p of ['/api/ah-scan','/api/ah-championships','/api/ah-fetch?url='+encodeURIComponent(target),'/api/ah-championship-sessions?'+params,'/api/ah-championship-session-json?'+params]){
+  for(const p of ['/api/ah-practice?track=x&from=2026-01-01&to=2026-01-02','/api/ah-scan','/api/ah-championships','/api/ah-fetch?url='+encodeURIComponent(target),'/api/ah-championship-sessions?'+params,'/api/ah-championship-session-json?'+params]){
     const res=await call(p);assert.equal(res.status,401,p);
   }
   const auth={headers:{authorization:'Bearer '+(await login())}};
   let r=await call('/api/ah-fetch?url='+encodeURIComponent(target),auth);
   assert.equal(r.status,400);assert.match((await r.json()).error,/non autorisée/);
+  r=await call('/api/ah-practice?'+new URLSearchParams({server:target,track:'x',from:'2026-01-01',to:'2026-01-02'}),auth);assert.equal(r.status,400);
+  r=await call('/api/ah-practice?track=x&from=2026-01-03&to=2026-01-02',auth);assert.equal(r.status,400);
+  assert.equal((await call('/data/ah-practice.json')).status,404);
   for(const route of ['/api/ah-championship-sessions','/api/ah-championship-session-json']){
     r=await call(route+'?'+params,auth);assert.equal(r.status,400,route);assert.match((await r.json()).error,/non autorisé/);
   }
