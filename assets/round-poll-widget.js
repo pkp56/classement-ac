@@ -10,6 +10,39 @@
   'use strict';
   const cache=new Map();// slug -> {at, promise}
   const TTL=20000;
+  // Retour de la connexion Steam : raison d'un échec (?pilot=…) et sondage à remontrer.
+  const LOGIN_ERRORS={
+    cancel:'Connexion Steam annulée.',
+    unknown:'Steam t’a bien reconnu, mais ce compte n’a encore pris le départ d’aucune course GDSP importée : il ne peut pas voter.',
+    expired:'La connexion a expiré : réessaie.',
+    invalid:'Steam n’a pas confirmé la connexion : réessaie.',
+    rate:'Trop de tentatives de connexion. Réessaie dans quelques minutes.',
+    https:'Utilise HTTPS pour te connecter.',
+    'steam-unavailable':'Steam ne répond pas pour le moment. Réessaie dans quelques instants.'
+  };
+  const RETURN_KEY='gdsp_poll_return';
+  let loginError='',returnTo=null;
+  function readReturn(){
+    try{
+      const url=new URL(root.location.href),code=url.searchParams.get('pilot');
+      if(code&&code!=='ok'){
+        loginError=LOGIN_ERRORS[code]||'Connexion Pilote impossible. Réessaie.';
+        url.searchParams.delete('pilot');
+        root.history.replaceState(root.history.state,'',url.pathname+url.search+url.hash);
+      }
+      const saved=JSON.parse(root.sessionStorage.getItem(RETURN_KEY)||'null');
+      root.sessionStorage.removeItem(RETURN_KEY);
+      if(saved&&saved.slug&&Date.now()-saved.at<600000){
+        returnTo={slug:saved.slug,day:saved.day,until:Date.now()+8000};
+        // Le visiteur reprend la main : on ne déplace plus la page.
+        for(const type of ['wheel','touchstart','keydown','mousedown'])root.addEventListener(type,()=>{returnTo=null;},{once:true,passive:true});
+      }
+    }catch(_){/* stockage ou adresse indisponible : pas de repositionnement */}
+  }
+  function showReturn(slot,slug,day){
+    if(!returnTo||returnTo.slug!==slug||returnTo.day!==day||Date.now()>returnTo.until)return;
+    setTimeout(()=>{if(returnTo&&slot.isConnected!==false)slot.scrollIntoView?.({block:'center'});},60);
+  }
   function load(slug,force){
     const hit=cache.get(slug);
     if(!force&&hit&&Date.now()-hit.at<TTL)return hit.promise;
@@ -56,6 +89,7 @@
     if(poll.status==='open'&&!ctx.pilot){
       const a=el('a','round-poll-login','Se connecter avec Steam pour voter');
       a.href='/api/commission/pilot/steam'+(ctx.next?'?next='+encodeURIComponent(ctx.next):'');a.rel='nofollow';
+      a.addEventListener('click',()=>{try{root.sessionStorage.setItem(RETURN_KEY,JSON.stringify({slug:ctx.slug,day:slot.getAttribute('data-round-poll'),at:Date.now()}));}catch(_){}});
       box.append(a);
     }else if(poll.status==='open'){
       box.append(el('small','round-poll-note','Connecté : '+ctx.pilotName+'. Touche une option pour voter, ou ton vote pour le retirer.'));
@@ -74,7 +108,7 @@
     if(!slots.length)return;
     load(slug,false).then(state=>{
       const polls=state&&state.polls||{};
-      const ctx={pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',next:opts.next||'',error:''};
+      const ctx={slug,pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',next:opts.next||'',error:state?.pilot?.authenticated?'':loginError};
       ctx.vote=async(option,btn)=>{
         const slot=btn.closest('[data-round-poll]'),day=slot.getAttribute('data-round-poll');
         btn.disabled=true;
@@ -91,10 +125,12 @@
         const day=slot.getAttribute('data-round-poll'),poll=polls[day];
         if(poll&&poll.chosenBy==='sondage'&&slot.getAttribute('data-chosen')!==poll.chosen)finalized=true;
         render(slot,poll,ctx);
+        if(poll)showReturn(slot,slug,day);
       }
       if(finalized&&typeof opts.onFinalized==='function')opts.onFinalized();
     }).catch(()=>{slots.forEach(s=>{s.hidden=true;});});
   }
+  if(root.location&&root.sessionStorage)readReturn();
   const api={mount,_cache:cache};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.GDSPRoundPoll=api;
