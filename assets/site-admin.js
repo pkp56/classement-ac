@@ -2952,7 +2952,7 @@ function renderChampPointsPanel(){
     </div>
   </div>`;
 }
-const adminEventTools=[['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
+const adminEventTools=[['practice','Tours d’essais','Tours valides par pilote avant une manche (AssettoHosting).'],['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes & équipes','Équipes, miniatures, inscrits'],['adjust','Pénalités & points','Ajustements manuels, relevés Race Control'],['videos','Vidéos des courses','MP4 de l’onglet Replay'],['data','Sauvegardes','Données de cet événement']];
 const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['replays','Replays .acreplay','Ouvre la page d’envoi /replays'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page par défaut','Vignettes · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
@@ -3128,7 +3128,7 @@ function admin(){
     const info=quals?`${races} course(s) · ${quals} qualif`:`${races} course(s)`;
     return `<div class="admin-round"><b>Manche ${r.number} · ${esc(roundNameFor(r.date)||r.track)}${roundNameFor(r.date)?' <span class="muted" style="font-weight:400">('+esc(r.track)+')</span>':''}</b><div class="muted">${date(r.date)} · ${info}${roundFormatFor(r.date)?' · '+esc(roundFormatFor(r.date)):''}</div><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn secondary small" onclick="openAdj(${i})">Pénalités</button><button class="btn secondary small" onclick="setRoundFormat('${esc(String(r.date||'').slice(0,10))}')">Format</button><button class="btn secondary small" onclick="setRoundName('${esc(String(r.date||'').slice(0,10))}')">Nom</button><button class="btn secondary small" onclick="resetRound(${i})">Effacer</button></div></div>`;
   }).join('')+plannedRoundCards;
-  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>${(()=>{const orphans=orphanCircuitFiches();return orphans.length?`<h3 style="margin-top:22px">Fiches Circuit sans manche</h3><p class="note">Ces fiches apparaissent dans l’onglet Circuit de l’événement mais ne correspondent à aucune manche du calendrier (souvent la fiche créée avec l’événement).</p><div class="grid admin-grid">${orphans.map(({row,index})=>`<div class="admin-round" style="border-style:dashed"><b>${esc(row.label||('M'+(row.round||'?')))} · ${esc(row.name||row.trackId||'Circuit')}</b><div class="muted">${row.date?date(String(row.date).slice(0,10)):'Sans date'}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="removeCircuitFiche(${index})">Supprimer la fiche</button></div></div>`).join('')}</div>`:'';})()}`:adminTab==='adjust'?`<h2>Pénalités &amp; points</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements. Les réclamations et les décisions des commissaires se traitent dans le <a href="/commission?event=${encodeURIComponent(currentSlug||'')}">portail Commission</a>, qui reporte ses verdicts ici automatiquement.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderRaceControlPenaltiesPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'?adminRoster():adminTab==='refresh'?`<h2>Circuits</h2>`+renderEventSheetTools(false)+`<div class="adm-subpanel-light" style="margin-top:14px"><h3>Mod absent du PC serveur ?</h3><p class="note">Secours manuel : lire le circuit depuis un dossier Google Drive partagé, ou corriger une fiche à la main.</p><button type="button" class="btn secondary small" onclick="adminTabs('circuits')">Ouvrir le secours Drive →</button></div>`:adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='race-control'?`<h2>GDSP Race Control</h2><p class="note">Prépare tes événements serveur (circuit, voitures, séances, météo, règles, script de départ lancé), lance et arrête CM1 et CM2, installe et partage les mods, et lis les journaux.</p><p><a class="btn" href="/race-control/app.html" target="_blank" rel="noopener">Ouvrir GDSP Race Control →</a></p>${renderRaceControlLinksCard()}`
+  return `${workspace}<div class="panel" id="admin-tool">${adminTab==='practice'?renderPracticePanel():adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>${(()=>{const orphans=orphanCircuitFiches();return orphans.length?`<h3 style="margin-top:22px">Fiches Circuit sans manche</h3><p class="note">Ces fiches apparaissent dans l’onglet Circuit de l’événement mais ne correspondent à aucune manche du calendrier (souvent la fiche créée avec l’événement).</p><div class="grid admin-grid">${orphans.map(({row,index})=>`<div class="admin-round" style="border-style:dashed"><b>${esc(row.label||('M'+(row.round||'?')))} · ${esc(row.name||row.trackId||'Circuit')}</b><div class="muted">${row.date?date(String(row.date).slice(0,10)):'Sans date'}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="removeCircuitFiche(${index})">Supprimer la fiche</button></div></div>`).join('')}</div>`:'';})()}`:adminTab==='adjust'?`<h2>Pénalités &amp; points</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements. Les réclamations et les décisions des commissaires se traitent dans le <a href="/commission?event=${encodeURIComponent(currentSlug||'')}">portail Commission</a>, qui reporte ses verdicts ici automatiquement.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderRaceControlPenaltiesPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'?adminRoster():adminTab==='refresh'?`<h2>Circuits</h2>`+renderEventSheetTools(false)+`<div class="adm-subpanel-light" style="margin-top:14px"><h3>Mod absent du PC serveur ?</h3><p class="note">Secours manuel : lire le circuit depuis un dossier Google Drive partagé, ou corriger une fiche à la main.</p><button type="button" class="btn secondary small" onclick="adminTabs('circuits')">Ouvrir le secours Drive →</button></div>`:adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='race-control'?`<h2>GDSP Race Control</h2><p class="note">Prépare tes événements serveur (circuit, voitures, séances, météo, règles, script de départ lancé), lance et arrête CM1 et CM2, installe et partage les mods, et lis les journaux.</p><p><a class="btn" href="/race-control/app.html" target="_blank" rel="noopener">Ouvrir GDSP Race Control →</a></p>${renderRaceControlLinksCard()}`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées dans la base PostgreSQL du PC serveur.</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="adminOpenTool('fullbackup')" title="Tous les événements : Administration générale → Sauvegarde complète">Tout le portail →</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
 let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],drivers:[],total:0,trackFilter:''};
@@ -3934,6 +3934,119 @@ function renderAfterRacePanel(){
     +`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label>Manche <select onchange="selectAfterRaceRound(this.value)">${list.map(x=>`<option value="${esc(x.key)}" ${x.key===item.key?'selected':''}>M${x.number} · ${esc(x.track||'Circuit')} · ${esc(x.date)}${x.imported?'':' (à importer)'}</option>`).join('')}</select></label><button type="button" class="btn secondary small" onclick="refreshAfterRace()">⟳ Actualiser</button></div></div>`
     +`<p style="margin:14px 0 8px"><b>Manche ${item.number}</b> · ${esc(item.track||'Circuit')} · ${esc(dateLabel)} — <b>${done} / ${steps.length}</b> étapes terminées</p>`
     +`<ol class="after-race-steps" style="list-style:none;margin:0;padding:0;display:grid;gap:8px">${steps.map(s=>`<li data-step="${s.id}" data-state="${s.state}" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid rgba(19,45,53,.15);border-left:4px solid ${color[s.state]};background:#fff;border-radius:4px"><div style="display:flex;gap:10px;align-items:center"><span aria-hidden="true" style="display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:${color[s.state]};color:#fff;font-weight:700">${icon[s.state]}</span><div><b>${esc(s.title)}</b><div class="muted" style="font-size:13px">${esc(s.detail)}</div></div></div><div>${actions[s.id]||''}</div></li>`).join('')}</ol>`;
+}
+
+// ---------- Tours d'essais obligatoires ----------
+// Le serveur additionne les tours valides (sans coupe) de chaque pilote sur toutes
+// les sessions PRACTICE du circuit : AssettoHosting en crée une toutes les 1 à 2 h.
+let practiceState={slug:'',key:'',from:'',to:'',min:10,loading:false,result:null,error:'',run:0};
+function practiceShiftDay(day,delta){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);}
+// Circuits du calendrier, puis manches importées absentes du calendrier.
+function practiceRounds(){
+  const out=[],seen=new Set();
+  const add=(d,trackId,layoutId,label)=>{
+    const key=[d,trackId,layoutId].join('|');
+    if(!/^\d{4}-\d\d-\d\d$/.test(d)||!trackId||seen.has(key))return;
+    seen.add(key);out.push({key,date:d,trackId,layoutId,label});
+  };
+  for(const [k,v] of Object.entries(customCalendar&&typeof customCalendar==='object'?customCalendar:{}))
+    for(const t of calendarRoundTracks(v))add(String(k).slice(0,10),t.trackId,t.layoutId||'',t.trackName||track(t.trackId));
+  for(const r of rounds())if(!out.some(x=>x.date===r.date)){
+    const [id,...layout]=String(r.sessions[0]?.track||r.track||'').split('/');
+    add(String(r.date||'').slice(0,10),id,layout.join('/'),r.track);
+  }
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+function practiceSelect(key){
+  const item=practiceRounds().find(x=>x.key===key);if(!item)return;
+  practiceState={...practiceState,slug:currentSlug,key,from:practiceShiftDay(item.date,-14),to:item.date,loading:false,result:null,error:'',run:practiceState.run+1};
+}
+function selectPracticeRound(key){practiceSelect(String(key||''));render();}
+function setPracticeField(name,value){
+  if(name==='min')practiceState.min=Math.min(500,Math.max(1,Math.round(Number(value))||10));
+  else if(/^\d{4}-\d\d-\d\d$/.test(value)&&(name==='from'||name==='to')){practiceState[name]=value;practiceState.result=null;practiceState.loading=false;practiceState.run++;}
+  render();
+}
+function practiceRerender(){if(adminAuth&&page==='admin'&&adminTab==='practice'){try{renderKeepingInput();}catch(_){}}}
+async function loadPracticeLaps(){
+  const item=practiceRounds().find(x=>x.key===practiceState.key);
+  if(!item||practiceState.loading)return;
+  const run=++practiceState.run,mine=()=>practiceState.run===run;
+  practiceState.loading=true;practiceState.error='';practiceState.result=null;render();
+  try{
+    const params=new URLSearchParams({track:item.trackId,layout:item.layoutId,from:practiceState.from,to:practiceState.to});
+    if(ahConfig?.server&&ahConfig?.uuid){params.set('server',ahConfig.server);params.set('uuid',ahConfig.uuid);}
+    // Lecture par lots : le serveur rend la main toutes les 20 s environ.
+    for(let lot=0;lot<100;lot++){
+      const r=await apiGet('/api/ah-practice?'+params);
+      const d=await r.json().catch(()=>({}));
+      if(!mine())return;
+      if(!r.ok)throw new Error(d.error||'HTTP '+r.status);
+      const left=practiceState.result?practiceState.result.remaining:Infinity;
+      practiceState.result=d;
+      if(!d.remaining||d.remaining>=left)break;
+      practiceRerender();
+    }
+  }catch(e){if(mine())practiceState.error=e.message||'indisponible';}
+  finally{if(mine()){practiceState.loading=false;practiceRerender();}}
+}
+// Pilotes à afficher : sans liste d'engagés connue, tous ceux qui ont roulé.
+function practiceRows(result,entrants){
+  const key=v=>normalizePilotName(v),rows=GDSPEntrantRoles.drivers(result?.drivers).map(d=>({...d}));
+  if(!rows.some(d=>d.entrant))for(const e of GDSPEntrantRoles.drivers(entrants)){
+    if(!key(e.name))continue;
+    const row=rows.find(d=>key(d.name)===key(e.name));
+    if(row)row.entrant=true;else rows.push({name:e.name,valid:0,total:0,sessions:0,entrant:true});
+  }
+  const known=rows.some(d=>d.entrant);
+  const list=rows.filter(d=>!known||d.entrant).sort((a,b)=>b.valid-a.valid||a.name.localeCompare(b.name,'fr'));
+  return {known,list,extra:known?rows.filter(d=>!d.entrant):[]};
+}
+function practiceIncomplete(result){return !!(result&&(result.remaining||result.failed||result.warnings?.length));}
+function practiceDiscordText(){
+  const item=practiceRounds().find(x=>x.key===practiceState.key),{list}=practiceRows(practiceState.result,eventContext?.data?.ahEntrants),min=practiceState.min;
+  const day=d=>d.split('-').reverse().slice(0,2).join('/'),line=d=>`${d.name.replace(/([\\*_~`|>])/g,'\\$1')} : ${d.valid}/${min}`;
+  const ok=list.filter(d=>d.valid>=min),ko=list.filter(d=>d.valid<min);
+  return [`**Tours d’essais · ${item?.label||''} · du ${day(practiceState.from)} au ${day(practiceState.to)}**`,
+    ...(practiceIncomplete(practiceState.result)?['⚠️ Décompte provisoire']:[]),
+    ...(ok.length?['',`✅ **${min} tours validés**`,...ok.map(line)]:[]),
+    ...(ko.length?['','🚧 **Départ des stands**',...ko.map(line)]:[])].join('\n');
+}
+async function copyPracticeDiscord(){
+  try{await navigator.clipboard.writeText(practiceDiscordText());adminNotice('Liste copiée : colle-la dans Discord.');}
+  catch(_){adminNotice('Copie impossible dans ce navigateur : sélectionne le texte sous le tableau.');}
+}
+function renderPracticePanel(){
+  const title='<h2>Tours d’essais</h2>';
+  if(!currentSlug||!eventContext)return title+'<p class="note">Choisis d’abord un événement.</p>';
+  const list=practiceRounds();
+  if(!list.length)return title+'<p class="note">Aucune manche au calendrier. Ajoute-la dans « Gérer les manches ».</p>';
+  if(practiceState.slug!==currentSlug||!list.some(x=>x.key===practiceState.key)){
+    const today=new Date().toISOString().slice(0,10);
+    practiceSelect((list.find(x=>x.date>=today)||list[list.length-1]).key);
+  }
+  const s=practiceState,r=s.result,day=d=>d.split('-').reverse().slice(0,2).join('/');
+  let body='';
+  if(s.error)body=`<p class="note" style="color:#9c3021">✗ ${esc(s.error)}</p>`;
+  else if(s.loading)body=`<p class="note" role="status">Lecture des sessions AssettoHosting…${r?` encore ${r.remaining} à lire.`:' La première lecture peut prendre plusieurs minutes.'}</p>`;
+  else if(r){
+    const {known,list:rows,extra}=practiceRows(r,eventContext.data?.ahEntrants),ok=rows.filter(d=>d.valid>=s.min).length;
+    const notes=[...(r.warnings||[])];
+    if(r.failed)notes.push(`${r.failed} session(s) illisible(s) : relance le calcul.`);
+    if(r.remaining)notes.push(`${r.remaining} session(s) pas encore lue(s) : relance le calcul.`);
+    if(!known&&rows.length)notes.push('Aucune liste d’engagés connue : seuls les pilotes qui ont roulé apparaissent.');
+    body=`<p class="note"><b>${r.sessions}</b> session(s) d’essais additionnée(s) sur ce circuit${r.last?`, la dernière commencée le ${day(r.last.slice(0,10))} à ${esc(r.last.slice(11))}`:''}. La session en cours sur le serveur n’est comptée qu’une fois terminée.</p>`
+      +notes.map(n=>`<p class="note" style="color:#8a5a14">⚠ ${esc(n)}</p>`).join('')+(r.infos||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')
+      +(!r.sessions&&r.others?.length?`<p class="note">Circuits trouvés sur cette période : ${r.others.map(o=>`<code>${esc(o.name)}</code> (${o.count})`).join(', ')}. Circuit cherché : <code>${esc(s.key.split('|').slice(1).filter(Boolean).join('/'))}</code>.</p>`:'')
+      +(rows.length&&(r.sessions||known)?`<p><b>${ok} / ${rows.length}</b> pilotes ont leurs ${s.min} tours valides.</p><div class="table-wrap"><table><thead><tr><th>Pilote</th><th>Tours valides</th><th>Tours bouclés</th><th>Sessions</th><th>Départ</th></tr></thead><tbody>${rows.map(d=>`<tr data-practice="${d.valid>=s.min?'ok':'ko'}"><td><b>${esc(d.name)}</b></td><td style="color:${d.valid>=s.min?'#3b6341':'#9c3021'}"><b>${d.valid} / ${s.min}</b></td><td>${d.total}</td><td>${d.sessions}</td><td>${d.valid>=s.min?'✓ Sur la grille':'<b style="color:#9c3021">Départ des stands</b>'}</td></tr>`).join('')}</tbody></table></div>
+        ${extra.length?`<p class="note">Ont roulé sans être engagés : ${extra.map(d=>`${esc(d.name)} (${d.valid})`).join(', ')}.</p>`:''}
+        <button type="button" class="btn" style="margin-top:10px" onclick="copyPracticeDiscord()">Copier pour Discord</button><details style="margin-top:10px"><summary>Voir le texte</summary><pre style="white-space:pre-wrap">${esc(practiceDiscordText())}</pre></details>`:'');
+  }
+  return `${title}<p class="note">Total des tours valides (sans coupe) de chaque pilote, sur toutes les sessions Practice AssettoHosting du circuit. Les pilotes sont reconnus par leur compte Steam.</p>
+    <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0"><label>Manche<br><select data-nodirty onchange="selectPracticeRound(this.value)">${list.map(x=>`<option value="${esc(x.key)}" ${x.key===s.key?'selected':''}>${esc(x.date)} · ${esc(x.label)}</option>`).join('')}</select></label>
+    <label>Du<br><input type="date" data-nodirty value="${esc(s.from)}" onchange="setPracticeField('from',this.value)"></label><label>Au (inclus)<br><input type="date" data-nodirty value="${esc(s.to)}" onchange="setPracticeField('to',this.value)"></label>
+    <label>Tours exigés<br><input type="number" data-nodirty min="1" max="500" style="width:90px" value="${s.min}" onchange="setPracticeField('min',this.value)"></label>
+    <button type="button" class="btn" ${s.loading?'disabled':''} onclick="loadPracticeLaps()">${s.loading?'Calcul en cours…':'Calculer'}</button></div>${body}`;
 }
 
 // ---------- Saisie préservée et modifications non enregistrées ----------
