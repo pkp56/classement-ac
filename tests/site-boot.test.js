@@ -5055,3 +5055,20 @@ test('Calendrier : la fiche d’un circuit remplacé dans sa manche disparaît',
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(orphanCircuitFiches().map(o=>o.row.name))',sandbox)),['Bihoku Highland']);
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(adminSheetRounds(eventContext.data).map(r=>r.name))',sandbox)),['VDC Bikernieki 2022']);
 });
+
+test('« C’est moi » : choix partagé avec le mobile, mis en avant et effaçable',async()=>{
+  const {sandbox}=makeBrowser();
+  await new Promise(resolve=>setImmediate(resolve));
+  const run=code=>vm.runInContext(code,sandbox);
+  run("localStorage.removeItem('gdsp_my_driver')");
+  assert.equal(run('myDriverHome()'),'');assert.equal(run("myDriverMark('a')"),'');
+  assert.match(run("myDriverButton('a','<b>Al</b>')"),/data-name="&lt;b&gt;Al[^>]*aria-pressed="false"[^>]*>☆ C’est moi/);
+  sandbox.btn={dataset:{pid:'a',name:'<b>Al</b>'},setAttribute(k,v){this[k]=v;}};
+  run('toggleMyDriver(btn)');
+  assert.deepEqual(JSON.parse(run("localStorage.getItem('gdsp_my_driver')")),{id:'a',name:'<b>Al</b>'},'même format que l’application mobile');
+  assert.equal(sandbox.btn['aria-pressed'],'true');assert.match(run("myDriverMark('a')"),/MOI/);assert.equal(run("myDriverMark('b')"),'');
+  assert.match(run('myDriverHome()'),/&lt;b&gt;Al/);assert.doesNotMatch(run('myDriverHome()'),/<b>Al/);
+  run('toggleMyDriver(btn)');assert.equal(run('readMyDriver()'),null);assert.match(sandbox.btn.textContent,/C’est moi/);
+  run("localStorage.setItem('gdsp_my_driver','{abîmé')");assert.equal(run('readMyDriver()'),null);
+  run("localStorage.removeItem('gdsp_my_driver')");
+});
