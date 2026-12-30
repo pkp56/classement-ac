@@ -163,7 +163,9 @@
     const list=rows.map(c=>`<li><b>${c.n}</b><div><span>${c.loss>=.005?`+${s2(c.loss)} sur ${esc(c.rival)}`:r.field===1?'toujours au même niveau':'personne n’est plus rapide'}</span><i><span class="${level(c.loss)}" style="width:${Math.round(c.loss/max*100)}%"></span></i></div></li>`).join('');
     return `<div class="coach-corner-top"><section class="coach-panel"><h3>Où tu perds du temps</h3>${cornerMap(r)}<div class="coach-key is-wide"><span><i class="is-bad"></i>0,10 s ou plus</span><span><i class="is-mid"></i>0,03 à 0,10 s</span><span><i class="is-ok"></i>presque rien</span></div></section><section class="coach-panel"><h3>${rows.length<r.corners.length?`Les ${rows.length} virages les plus coûteux`:'Temps perdu par virage'}</h3><ol class="coach-corner-list">${list}</ol></section></div>`;
   }
-  const cornerCards=r=>r.cards.length?`<div class="coach-key is-wide"><b>Sous les courbes :</b><span><i style="background:${INK}"></i>frein</span><span><i style="background:#a6b0ae"></i>accélérateur lâché</span></div><div class="coach-corner-cards">${r.cards.map(cornerCard).join('')}</div>`:'';
+  // Mêmes couleurs que les barres de cornerChart (pâle = la couleur à 35 % sur le fond beige).
+  const bars=(me,other,text,edge='')=>`<span>${[me,other].filter(Boolean).map(c=>`<i style="background:${c};${edge}"></i>`).join('')}${text}</span>`;
+  const cornerCards=r=>r.cards.length?`<div class="coach-key is-wide"><b>Barres sous les courbes :</b>${bars(ME,OTHER,'foncé = frein')}${bars('#d8a792','#a1bdc0','pâle = accélérateur lâché, sans freiner')}${bars('#e9dfc9','','beige = accélère','box-shadow:inset 0 0 0 1px #b9ab8c')}</div><div class="coach-corner-cards">${r.cards.map(cornerCard).join('')}</div>`:'';
   /** Essais et qualifs : mesuré par le script du serveur, même si les pilotes n'ont pas roulé ensemble. */
   function practiceView(p){
     if(!p||p.status==='none')return '';
