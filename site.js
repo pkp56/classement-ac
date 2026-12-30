@@ -1195,6 +1195,11 @@ function toggleMyDriver(button){
   catch(_){button.textContent='Mémorisation impossible sur ce navigateur';return;}
   const mine=isMyDriver(pid);button.setAttribute('aria-pressed',String(mine));button.textContent=mine?'★ Mon pilote · retirer':'☆ C’est moi';
 }
+// Onglets « La fiche » et « Mon coach » (assets/coach.js) ; sans ce script, la fiche reste entière.
+function driverCoachTabs(id,html){return typeof GDSPCoach==='undefined'?html:GDSPCoach.wrap(id,html);}
+function mountDriverCoach(){
+  if(page==='gpilote'&&typeof GDSPCoach!=='undefined')GDSPCoach.mount(app,{openDriver:id=>{globalDriverId=id;go('gpilote');}});
+}
 function myDriverHome(){
   const me=readMyDriver();if(!me)return '';
   return `<section class="panel my-driver-card"><div><div class="eyebrow">Mon pilote</div><h2>${esc(me.name)}</h2></div><div class="my-driver-rank" id="my-driver-rank" role="status"><p class="note">Classement global : chargement…</p></div><div class="my-driver-actions"><button type="button" class="btn" data-pid="${esc(me.id)}" onclick="globalDriverId=this.dataset.pid;go('gpilote')">Ma fiche pilote</button> <button type="button" class="btn secondary" onclick="go('global')">Classement</button></div></section>`;
@@ -5289,7 +5294,7 @@ function globalDriverProfile(){
       const result=(session.results||[]).find(x=>String(x.id)===String(id));
       if(result)entries.push(`<tr><td>${date(session.date)}</td><td>${esc(ev.name||'')}</td><td>${esc(track(session.track))}</td><td>${session.type==='RACE'?'Course':session.type==='QUALIFY'?'Qualification':esc(session.type||'Session')}</td><td>${fmt(result.best)}</td></tr>`);
     }
-    return `${head('global',esc(pilot.name),'Fiche pilote')}<button class="btn secondary" onclick="go('annuaire')">← Tous les pilotes</button> ${myDriverButton(pilot.id,pilot.name)}<div class="panel"><h2>Participations</h2><p class="note">Pas encore classé au classement pilotes.</p>${table(['Date','Événement','Circuit','Session','Meilleur tour'],entries)}</div>`;
+    return `${head('global',esc(pilot.name),'Fiche pilote')}<button class="btn secondary" onclick="go('annuaire')">← Tous les pilotes</button> ${myDriverButton(pilot.id,pilot.name)}${driverCoachTabs(pilot.id,`<div class="panel"><h2>Participations</h2><p class="note">Pas encore classé au classement pilotes.</p>${table(['Date','Événement','Circuit','Session','Meilleur tour'],entries)}</div>`)}`;
   }
   const validD=races.filter(x=>x.delta!==null);
   const avgDelta=validD.length?validD.reduce((n,x)=>n+x.delta,0)/validD.length:null;
@@ -5328,7 +5333,7 @@ function globalDriverProfile(){
   return `<div class="drv-topbar"><button class="btn secondary" onclick="go('global')">← Retour au classement pilotes</button>${myDriverButton(id,r.name)}<div class="drv-quick-switch"><span class="label">Fiche pilote Global</span><select aria-label="Choisir un pilote Global" onchange="globalDriverId=this.value;render()">${ratings.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div></div>
     <div class="drv-hero"><div class="drv-hero-id"><div class="drv-hero-eyebrow">GLOBAL GDSP · TOUS ÉVÉNEMENTS</div><div class="drv-id-main"><div class="drv-roundel drv-roundel-txt">${esc(initials)}</div><div><h1>${driverFlag(id)}${esc(r.name)}</h1><div class="drv-team-line">${[driverNationality(id)?countryLabel(driverNationality(id)):'','Profil inter-événements · Classement pilotes'].filter(Boolean).join(' · ')}</div></div></div><div class="drv-hero-stamps"><span class="drv-global-stamp"><strong>${races.length}</strong><span>courses<br>enregistrées</span></span><span class="drv-global-stamp"><strong>${esc(levelLabels[r.level]||'')}</strong><span class="drv-global-stamp-score">${r.score.toFixed(0)} / 100</span></span></div></div>
     <div class="drv-hero-car drv-global-level"><div class="drv-car-head"><span class="label">Niveau GLOBAL ${gdspTip(PROFILE_TIPS.niveauGlobal,'gdsp-tip-left')}</span><span class="drv-car-num">${esc(levelLabels[r.level]||'')}</span></div><div class="drv-car-stage">${levelBadge(r.level,180)}</div><div class="drv-car-foot"><span>Score <b>${r.score.toFixed(0)} / 100</b></span><span>Arrivée moy. ${gdspTip(PROFILE_TIPS.avgPos,'gdsp-tip-right')} <b>P${avgPos.toFixed(1)}</b></span></div></div></div>
-    <div class="drv-kpis drv-kpis-global">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
+${driverCoachTabs(id,`    <div class="drv-kpis drv-kpis-global">${kpi('Courses '+gdspTip(PROFILE_TIPS.courses,'gdsp-tip-left'),races.length,'Tous événements confondus')}${kpi('Meilleur '+gdspTip(PROFILE_TIPS.bestPos),'P'+bestPos,`${wins} victoire(s) · ${podiums} podium(s)`,'kpi-gold')}${kpi('Pos. moy. '+gdspTip(PROFILE_TIPS.avgPos),'P'+avgPos.toFixed(1),'Position moyenne en course')}${kpi('Δ départ '+gdspTip(PROFILE_TIPS.delta),signed(avgDelta!==null?avgDelta.toFixed(1):null),'Grille départ − position d’arrivée','kpi-green')}${kpi('Coll./course '+gdspTip(PROFILE_TIPS.collisions,'gdsp-tip-right'),avgColl.toFixed(1),'Contacts serveur enregistrés','kpi-red')}</div>
     ${globalProfileHighlightsHtml(id,ratings)}
     <div class="section-head"><div><div class="eyebrow">Évaluation GLOBALE</div><h2>Profil de performance &amp; rythme</h2></div></div>
     <div class="drv-perf-grid"><div class="panel"><div class="eyebrow">Quatre critères · un niveau</div><h2>Niveau et profil</h2>${bars}<p class="global-median-note">Trait vertical : médiane des pilotes classés Global, pilote affiché et profils provisoires inclus. La moitié des valeurs se situe à ce niveau ou en dessous, et l’autre à ce niveau ou au-dessus. Les axes sans données utilisent la valeur neutre 50. Aucun effet sur le score.</p>${globalProfileRaceStatsHtml(r,id)}</div>${rythmeHtml}</div>
@@ -5336,7 +5341,7 @@ function globalDriverProfile(){
     <div class="section-head"><div><div class="eyebrow">Analyse</div><h2>Portrait inter-événements</h2></div></div>
     <div class="drv-portrait-grid">${portrait(positives,true)}${portrait(weaknesses,false)}</div>
     <div class="section-head"><div><div class="eyebrow">Carnet de route</div><h2>Historique toutes compétitions</h2></div><span class="muted">${races.length} départ(s)</span></div>
-    <div class="panel driver-hist-wrap">${table(['Date','Événement','Circuit','Grille','Arr.',`Δ ${gdspTip(PROFILE_TIPS.delta)}`,`Coll. ${gdspTip(PROFILE_TIPS.collisions)}`,'Meilleur',`Δ rythme ${gdspTip(PROFILE_TIPS.sigma,'gdsp-tip-right')}`],raceRows)}</div>${globalRatingAudit(r)}${trueSkillPilotHtml(id)}`;
+    <div class="panel driver-hist-wrap">${table(['Date','Événement','Circuit','Grille','Arr.',`Δ ${gdspTip(PROFILE_TIPS.delta)}`,`Coll. ${gdspTip(PROFILE_TIPS.collisions)}`,'Meilleur',`Δ rythme ${gdspTip(PROFILE_TIPS.sigma,'gdsp-tip-right')}`],raceRows)}</div>${globalRatingAudit(r)}${trueSkillPilotHtml(id)}`)}`;
 }
 
 // ---------- INDICATION DES TABLEAUX DÉFILANTS SUR MOBILE ----------
@@ -5458,7 +5463,7 @@ function renderView(){
     // Sécurité : si les données ne sont pas encore chargées, passer par go('gpilote')
     const anyLoaded=events.some(ev=>ev.__loaded);
     if(!anyLoaded){go('gpilote');return}
-    app.innerHTML=globalDriverProfile();updateTableScrollHints();return;
+    app.innerHTML=globalDriverProfile();updateTableScrollHints();mountDriverCoach();return;
   }
   if(page==='hub'&&backendMulti){app.innerHTML=hub();updateTableScrollHints();startHomePhotos();fillMyDriverHome();return}
   // En mode multi, 'accueil' = LA PAGE D'ACCUEIL GDSP (hero 65/35, Règlements, Stats, Discord)
