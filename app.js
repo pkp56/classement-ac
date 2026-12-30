@@ -2034,6 +2034,7 @@ commissionApi.mountCommissionRoutes(app, {
   loadFullEvents: loadCommissionFullEvents,
   loadEvent: loadCommissionEvent,
   pollStore: roundPollStore,
+  replayCorners: () => replayCorners,
   saveEventData: saveCommissionEventData,
   checkAdminAuth,
   publicOrigin: req => resolvePublicScriptOrigin(req)
@@ -2165,6 +2166,8 @@ app.get('/api/replays/:name',async(req,res)=>{
 // Positions des voitures extraites des replays (.acreplay) : replay de la course sur la
 // carte de l'onglet Circuit. Fichier dérivé construit à la demande (ou juste après l'envoi).
 const replayPositions=require('./tools/lib/replay-positions').mountReplayPositions(app,{dir:REPLAY_DIR,roots:localModRoots});
+// « Virage par virage » de Mon coach : mesures tirées des mêmes replays, dans un fil séparé.
+const replayCorners=require('./tools/coach/corners').createCornerStore({dir:REPLAY_DIR});
 app.get('/api/admin/replays/settings',async(req,res)=>{
   if(!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});
   res.set('Cache-Control','no-store').json({...replaySetting(),directory:REPLAY_DIR});
@@ -2215,6 +2218,7 @@ app.post('/api/admin/replays/upload',async(req,res,next)=>{
       await fs.promises.copyFile(req.file.path,target);
       // Analyse en arrière-plan : les positions seront prêtes avant la première visite de l'onglet Circuit.
       replayPositions.build(name).catch(e=>console.error('Replay positions build failed:',e.message));
+      replayCorners.build(name).catch(()=>{/* déjà noté dans le journal */});
       res.status(201).json({ok:true,name,size:req.file.size});
     }catch(e){console.error('Replay upload failed:',e.message);if(!res.headersSent)res.status(500).json({error:'Impossible d’enregistrer le replay.'})}
     finally{await fs.promises.unlink(req.file.path).catch(()=>{})}
