@@ -5,10 +5,11 @@
  * puis appelle GDSPCoach.mount(racine, { openDriver }).
  * On se connecte avec son nom de pilote et son SteamID64 (même connexion que
  * les votes). Le serveur ne renvoie que le bilan du pilote connecté.
+ * Quatre parties : manche à venir, manche précédente, en général, historique.
  */
 (function(root){
   'use strict';
-  const KEY='gdsp_coach_tab';
+  const KEY='gdsp_coach_tab',PART='gdsp_coach_part';
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num=(n,d=2)=>Number(n).toFixed(d).replace('.',',');
   const sec=(ms,d=2)=>num(ms/1000,d)+' s';
@@ -17,8 +18,9 @@
   const ordinal=n=>n===1?'1er':n+'e';
   // Un navigateur connecté en admin doit joindre son jeton CSRF à chaque envoi : gdspAuth s'en charge.
   const send=(...a)=>root.gdspAuth?.fetch?root.gdspAuth.fetch(...a):fetch(...a);
-  function openTab(){try{return root.sessionStorage.getItem(KEY)||'';}catch(_){return '';}}
-  function rememberTab(id){try{if(id)root.sessionStorage.setItem(KEY,id);else root.sessionStorage.removeItem(KEY);}catch(_){/* onglet non mémorisé */}}
+  const recall=k=>{try{return root.sessionStorage.getItem(k)||'';}catch(_){return '';}};
+  const remember=(k,v)=>{try{if(v)root.sessionStorage.setItem(k,v);else root.sessionStorage.removeItem(k);}catch(_){/* onglet non mémorisé */}};
+  const openTab=()=>recall(KEY),rememberTab=id=>remember(KEY,id);
 
   function wrap(id,html){
     const on=openTab()===String(id);
@@ -75,15 +77,43 @@
       +row('Arrivée','place sur le plateau',f.map(r=>r.out?['NC','is-bad']:[ordinal(r.position)+'<small>/'+r.count+'</small>','']))
       +row('Places au premier tour','de la grille à la fin du tour 1',f.map(r=>r.start==null?none:[(r.start>0?'+':r.start<0?'−':'')+Math.abs(r.start),r.start>0?'is-good':r.start<0?'is-bad':'']))
       +row('Régularité','vert : mieux que le milieu du plateau',f.map(r=>r.consistency==null?none:[sec(r.consistency),r.fieldConsistency==null?'':r.consistency<=r.fieldConsistency?'is-good':'is-bad']))
-      +row('Temps perdu sur des chocs','contacts et décor',f.map(r=>r.incidentLoss==null?none:[Math.round(r.incidentLoss/1000)+' s',r.incidentLoss<1000?'is-good':r.incidentLoss>=15000?'is-bad':''])));
+      +row('Temps perdu sur des chocs','contacts et décor',f.map(r=>r.incidentLoss==null?none:[Math.round(r.incidentLoss/1000)+' s',r.incidentLoss<1000?'is-good':r.incidentLoss>=15000?'is-bad':''])),'is-wide');
   }
+  const NO_RACE='<p>Aucune course importée à ton nom pour le moment. Ton premier bilan arrivera après ta première course.</p>';
+  /** Bilan d'une soirée : la dernière, ou une ancienne rouverte depuis l'historique. */
   function coachView(c){
-    if(c.empty)return '<p>Aucune course importée à ton nom pour le moment. Ton premier bilan arrivera après ta première course.</p>';
+    if(c.empty)return NO_RACE;
     const many=c.races.length>1,label=i=>many?' · course '+(i+1):'';
     // Une seule carte par sujet : la course où il y a le plus à apprendre.
     const pick=score=>c.races.map((r,i)=>[r,i,score(r)]).filter(x=>x[2]!=null).sort((a,b)=>b[2]-a[2]||b[1]-a[1])[0];
     const s=pick(r=>r.sectors?-r.incidentLoss:null),l=pick(r=>r.lapLosses.length?r.incidentLoss:null);
-    return `<div class="coach-intro"><div class="coach-eye">Bilan du ${dayText(c.day.date)} · ${esc(c.day.track)} · ${esc(c.day.event)}</div><h2>${esc(c.title)}</h2><p>${esc(c.summary)}</p></div>${goalsView(c)}<div class="coach-grid">${reviewView(c)}${s?sectorsView(s[0],label(s[1])):''}${l?lapsView(l[0],label(l[1])):''}${potentialView(c)}${followView(c)}</div><div data-coach-corners></div><p class="coach-note">Calculé automatiquement à partir des résultats importés, sans effet sur les classements. Les secteurs n’existent que sur les courses récentes.</p>`;
+    return `<div class="coach-intro"><div class="coach-eye">Bilan du ${dayText(c.day.date)} · ${esc(c.day.track)} · ${esc(c.day.event)}</div><h2>${esc(c.title)}</h2><p>${esc(c.summary)}</p></div><div class="coach-grid">${s?sectorsView(s[0],label(s[1])):''}${l?lapsView(l[0],label(l[1])):''}${potentialView(c)}</div><div data-coach-corners></div><p class="coach-note">Calculé automatiquement à partir des résultats importés, sans effet sur les classements. Les secteurs n’existent que sur les courses récentes.</p>`;
+  }
+  /** Manche à venir : les essais (s'il y en a assez) passent devant les objectifs. */
+  function nextView(c,practice){
+    const n=c.next,enough=practice?.status==='ready'&&practice.corners.length>0;
+    const head=`<div class="coach-intro"><div class="coach-eye">${n?`${esc(n.event)} · ${dayText(n.day)}`:'Manche à venir'}</div><h2>${n?esc(n.track):'Pas encore de date au calendrier'}</h2></div>`;
+    const goals=c.empty?NO_RACE:goalsView(c);
+    const wait=!practice||practice.status==='none'?'<p class="coach-note"><b>Tes virages :</b> ils s’affichent ici dès que tu as 3 tours réguliers en essais ou en qualifs, avec le bandeau « gdspcoach ok » en jeu.</p>':'';
+    return head+(enough?`${practiceView(practice)}<div data-coach-rivals></div>${goals}`:goals+(practiceView(practice)||wait));
+  }
+  // ── En général et historique ─────────────────────────────────────
+  function generalView(g,c){
+    const own=c&&!c.empty?`<div class="coach-grid">${followView(c)}${reviewView(c)}</div>`:'';
+    if(!g||g.status!=='ready')return `<div class="coach-intro"><div class="coach-eye">En général</div><h2>Encore trop tôt pour un bilan général</h2><p>Il faut au moins ${g?.need||3} courses pour voir ce qui revient d’un circuit à l’autre.</p></div>${own}`;
+    const side=(title,rows,cls,none)=>`<section class="coach-panel ${cls}"><h3>${title}</h3>${rows.length?`<ul>${rows.map(x=>`<li><b>${esc(x.value)}</b><div><strong>${esc(x.title)}</strong><span>${esc(x.text)}</span></div></li>`).join('')}</ul>`:`<p>${none}</p>`}</section>`;
+    const bars=(rows,max)=>`<ol class="coach-corner-list is-bars">${rows.map(x=>`<li><div><span><strong>${esc(x.name)}</strong> · ${x.text}</span><i><span class="${x.cls}" style="width:${Math.max(2,Math.round(x.loss/max*100))}%"></span></i></div></li>`).join('')}</ol>`;
+    const panels=[],high=Math.max(...g.classes.map(x=>x.loss),.05),low=Math.min(...g.classes.map(x=>x.loss)),tm=Math.max(...g.trend.map(x=>x.loss),.05);
+    if(g.classes.length>1)panels.push(`<section class="coach-panel"><h3>Temps perdu selon le virage</h3>${bars(g.classes.map(x=>({name:x.name,text:`${x.range} · +${s2(x.loss)}`,loss:x.loss,cls:x.loss===high?'is-bad':x.loss===low?'is-ok':'is-mid'})),high)}<p>En moyenne par virage et par tour, face au plus rapide.</p></section>`);
+    if(g.trend.length>1)panels.push(`<section class="coach-panel"><h3>Temps perdu par manche</h3>${bars(g.trend.map(x=>({name:x.track,text:`+${s2(x.loss)} par tour`,loss:x.loss,cls:'is-mid'})),tm)}<p>Les circuits sont différents : lis la tendance, pas le chiffre exact.</p></section>`);
+    return `<div class="coach-intro"><div class="coach-eye">En général · ${g.races} course${g.races>1?'s':''}${g.measured?`, dont ${g.measured} avec virage par virage`:''}</div><h2>${esc(g.title)}</h2><p>Ce qui revient d’un circuit à l’autre, face au plus rapide de chaque virage et au milieu du plateau.</p></div>
+      <div class="coach-pros">${side('Tes points forts',g.good,'is-good','Rien ne ressort nettement pour le moment.')}${side('À travailler',g.bad,'is-weak','Rien ne revient d’une course à l’autre.')}</div>
+      ${panels.length?`<div class="coach-corners coach-pros">${panels.join('')}</div>`:''}${own}
+      ${g.priority?`<section class="coach-ideal"><div><div class="coach-eye">Ta priorité pour toutes les pistes</div><strong>${esc(g.priority.title)}</strong></div><p>${esc(g.priority.text)}</p></section>`:''}`;
+  }
+  function historyView(list){
+    if(!list.length)return NO_RACE;
+    return `<div class="coach-intro"><div class="coach-eye">Historique · ${list.length} soirée${list.length>1?'s':''} de course</div><h2>Toutes tes courses avec le coach</h2><p>Touche une soirée pour rouvrir son bilan complet.</p></div><ol class="coach-hist">${[...list].reverse().map(h=>`<li><button type="button" data-coach-evening="${esc(h.key)}"><span class="is-track"><strong>${esc(h.day.track)}</strong><small>${dayText(h.day.date)} · ${esc(h.day.event)}</small></span><span><small>Arrivée</small><b>${h.races.map(x=>x.out?'NC':`${ordinal(x.position)}/${x.count}`).join(' · ')}</b></span><span><small>Virages${h.corners?.from==='practice'?' (essais)':''}</small><b>${h.corners?`+${s2(h.corners.loss)}`:'–'}</b></span><span class="is-goals"><small>Objectifs d’avant</small><b>${h.goals?`${h.met} atteint${h.met>1?'s':''} sur ${h.goals}`:'–'}</b></span><i aria-hidden="true">›</i></button></li>`).join('')}</ol><p class="coach-note">« Virages » est le temps perdu par tour face au plus rapide de chaque virage. Il existe quand le replay de la course est sur le site, ou quand le script a reçu tes tours d’essais.</p>`;
   }
   // ── Virage par virage : tiré du replay de la course ──────────────
   const ME='#b8402c',OTHER='#1b7fb0',INK='#102a32',MUTED='#56625f';
@@ -134,16 +164,43 @@
     return `<div class="coach-corner-top"><section class="coach-panel"><h3>Où tu perds du temps</h3>${cornerMap(r)}<div class="coach-key is-wide"><span><i class="is-bad"></i>0,10 s ou plus</span><span><i class="is-mid"></i>0,03 à 0,10 s</span><span><i class="is-ok"></i>presque rien</span></div></section><section class="coach-panel"><h3>${rows.length<r.corners.length?`Les ${rows.length} virages les plus coûteux`:'Temps perdu par virage'}</h3><ol class="coach-corner-list">${list}</ol></section></div>`;
   }
   const cornerCards=r=>r.cards.length?`<div class="coach-key is-wide"><b>Sous les courbes :</b><span><i style="background:${INK}"></i>frein</span><span><i style="background:#a6b0ae"></i>accélérateur lâché</span></div><div class="coach-corner-cards">${r.cards.map(cornerCard).join('')}</div>`:'';
-  /** Essais et qualifs : mesuré par le script du serveur, sans nom ni courbe des autres. */
+  /** Essais et qualifs : mesuré par le script du serveur, même si les pilotes n'ont pas roulé ensemble. */
   function practiceView(p){
     if(!p||p.status==='none')return '';
     const head=(title,text)=>`<div class="coach-intro"><div class="coach-eye">Essais et qualifs · ${esc(p.track)}</div><h2>${title}</h2><p>${text}</p></div>`;
     const best=`Ton meilleur tour propre : ${lapTime(p.bestLap)}.`;
-    if(p.status!=='ready'||!p.corners.length)return `<section class="coach-corners">${head(p.status==='short'&&p.done<p.need?`Encore ${p.need-p.done} tour${p.need-p.done>1?'s':''} régulier${p.need-p.done>1?'s':''} pour tes premiers conseils`:'Pas encore assez de tours comparables',best)}</section>`;
+    if(p.status!=='ready'||!p.corners.length){const left=p.need-p.done;return `<section class="coach-corners">${head(p.status==='short'&&left>0?`Encore ${left} tour${left>1?'s':''} régulier${left>1?'s':''} pour tes premiers conseils`:'Pas encore assez de tours comparables',`${best} Ensuite, le tableau de tes virages s’affiche ici et se met à jour à chaque tour propre.`)}</section>`;}
     const alone=p.field===1,gain=p.bestLap-p.ideal;
     const title=alone?`Il y a ${s2(p.total)} à gagner en répétant tes meilleurs passages.`:cornerTitle(p);
     const text=alone?`Personne d’autre n’a encore assez de tours propres ici avec ta voiture. En attendant, tes ${p.laps} tours réguliers sont comparés à ton meilleur passage dans chaque virage.`:`Tes ${p.laps} tours réguliers sont comparés au plus rapide des ${p.field} pilotes dans chaque virage, même si vous n’avez pas roulé ensemble. En tout, il y a ${s2(p.total)} à gagner par tour.`;
-    return `<section class="coach-corners">${head(title,text)}${cornerTop(p)}${cornerCards(p)}<section class="coach-ideal"><div><div class="coach-eye">Ton tour idéal par virage</div><strong>${lapTime(p.ideal)}</strong></div><p>C’est ton meilleur passage dans chaque virage, mis bout à bout. ${best}${gain>=50?` Tu as donc déjà ${sec(gain)} de mieux dans les mains.`:''}</p></section><p class="coach-note">Mis à jour à chaque tour propre roulé en essais ou en qualifs avec le bandeau « gdspcoach ok ». Les noms des autres pilotes restent cachés avant la course. Les numéros suivent l’ordre du tour.</p></section>`;
+    return `<section class="coach-corners" data-coach-best>${head(title,text)}${cornerTop(p)}${cornerCards(p)}<section class="coach-ideal"><div><div class="coach-eye">Ton tour idéal par virage</div><strong>${lapTime(p.ideal)}</strong></div><p>C’est ton meilleur passage dans chaque virage, mis bout à bout. ${best}${gain>=50?` Tu as donc déjà ${sec(gain)} de mieux dans les mains.`:''}</p></section><p class="coach-note">Mesuré sur les tours propres roulés en essais ou en qualifs avec le bandeau « gdspcoach ok ». Les numéros suivent l’ordre du tour.</p></section>`;
+  }
+  const near=v=>Math.abs(v)<.005,signed=v=>near(v)?'0,00':(v>0?'+':'−')+num(Math.abs(v));
+  /** Le pilote face à chacun des autres pilotes qui ont des tours sur ce circuit. */
+  function rivalsView(p,index){
+    const all=p.rivals||[],mine=all.findIndex(x=>x.me),o=all[index];
+    if(all.length<2||mine<0||!o||o.me)return '';
+    const max=Math.max(...o.delta.map(Math.abs),.05),lost=o.delta.filter(d=>d>=.005).reduce((a,b)=>a+b,0),won=-o.delta.filter(d=>d<=-.005).reduce((a,b)=>a+b,0),net=lost-won,name=esc(o.name);
+    const rows=all.map((x,i)=>`<li><button type="button" ${x.me?'disabled class="is-me"':`data-coach-rival="${i}" aria-pressed="${i===index}"`}><b>${i+1}</b><span class="is-who">${x.me?'Toi':esc(x.name)}<small>${x.laps} tours réguliers</small></span><span class="is-best"><small>Meilleur tour</small>${lapTime(x.best)}</span><span class="is-usual"><small>Tour habituel</small>${lapTime(x.usual)}</span><b class="is-gap">${x.me?'':signed((all[mine].usual-x.usual)/1000)+' s'}</b></button></li>`).join('');
+    const bars=o.delta.map((d,i)=>`<li><b>${i+1}</b><i><span class="${d>0?'is-lost':'is-won'}" style="width:${(Math.abs(d)/max*50).toFixed(1)}%"></span></i><em class="${near(d)?'':d>0?'is-lost':'is-won'}">${near(d)?'égalité':signed(d)+' s'}</em></li>`).join('');
+    const verdict=net>=.005?`Tu perds ${s2(net)} par tour face à ${name}.`:net<=-.005?`Tu gagnes ${s2(-net)} par tour sur ${name}.`:`Tu es au même niveau que ${name}.`;
+    return `<section class="coach-corners"><div class="coach-intro"><div class="coach-eye">Face aux autres pilotes</div><h2>${p.capped?`Toi et les ${all.length-1} pilotes les plus rapides.`:`Tu es ${ordinal(mine+1)} sur ${all.length} pilotes.`}</h2><p>Les pilotes qui ont au moins 3 tours réguliers ici avec la même voiture, classés par meilleur tour. Touche un pilote pour te comparer à lui.</p></div>
+      <div class="coach-duel"><section class="coach-panel"><h3>Les pilotes</h3><ol class="coach-rivals">${rows}</ol><small>À droite : ton tour habituel moins le sien. Avec un +, il est plus rapide que toi.</small></section>
+      <section class="coach-panel" data-coach-duel><h3>Toi et ${name}</h3><p>${verdict}${won>=.005&&lost>=.005?` Tu reprends ${s2(won)} dans certains virages et tu en perds ${num(lost)} dans d’autres.`:''}</p><div class="coach-axis"><span>tu es devant</span><span>tu es derrière</span></div><ol class="coach-versus">${bars}</ol></section></div>
+      ${o.cards.length?`<h3 class="coach-where">Où ${name} te bat le plus</h3>${cornerCards(o)}`:`<p class="coach-note">${name} ne te bat nettement dans aucun virage.</p>`}</section>`;
+  }
+  function bindRivals(host,p){
+    const all=p.rivals||[],mine=all.findIndex(x=>x.me);
+    const draw=(index,touched)=>{
+      host.innerHTML=rivalsView(p,index);bindCards(host,all[index]?.cards||[]);
+      for(const b of host.querySelectorAll('[data-coach-rival]'))b.addEventListener('click',()=>draw(Number(b.getAttribute('data-coach-rival')),true));
+      if(!touched)return;
+      host.querySelector(`[data-coach-rival="${index}"]`).focus({preventScroll:true});
+      // Sur téléphone, le détail est sous la liste.
+      if(root.innerWidth<=760)host.querySelector('[data-coach-duel]').scrollIntoView({block:'center'});
+    };
+    // D'abord le pilote juste devant, sinon le suivant.
+    if(host&&mine>=0&&all.length>1)draw(mine?mine-1:1);
   }
   function cornersView(races,course){
     const ready=(races||[]).filter(r=>r.status==='ready');
@@ -202,44 +259,85 @@
         }catch(err){if(alive())login({name,steamId},err.message||'Connexion impossible.');}
       });
     }
+    async function get(route){
+      const r=await fetch('/api/coach/'+route,{credentials:'same-origin',cache:'no-store'}),j=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+      return j;
+    }
     // Le premier affichage après l'envoi d'un replay attend la fin du calcul (quelques secondes).
-    async function corners(host){
+    async function corners(host,key,practice){
       if(!host)return;
       for(let tries=0;tries<40&&host.isConnected!==false;tries++){
         try{
-          const r=await fetch('/api/coach/corners',{credentials:'same-origin',cache:'no-store'}),j=await r.json().catch(()=>({}));
-          if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
-          if(!j.authenticated)return;
-          if(!j.races.some(x=>x.status==='building'))return bindCorners(host,j.races);
+          const j=await get('corners'+(key?'?key='+encodeURIComponent(key):''));
+          if(!j.authenticated)return load();
+          if(!j.races.some(x=>x.status==='building')){
+            // Sans replay, les essais de cette manche servent de virage par virage.
+            if(!j.races.some(x=>x.status==='ready')&&practice?.status==='ready'){host.innerHTML=practiceView(practice)+'<div data-coach-rivals></div>';bindPractice(host,practice);return;}
+            return bindCorners(host,j.races);
+          }
           host.innerHTML='<p class="coach-note" role="status"><b>Virage par virage :</b> le coach lit le replay de ta course…</p>';
         }catch(e){host.innerHTML=`<p class="coach-note">${esc(e.message)}</p>`;return;}
         await new Promise(done=>setTimeout(done,3000));
       }
       host.innerHTML='<p class="coach-note"><b>Virage par virage :</b> le calcul est long. Reviens dans quelques minutes.</p>';
     }
-    async function practice(host){
-      if(!host)return;
+    function bindPractice(host,p){
+      const best=host.querySelector('[data-coach-best]'),rivals=host.querySelector('[data-coach-rivals]');
+      if(best)bindCards(best,p.cards||[]);
+      if(rivals)bindRivals(rivals,p);
+    }
+    const PARTS=[['next','Manche à venir'],['last','Manche précédente'],['general','En général'],['history','Historique']];
+    let turn=0; // une réponse lente ne remplace pas la partie ouverte entre-temps
+    async function part(view,me,name,key){
+      const mine=++turn,still=()=>mine===turn&&view.isConnected!==false;
+      const wait=text=>{view.innerHTML=`<p role="status">${text}</p>`;};
+      for(const b of box.querySelectorAll('[data-coach-part]'))b.setAttribute('aria-selected',String(b.getAttribute('data-coach-part')===name));
+      remember(PART,name);
       try{
-        const r=await fetch('/api/coach/practice',{credentials:'same-origin',cache:'no-store'}),j=await r.json().catch(()=>({}));
-        if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
-        if(!j.authenticated||host.isConnected===false)return;
-        host.innerHTML=practiceView(j.practice);bindCards(host,j.practice.cards||[]);
-      }catch(e){host.innerHTML=`<p class="coach-note">${esc(e.message)}</p>`;}
+        if(name==='next'){
+          view.innerHTML=nextView(me.coach,null);
+          let j;
+          try{j=await get('practice');}catch(e){if(still())view.insertAdjacentHTML('beforeend',`<p class="coach-note">${esc(e.message)}</p>`);return;}
+          if(!still())return;
+          if(!j.authenticated)return load();
+          view.innerHTML=nextView(me.coach,j.practice);bindPractice(view,j.practice);
+        }else if(name==='last'||key){
+          if(me.coach.empty){view.innerHTML=NO_RACE;return;}
+          wait('Le coach ouvre ce bilan…');
+          const j=await get('evening'+(key?'?key='+encodeURIComponent(key):''));
+          if(!still())return;
+          if(!j.authenticated)return load();
+          view.innerHTML=(key?'<button type="button" class="coach-back">Retour à l’historique</button>':'')+coachView(j.coach);
+          view.querySelector('.coach-back')?.addEventListener('click',()=>part(view,me,'history'));
+          if(key){view.querySelector('.coach-back').focus({preventScroll:true});box.scrollIntoView({block:'start'});}
+          corners(view.querySelector('[data-coach-corners]'),key,j.practice);
+        }else{
+          wait('Le coach relit toutes tes courses…');
+          const j=await get('history');
+          if(!still())return;
+          if(!j.authenticated)return load();
+          view.innerHTML=(name==='general'?generalView(j.general,me.coach):historyView(j.evenings))+(j.building?'<p class="coach-note" role="status">Des replays sont encore en cours de lecture : reviens dans quelques minutes pour avoir tous les virages.</p>':'');
+          for(const b of view.querySelectorAll('[data-coach-evening]'))b.addEventListener('click',()=>part(view,me,'history',b.getAttribute('data-coach-evening')));
+        }
+      }catch(e){if(still())view.innerHTML=`<p class="coach-error" role="alert">${esc(e.message||'Coach indisponible.')}</p>`;}
     }
     async function load(){
+      turn++;
       box.innerHTML='<p role="status">Le coach analyse tes courses…</p>';
       try{
-        const r=await fetch('/api/coach/me',{credentials:'same-origin',cache:'no-store'}),j=await r.json().catch(()=>({}));
+        const j=await get('me');
         if(!alive())return;
-        if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
         if(!j.authenticated)return login();
-        const out=`<div class="coach-session"><span>Connecté : <b>${esc(j.pilot.name)}</b></span><button type="button" data-coach-logout>Changer de pilote</button></div>`;
         const mine=j.pilot.id===id;
-        box.innerHTML=out+(mine?'<div data-coach-practice></div>'+coachView(j.coach):`<section class="coach-panel"><p>Cette fiche n’est pas la tienne : le coach ne montre que ton propre bilan.</p><button type="button" class="coach-open" data-coach-open>Ouvrir mon coach</button></section>`);
-        if(mine)practice(box.querySelector('[data-coach-practice]'));
-        if(mine)corners(box.querySelector('[data-coach-corners]'));
+        box.innerHTML=`<div class="coach-session"><span>Connecté : <b>${esc(j.pilot.name)}</b></span><button type="button" data-coach-logout>Changer de pilote</button></div>`
+          +(mine?`<div class="coach-parts" role="tablist" aria-label="Mon coach">${PARTS.map(([k,l])=>`<button type="button" role="tab" data-coach-part="${k}">${l}</button>`).join('')}</div><div data-coach-view></div>`:`<section class="coach-panel"><p>Cette fiche n’est pas la tienne : le coach ne montre que ton propre bilan.</p><button type="button" class="coach-open" data-coach-open>Ouvrir mon coach</button></section>`);
         box.querySelector('[data-coach-logout]').addEventListener('click',async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}if(alive())load();});
         box.querySelector('[data-coach-open]')?.addEventListener('click',()=>{rememberTab(j.pilot.id);opts.openDriver?.(j.pilot.id);});
+        if(!mine)return;
+        const view=box.querySelector('[data-coach-view]'),kept=recall(PART);
+        for(const b of box.querySelectorAll('[data-coach-part]'))b.addEventListener('click',()=>part(view,j,b.getAttribute('data-coach-part')));
+        part(view,j,PARTS.some(([k])=>k===kept)?kept:'next');
       }catch(e){
         if(!alive())return;
         box.innerHTML=`<section class="coach-panel"><p class="coach-error" role="alert">${esc(e.message||'Coach indisponible.')}</p><button type="button" class="coach-open">Réessayer</button></section>`;
@@ -254,7 +352,7 @@
     for(const t of tabs)t.addEventListener('click',()=>show(t.getAttribute('data-coach-tab')==='coach'));
     if(!box.hidden)load();
   }
-  const api={wrap,mount,coachView,cornersView,practiceView,loginView};
+  const api={wrap,mount,coachView,nextView,generalView,historyView,cornersView,practiceView,rivalsView,loginView};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.GDSPCoach=api;
 })(typeof globalThis==='object'?globalThis:this);

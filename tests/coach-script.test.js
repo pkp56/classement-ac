@@ -116,7 +116,7 @@ test('script coach : site injoignable, « ok » retiré puis tours renvoyés',()
   assert.equal(silent.get('#posts'),'0');assert.equal(silent.get('drawn.text'),'gdspcoach ...','sans SteamID, pas de « ok »');
 });
 
-test('coach, essais : du jeu au bilan, sans nom ni courbe des autres pilotes',async t=>{
+test('coach, essais : du jeu au bilan, puis face à chaque pilote',async t=>{
   const store=createLapStore({dir:tmp(t)}),slow=game(),fast=game({guid:OTHER});
   slow.run('drive(3,80,60,true)');
   for(const l of slow.laps())assert.deepEqual(await store.add(l),{ok:true});
@@ -133,9 +133,21 @@ test('coach, essais : du jeu au bilan, sans nom ni courbe des autres pilotes',as
   fast.run('drive(6,92,60,false)');
   for(const l of fast.laps())await store.add({...l,name:'Rapide <b>'});
   r=await store.report(ME);
-  assert.equal(r.field,2);assert.deepEqual(r.cards.map(c=>[c.n,c.rival,c.code]),[[1,'le plus rapide','T1']]);
-  assert.match(r.cards[0].why,/Tu freines ici à chaque tour\. Le plus rapide n’y freine presque jamais et passe à 92 km\/h au plus lent, toi à 8[01]/);
-  const sent=JSON.stringify(r);assert.doesNotMatch(sent,/Rapide <b>|"other"|7656119/);assert.ok(!sent.includes(pseudonymizeGuid(OTHER)));
+  assert.equal(r.field,2);assert.deepEqual(r.cards.map(c=>[c.n,c.rival,c.code]),[[1,'Rapide <b>','T1']]);
+  assert.match(r.cards[0].why,/Tu freines ici à chaque tour\. Rapide <b> n’y freine presque jamais et passe à 92 km\/h au plus lent, toi à 8[01]/);
+  const sent=JSON.stringify(r);assert.doesNotMatch(sent,/7656119/);assert.ok(!sent.includes(pseudonymizeGuid(OTHER))&&!sent.includes(ME),'aucun identifiant');
+  assert.deepEqual(r.rivals.map(x=>[x.name,x.me]),[['Rapide <b>',false],['',true]]);assert.equal(r.rivals[0].delta.length,2);assert.ok(r.rivals[0].delta[0]>.1&&r.rivals[0].cards.length===1);
+  const duel=widget.rivalsView(r,0);assert.match(duel,/Tu es 2e sur 2 pilotes/);assert.match(duel,/Tu perds 0,\d\d s par tour face à Rapide &lt;b&gt;/);assert.doesNotMatch(duel,/NaN|undefined|Rapide <b>/);assert.equal(widget.rivalsView(r,1),'');
+  // Le circuit de la prochaine manche passe avant le dernier essayé ailleurs.
+  for(const l of laps)await store.add({...l,track:'autre',trackName:'Autre',points:l.points});
+  assert.equal((await store.report(ME,{tracks:['ks_test/gp']})).track,'Test GP');assert.equal((await store.report(ME)).track,'Autre');
+  // Après la course, les mêmes essais restent dans l'historique, même une fois les tours effacés.
+  const today=new Date().toLocaleDateString('sv'),old=createLapStore({dir:store.dir,now:()=>Date.now()+2*86400000});
+  assert.equal((await old.before(ME,{day:today,track:'ks_test'})).rivals.length,2);
+  for(const d of fs.readdirSync(store.dir))if(d!=='_bilans')fs.rmSync(path.join(store.dir,d),{recursive:true});
+  assert.equal((await createLapStore({dir:store.dir,now:()=>Date.now()+90*86400000}).before(ME,{day:today,track:'ks_test'})).total,r.total);
+  assert.equal((await old.before(ME,{day:'../..',track:'ks_test'})).status,'none');
+  for(const l of [...laps.map(x=>[x]),...fast.laps().map(x=>[x,'Rapide <b>'])])await store.add({...l[0],...(l[1]?{name:l[1]}:{})});
   const html=widget.practiceView(r);assert.match(html,/Un virage te coûte/);assert.doesNotMatch(html,/NaN|undefined/);
   // Une course a suivi : le replay prend le relais.
   assert.equal((await store.report(ME,{since:Date.now()+1000})).status,'none');

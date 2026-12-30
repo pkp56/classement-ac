@@ -21,6 +21,7 @@ const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 const BEST = 5, RECENT = 10;
 const KEEP_MS = 45 * 86400000;      // un tour plus vieux ne sert plus
 const SHOW_MS = 10 * 86400000;      // bilan d'essais affiché tant qu'il est récent
+const BEFORE_MS = 14 * 86400000;    // essais rattachés à une soirée de course
 const MAX_FILES = 3000;
 const RIVALS = 12;                  // pilotes les plus rapides comparés, pour borner le calcul
 const JOURNAL = 60;
@@ -30,6 +31,7 @@ const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/;
 
 const text = (v, max) => String(v ?? '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max);
 const slug = v => String(v || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+const bare = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const median = list => { const a = [...list].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 
 /** « dt,dx,dz,vitesse×10,accélérateur %,frein % » ; écarts en ms et en cm depuis le point précédent. */
@@ -92,7 +94,7 @@ function toCar(pilot) {
 
 /** Pilotes d'un même circuit et d'une même voiture -> bilan de `id`. */
 function analyzePilots(pilots, id) {
-  return practiceFor(analyzeCars(pilots.map(toCar), FRAME), id);
+  return practiceFor(analyzeCars(pilots.map(toCar), FRAME), id, Object.fromEntries(pilots.map(p => [p.id, p.name])));
 }
 
 const inWorker = (pilots, id) => new Promise((resolve, reject) => {
@@ -156,30 +158,67 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
     return done;
   }
 
-  /** Bilan du circuit où le pilote a roulé en dernier. `since` : fin de sa dernière course. */
-  async function report(id, { since = 0 } = {}) {
-    const mine = (await list()).filter(f => f.pilot === id).sort((a, b) => b.at - a.at)[0];
-    if (!mine || mine.at <= Math.max(since, now() - SHOW_MS)) return { status: 'none' };
-    const all = (await list()).filter(f => f.combo === mine.combo), stamp = all.map(f => f.pilot + f.at).sort().join('|');
+  const fastest = p => Math.min(...p.laps.map(l => l.time));
+  /** Bilan de `id` parmi les pilotes d'un même circuit et d'une même voiture. */
+  async function analyze(pilots, id) {
+    const me = pilots.find(p => p.id === id);
+    if (!me?.laps.length) return { status: 'none' };
+    // Les tours retenus par l'analyse : ceux proches du rythme habituel du pilote.
+    const usual = median(me.laps.map(l => l.time)), regular = me.laps.filter(l => l.time <= usual + Math.max(2000, usual * 0.025)).length;
+    const head = { track: me.trackName || [me.track, me.layout].filter(Boolean).join(' · '), at: Math.max(...me.laps.map(l => l.at)), bestLap: fastest(me), need: MIN_CLEAN, done: regular };
+    if (regular < MIN_CLEAN) return { ...head, status: 'short' };
+    const rivals = pilots.filter(p => p !== me && p.laps.length >= MIN_CLEAN).sort((a, b) => fastest(a) - fastest(b));
+    return { ...head, ...await compute([me, ...rivals.slice(0, RIVALS)], id), capped: rivals.length > RIVALS };
+  }
+  const loadAll = async found => (await Promise.all(found.map(f => load(f.file).catch(() => null)))).filter(Boolean);
+
+  /** Bilan du circuit de la prochaine manche (`tracks`), sinon de celui où le pilote a roulé en dernier. `since` : fin de sa dernière course. */
+  async function report(id, { since = 0, tracks = [] } = {}) {
+    const stored = await list(), wanted = new Set(tracks.map(bare)), next = f => wanted.has(bare(f.combo.split('~').slice(0, 2).join('')));
+    const mine = stored.filter(f => f.pilot === id && f.at > Math.max(since, now() - SHOW_MS)).sort((a, b) => next(b) - next(a) || b.at - a.at)[0];
+    if (!mine) return { status: 'none' };
+    const all = stored.filter(f => f.combo === mine.combo), stamp = all.map(f => f.combo + f.pilot + f.at).sort().join('|');
     let hit = results.get(id);
     if (hit?.stamp !== stamp) {
-      const promise = (async () => {
-        const pilots = (await Promise.all(all.map(f => load(f.file).catch(() => null)))).filter(Boolean);
-        const me = pilots.find(p => p.id === id), fastest = p => Math.min(...p.laps.map(l => l.time));
-        if (!me) return { status: 'none' };
-        // Les tours retenus par l'analyse : ceux proches du rythme habituel du pilote.
-        const usual = median(me.laps.map(l => l.time)), regular = me.laps.filter(l => l.time <= usual + Math.max(2000, usual * 0.025)).length;
-        const head = { track: me.trackName || [me.track, me.layout].filter(Boolean).join(' · '), at: Math.max(...me.laps.map(l => l.at)), bestLap: fastest(me), need: MIN_CLEAN, done: regular };
-        if (regular < MIN_CLEAN) return { ...head, status: 'short' };
-        const rivals = pilots.filter(p => p !== me && p.laps.length >= MIN_CLEAN).sort((a, b) => fastest(a) - fastest(b)).slice(0, RIVALS);
-        return { ...head, ...await compute([me, ...rivals], id) };
-      })();
+      const promise = loadAll(all).then(pilots => analyze(pilots, id));
       hit = { stamp, promise };
       results.delete(id); results.set(id, hit);
       if (results.size > 60) results.delete(results.keys().next().value);
       promise.catch(() => { if (results.get(id) === hit) results.delete(id); });
     }
     return hit.promise;
+  }
+
+  /**
+   * Essais d'avant une soirée passée, pour l'historique. Les tours sont effacés
+   * après 45 jours : le premier bilan complet est donc gardé dans `<dir>/_bilans`.
+   */
+  const past = new Map();
+  function before(id, { day, track }) {
+    const key = [day, bare(track)].join('~') + '.json', file = path.join(dir, '_bilans', slug(id), key), end = Date.parse(day + 'T23:59:59');
+    if (!/^\d{4}-\d\d-\d\d$/.test(day) || !bare(track) || !Number.isFinite(end)) return Promise.resolve({ status: 'none' });
+    let running = past.get(file);
+    if (!running) {
+      running = (async () => {
+        const kept = await fs.promises.readFile(file, 'utf8').then(JSON.parse).catch(() => null);
+        if (kept?.status === 'ready') return kept;
+        if (now() - end > KEEP_MS) return { status: 'none' };
+        const stored = await list(), mine = stored.filter(f => f.pilot === id && bare(f.combo.split('~')[0]) === bare(track) && f.at > end - BEFORE_MS).sort((a, b) => b.at - a.at)[0];
+        if (!mine) return { status: 'none' };
+        const pilots = (await loadAll(stored.filter(f => f.combo === mine.combo))).map(p => ({ ...p, laps: p.laps.filter(l => l.at <= end && l.at > end - BEFORE_MS) }));
+        const data = await analyze(pilots.filter(p => p.laps.length), id);
+        // Le soir même, des tours peuvent encore arriver.
+        if (data.status === 'ready' && now() > end) {
+          await fs.promises.mkdir(path.dirname(file), { recursive: true });
+          const tmp = `${file}.${process.pid}.tmp`;
+          await fs.promises.writeFile(tmp, JSON.stringify(data));
+          await fs.promises.rename(tmp, file);
+        }
+        return data;
+      })().finally(() => past.delete(file));
+      past.set(file, running);
+    }
+    return running;
   }
   /** Pour l'admin : pilotes dont des tours sont rangés, du plus récent au plus ancien, et derniers messages du jeu. */
   async function overview() {
@@ -190,7 +229,7 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
     }
     return { total: all.length, pilots: rows, journal };
   }
-  return { add, report, overview, ping: p => note(p, 'ping') };
+  return { dir, add, report, before, overview, ping: p => note(p, 'ping') };
 }
 
 if (!isMainThread && workerData?.coachPilots) {

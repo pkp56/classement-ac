@@ -321,11 +321,14 @@ function nextRound(events, name, races, today) {
   return {
     day: next.day, event: next.event, slug: next.slug, entered: next.entered,
     track: next.tracks.map(t => t.trackName || t.track || t.trackId || '').filter(Boolean).join(' ou '),
-    seen: past.length, best: past.length ? Math.min(...past) : null
+    ids: [...ids], seen: past.length, best: past.length ? Math.min(...past) : null
   };
 }
 
-/** Bilan du pilote, et les courses officielles de sa dernière soirée avec le nom de leur replay. */
+/**
+ * Bilan du pilote, courses officielles de sa dernière soirée avec le nom de leur
+ * replay, et toutes ses soirées (`coach()` refait le bilan de l'une d'elles).
+ */
 function coachWithRaces(allEvents, id, { now = Date.now(), name = '' } = {}) {
   const events = visibleEvents(allEvents), races = [];
   for (const ev of events) {
@@ -339,23 +342,34 @@ function coachWithRaces(allEvents, id, { now = Date.now(), name = '' } = {}) {
   races.sort((a, b) => a.ts - b.ts);
   const analyzed = races.map(r => ({ ...r, report: analyzeRace({ session: r.session, sorted: r.sorted, id }) })).filter(r => r.report && r.report.laps > 0);
   const today = new Date(now).toISOString().slice(0, 10), next = nextRound(events, name, analyzed.map(r => r.report), today);
-  if (!analyzed.length) return { coach: { empty: true, next }, races: [] };
+  if (!analyzed.length) return { coach: { empty: true, next }, races: [], evenings: [] };
   const days = [];
   for (const r of analyzed) {
     const last = days[days.length - 1];
     if (last && last.slug === r.ev.slug && last.day === r.day) { last.races.push(r.report); last.official.push({ replay: r.replay, session: r.session }); }
     else days.push({ slug: r.ev.slug, event: r.ev.name, day: r.day, races: [r.report], official: [{ replay: r.replay, session: r.session }] });
   }
-  const label = trackLabel(events), day = days[days.length - 1], before = days[days.length - 2], notebook = createNotebook(id);
-  let goals = [];
-  for (const d of days) goals = goalsFor(d.races).map(g => { const advice = notebook(g.key, d.races); return { ...g, how: advice.text, code: advice.code }; });
-  const review = before ? goalsFor(before.races).map(g => ({ title: g.title, met: GOALS[g.key].met(day.races) })).filter(g => g.met != null) : [];
-  const coach = {
-    day: { date: day.day, event: day.event, slug: day.slug, track: label(day.races[day.races.length - 1].track) },
-    ...headline(day.races, goals), goals, review, reviewDay: before?.day || '', exercise: exercise(day.races), next, races: day.races,
-    follow: analyzed.slice(-FOLLOW_RACES).map(({ report: r, day: d }) => ({ day: d, track: label(r.track), position: r.position, count: r.count, out: r.out, start: r.start, consistency: r.consistency, fieldConsistency: r.fieldConsistency, incidentLoss: r.laps >= 4 ? r.incidentLoss : null }))
-  };
-  return { coach, races: day.official };
+  const label = trackLabel(events), notebook = createNotebook(id);
+  const goals = days.map(d => goalsFor(d.races).map(g => { const advice = notebook(g.key, d.races); return { ...g, how: advice.text, code: advice.code }; }));
+  const follow = days.flatMap(d => d.races.map(r => ({ day: d.day, track: label(r.track), position: r.position, count: r.count, out: r.out, start: r.start, consistency: r.consistency, fieldConsistency: r.fieldConsistency, incidentLoss: r.laps >= 4 ? r.incidentLoss : null })));
+  let seen = 0;
+  // Bilan de chaque soirée tel qu'il était ce soir-là ; seule la dernière annonce la manche suivante.
+  const evenings = days.map((day, i) => {
+    const before = days[i - 1], latest = i === days.length - 1;
+    seen += day.races.length;
+    const upTo = seen;
+    const review = before ? goalsFor(before.races).map(g => ({ title: g.title, met: GOALS[g.key].met(day.races) })).filter(g => g.met != null) : [];
+    const head = { date: day.day, event: day.event, slug: day.slug, track: label(day.races[day.races.length - 1].track) };
+    return {
+      key: `${String(day.day).slice(0, 10)}~${day.slug}`, day: head, review, races: day.races, official: day.official,
+      coach: () => ({
+        day: head, ...headline(day.races, goals[i]), goals: goals[i], review, reviewDay: before?.day || '', exercise: exercise(day.races),
+        next: latest ? next : null, races: day.races, follow: follow.slice(Math.max(0, upTo - FOLLOW_RACES), upTo)
+      })
+    };
+  });
+  const last = evenings[evenings.length - 1];
+  return { coach: last.coach(), races: last.official, evenings };
 }
 
 const coachFor = (events, id, options) => coachWithRaces(events, id, options).coach;
