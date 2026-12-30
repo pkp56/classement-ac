@@ -761,9 +761,15 @@
         const computed=await rememberGlobal(loadGlobalProfiles()),views=window.gdspMobileProfileViews;
         if(globalDriver!==null){
           if(!globalDriver||globalDriver.length>500)throw new Error('Pilote invalide.');
-          const rating=computed.ratings.find(r=>r.id===globalDriver);if(!rating)throw new Error('Pilote introuvable ou pas assez de courses pour figurer au classement global.');
-          html=views.profile(rating,rating,computed.history(globalDriver),{global:true,rank:computed.ratings.indexOf(rating)+1,total:computed.ratings.length,trend:(()=>{try{const t=computed.rankTrend?.()?.byId;return t&&Object.prototype.hasOwnProperty.call(t,globalDriver)?t[globalDriver]:undefined;}catch(_){return undefined;}})(),trueskill:computed.trueskill,highlights:computed.highlights(globalDriver),ratedIds:computed.ratings.map(x=>x.id),medians:window.GDSPGlobalRating.profileMedians(computed.ratings),trendHtml:window.GDSPGlobalRating.profileTrendMarkup(computed.trend(globalDriver)),rhythm:computed.rhythm?.(globalDriver)||[],reperes:computed.reperes?.(globalDriver)||null});
+          const rating=computed.ratings.find(r=>r.id===globalDriver),coach=window.GDSPCoach;
+          if(!rating){
+            // Moins de 5 courses : pas de fiche Global, mais le coach reste accessible.
+            if(!coach||!computed.history(globalDriver).length)throw new Error('Pilote introuvable ou pas assez de courses pour figurer au classement global.');
+            html=`<a class="back" href="#global">← Classement</a><h1 class="page-title">Fiche pilote</h1>${coach.wrap(globalDriver,'<section class="panel"><p class="muted">Pas encore assez de courses pour figurer au classement global.</p></section>')}`;
+          }else{
+          html=views.profile(rating,rating,computed.history(globalDriver),{global:true,rank:computed.ratings.indexOf(rating)+1,total:computed.ratings.length,trend:(()=>{try{const t=computed.rankTrend?.()?.byId;return t&&Object.prototype.hasOwnProperty.call(t,globalDriver)?t[globalDriver]:undefined;}catch(_){return undefined;}})(),trueskill:computed.trueskill,highlights:computed.highlights(globalDriver),ratedIds:computed.ratings.map(x=>x.id),medians:window.GDSPGlobalRating.profileMedians(computed.ratings),trendHtml:window.GDSPGlobalRating.profileTrendMarkup(computed.trend(globalDriver)),rhythm:computed.rhythm?.(globalDriver)||[],reperes:computed.reperes?.(globalDriver)||null,wrapBody:coach?body=>coach.wrap(globalDriver,body):null});
           html=afterTitle(html,`<div class="page-actions">${myDriverButton(rating.id,rating.name)}${shareButton(rating.name+' · GDSP')}</div>`);
+          }
         }else html=views.globalList(computed,{myId:readMyDriver()?.id||''});
       }else if(driverRoute||view&&view[1]==='pilots'){
         const slug=driverRoute?driverSlug:view[2];if(!validSlug(slug)||driverRoute&&(!driverId||driverId.length>500))throw new Error('Pilote ou événement invalide.');
@@ -859,7 +865,7 @@
         let session=null;try{session=window.gdspAuth?await window.gdspAuth.session():null;}catch(_){session=null;}
         html=menuView(session,!!installPrompt);
       }
-      if(version===serial){applyEventTheme(themedEvent);content.innerHTML=html;if(match&&window.GDSPRoundPoll)window.GDSPRoundPoll.mount(content,match[1],{next:'/mobile/#event='+match[1],onFinalized:()=>{if(version===serial)show(true);}});if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
+      if(version===serial){applyEventTheme(themedEvent);content.innerHTML=html;if(globalDriver&&window.GDSPCoach)window.GDSPCoach.mount(content,{openDriver:id=>{if(id===globalDriver)show();else location.hash='global-driver='+encodeURIComponent(id);}});if(match&&window.GDSPRoundPoll)window.GDSPRoundPoll.mount(content,match[1],{next:'/mobile/#event='+match[1],onFinalized:()=>{if(version===serial)show(true);}});if(tab==='home'&&!view&&!match){if(readMyDriver())fillMyDriverRank(version);fillHome(version,homeEvents).catch(()=>{});}}
     }catch(e){if(version===serial){applyEventTheme(null);content.innerHTML=fail(navigator.onLine===false?'Tu es hors ligne. Les données de course nécessitent une connexion.':e.message);}}
     finally{if(version===serial){if(liveActive)liveTimer=setTimeout(()=>show(true),10000);if(background!==true){if(window.scrollTo)window.scrollTo(0,0);try{content.focus({preventScroll:true});}catch(_){}}}}
   }
