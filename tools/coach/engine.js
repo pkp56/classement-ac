@@ -9,6 +9,7 @@
  * Aucune écriture, aucun effet sur les classements.
  */
 const carFilter = require('../../assets/event-car-filter');
+const { createNotebook } = require('./advice');
 require('../../mobile/profile-engine');
 const { groupSessionsByDate, sortSessionForPerf, eventGlobalWeight, raceConsistencyMs } = globalThis.gdspMobileProfiles.internals;
 
@@ -195,21 +196,18 @@ const GOALS = {
     weight: day => day.filter(r => r.out).length * 25,
     title: 'Aller au bout de chaque course',
     why: day => `Tu n’as pas été classé ${day.length > 1 ? `dans ${plural(day.filter(r => r.out).length, 'course')} sur ${day.length}` : 'à l’arrivée'}.`,
-    how: 'Vise d’abord le drapeau à damier : une course finie rapporte toujours plus.',
     met: day => day.every(r => !r.out)
   },
   incidents: {
     weight: day => sum(bigLaps(day).map(x => x.lost)) / 1000,
     title: 'Aucun tour perdu à plus de 5 s sur un choc',
     why: day => { const n = bigLaps(day).length; return `Tu en as eu ${n}, pour ${Math.round(sum(bigLaps(day).map(x => x.lost)) / 1000)} s perdues au total.`; },
-    how: 'Après un choc, assure un tour propre avant de réattaquer.',
     met: day => (day.some(r => r.laps >= 4) ? !bigLaps(day).length : null)
   },
   start: {
     weight: day => { const v = sum(starts(day)); return v <= -2 ? -v * 4 : 0; },
     title: 'Garder ta place au premier tour',
     why: day => `Tu as perdu ${placesText(sum(starts(day)))} entre la grille et la fin du premier tour${day.length > 1 ? `, sur ${plural(day.length, 'course')}` : ''}.`,
-    how: 'Laisse de la marge au premier freinage : la course se joue après.',
     met: day => (starts(day).length ? sum(starts(day)) >= 0 : null)
   },
   regularity: {
@@ -218,7 +216,6 @@ const GOALS = {
     weight(day) { const g = this.gap(day); return g != null && g > 0.15 ? g * avg(day.map(r => r.laps)) - avg(day.map(r => r.incidentLoss)) / 1000 : 0; },
     title: 'Être plus régulier que la moitié du plateau',
     why: day => { const rows = day.filter(r => r.consistency != null && r.fieldConsistency != null); return `Tes tours étaient en moyenne à ${fr(avg(rows.map(r => r.consistency)) / 1000, 2)} s de ton meilleur, contre ${fr(avg(rows.map(r => r.fieldConsistency)) / 1000, 2)} s pour le milieu du plateau.`; },
-    how: 'Aux essais, cherche dix tours identiques avant de chercher le chrono.',
     met(day) { const g = this.gap(day); return g == null ? null : g <= 0; }
   },
   fade: {
@@ -226,7 +223,6 @@ const GOALS = {
     weight(day) { const e = this.extra(day); return e != null && e > 0.3 ? e * avg(day.map(r => r.laps)) / 3 : 0; },
     title: 'Tenir ton rythme jusqu’au bout',
     why: day => `Tes derniers tours étaient plus lents de ${fr(avg(day.filter(r => r.fade != null).map(r => r.fade)) / 1000, 2)} s que les premiers.`,
-    how: 'Roule un relais complet aux essais et ménage tes pneus au début.',
     met(day) { const e = this.extra(day); return e == null ? null : e <= 0.3; }
   },
   cuts: {
@@ -234,7 +230,6 @@ const GOALS = {
     weight(day) { const n = this.count(day); return n >= 3 ? n * 3 : 0; },
     title: 'Moins de 3 cuts dans la soirée',
     why(day) { return `Tu en as eu ${this.count(day)}.`; },
-    how: 'Repère aux essais les virages où tu sors des limites et lève un peu plus tôt.',
     met(day) { return this.count(day) < 3; }
   },
   ideal: {
@@ -242,21 +237,18 @@ const GOALS = {
     weight(day) { const g = this.gain(day); return g != null && g >= 0.3 ? g * avg(day.map(r => r.laps)) / 4 : 0; },
     title: 'Assembler tes meilleurs secteurs',
     why(day) { return `Il te restait ${fr(this.gain(day), 2)} s entre ton meilleur tour et ton tour idéal.`; },
-    how: 'Aux essais, enchaîne des tours complets au lieu d’abandonner après une erreur.',
     met(day) { const g = this.gain(day); return g == null ? null : g < 0.3; }
   },
   pace: {
     weight: day => (day.some(r => r.ahead) ? 0.01 : 0),
     title: 'Te rapprocher du pilote devant toi',
     why: day => { const r = [...day].reverse().find(x => x.ahead); return `${r.ahead.name}, arrivé juste devant, tournait ${fr(r.ahead.gap / 1000, 2)} s plus vite au tour.`; },
-    how: 'Suis-le quelques tours aux essais et regarde où il freine.',
     met: () => null
   },
   steady: {
     weight: () => 0.001,
     title: 'Refaire une course aussi propre',
     why: () => 'Rien de coûteux dans ta dernière soirée.',
-    how: 'Garde la même préparation.',
     met: () => null
   }
 };
@@ -264,7 +256,7 @@ function goalsFor(day) {
   const list = Object.entries(GOALS).map(([key, g]) => ({ key, weight: g.weight(day) || 0 })).filter(g => g.weight > 0).sort((a, b) => b.weight - a.weight);
   const strong = list.filter(g => !['pace', 'steady'].includes(g.key)).slice(0, 3);
   return (strong.length ? strong.concat(strong.length < 3 ? list.filter(g => g.key === 'pace') : []) : list.slice(0, 1))
-    .map(g => ({ key: g.key, title: GOALS[g.key].title, why: GOALS[g.key].why(day), how: GOALS[g.key].how }));
+    .map(g => ({ key: g.key, title: GOALS[g.key].title, why: GOALS[g.key].why(day) }));
 }
 
 function headline(day, goals) {
@@ -353,7 +345,9 @@ function coachFor(allEvents, id, { now = Date.now(), name = '' } = {}) {
     if (last && last.slug === r.ev.slug && last.day === r.day) last.races.push(r.report);
     else days.push({ slug: r.ev.slug, event: r.ev.name, day: r.day, races: [r.report] });
   }
-  const label = trackLabel(events), day = days[days.length - 1], before = days[days.length - 2], goals = goalsFor(day.races);
+  const label = trackLabel(events), day = days[days.length - 1], before = days[days.length - 2], notebook = createNotebook(id);
+  let goals = [];
+  for (const d of days) goals = goalsFor(d.races).map(g => { const advice = notebook(g.key, d.races); return { ...g, how: advice.text, code: advice.code }; });
   const review = before ? goalsFor(before.races).map(g => ({ title: g.title, met: GOALS[g.key].met(day.races) })).filter(g => g.met != null) : [];
   return {
     day: { date: day.day, event: day.event, slug: day.slug, track: label(day.races[day.races.length - 1].track) },

@@ -8,6 +8,7 @@ const {mountCommissionRoutes}=require('../tools/commission/api');
 const {pseudonymizeGuid}=require('../tools/commission/store');
 const {createPollStore}=require('../tools/round-polls/store');
 const widget=require('../assets/coach');
+const {ADVICE,situation,createNotebook}=require('../tools/coach/advice');
 
 const steamId='76561190000000001',ME=pseudonymizeGuid(steamId);
 const T0=1790000000;
@@ -105,4 +106,31 @@ test('coach : les textes venant des résultats sont échappés',()=>{
   const html=widget.coachView(c)+widget.loginView({name:'"><script>',steamId:''},'<img>');
   assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|<script|<b>Coupe/);
   assert.match(widget.wrap('a"b','<p>fiche</p>'),/data-coach="a&quot;b"/);
+});
+
+test('coach : 52 conseils, codes uniques, une situation pour chaque objectif',()=>{
+  const codes=Object.values(ADVICE).flatMap(l=>Object.keys(l));
+  assert.equal(codes.length,52);assert.equal(new Set(codes).size,52);
+  const day=(hits,extra={})=>[{slow:hits.map(([lap,cause,lost])=>({lap,cause,lost})),incidentLoss:hits.reduce((a,h)=>a+(h[1]?h[2]:0),0),spot:null,...extra}];
+  const of=(...a)=>situation('incidents',day(...a));
+  assert.equal(of([[4,'wall',9000],[7,'wall',9000]],{spot:{laps:[4,7]}}),'wallSameSpot');
+  assert.equal(of([[4,'wall',9000]]),'wallSingle');
+  assert.equal(of([[4,'contact',6000],[5,'wall',9000]]),'wallAgain');
+  assert.equal(of([[2,'contact',9000]]),'contactEarly');
+  assert.equal(of([[8,'contact',9000],[2,'contact',4000]]),'contactLate');
+  assert.equal(of([[2,'contact',9000],[4,'contact',5000],[8,'contact',5000]]),'contactMany');
+  for(const [grid,want] of [[4,'startFront'],[6,'startMiddle'],[9,'startBack']])assert.equal(situation('start',[{start:-3,grid,count:12}]),want);
+  assert.equal(situation('regularity',day([[4,'',9000]])),'regularity','un seul arrêt au stand ne suffit pas');
+  assert.equal(situation('regularity',day([[4,'',9000],[8,'',9000]])),'regularitySlowLaps');
+});
+
+test('coach : le conseil change d’une course à l’autre et reste le même entre deux visites',()=>{
+  const dates=['2026-11-05','2026-11-12','2026-11-19','2026-11-26','2026-12-03'];
+  const run=n=>coachFor([cup(dates.slice(0,n).map(d=>({...crash(),date:d+'T21:00:00+01:00'})))],ME,{now:Date.parse('2026-12-30')}).goals.find(g=>g.key==='incidents');
+  const codes=dates.map((_,i)=>run(i+1).code);
+  assert.deepEqual([...codes.slice(0,4)].sort(),['M1','M2','M3','M4'],'toute la liste avant de recommencer');
+  assert.equal(codes[4],codes[0]);assert.equal(run(3).code,codes[2]);
+  assert.equal(run(1).how,ADVICE.wallSameSpot[codes[0]]);
+  // Sans secteurs, pas de conseil qui parle d'un secteur.
+  for(const seed of ['a','b','c','d','e'])assert.notEqual(createNotebook(seed)('pace',[{sectors:null}]).code,'V2');
 });

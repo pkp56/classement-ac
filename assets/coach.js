@@ -28,7 +28,7 @@
   function goalsView(c){
     const n=c.next,when=n?`${esc(n.track)}, ${dayText(n.day)}`:'';
     const seen=n&&n.seen?`<p class="coach-next">Tu as déjà roulé sur ce circuit : ton meilleur tour en course est ${lapTime(n.best)}.</p>`:'';
-    return `<section class="coach-goals"><div class="coach-eye">${c.goals.length>1?`Tes ${c.goals.length} objectifs`:'Ton objectif'}${when?' · '+when:' · prochaine course'}</div><ol>${c.goals.map((g,i)=>`<li><span aria-hidden="true">${i+1}</span><div><strong>${esc(g.title)}</strong><p>${esc(g.why)}</p><p class="coach-how">${esc(g.how)}</p></div></li>`).join('')}</ol>${seen}</section>`;
+    return `<section class="coach-goals"><div class="coach-eye">${c.goals.length>1?`Tes ${c.goals.length} objectifs`:'Ton objectif'}${when?' · '+when:' · prochaine course'}</div><ol>${c.goals.map((g,i)=>`<li><span aria-hidden="true">${i+1}</span><div><strong>${esc(g.title)}</strong><p>${esc(g.why)}</p><p class="coach-how" title="Conseil ${esc(g.code)}">${esc(g.how)}</p></div></li>`).join('')}</ol>${seen}</section>`;
   }
   function reviewView(c){
     if(!c.review.length)return '';
