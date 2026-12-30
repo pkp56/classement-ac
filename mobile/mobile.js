@@ -304,10 +304,21 @@
     const driver=found.length===1?Object.assign({},found[0],{model:text(entrant?.car)||found[0].model,skin:text(entrant?.skin)||found[0].skin}):{id:'',name:text(entrant?.name),model:text(entrant?.car),skin:text(entrant?.skin)};
     try{return views.driverImage(ev,driver,drivers)||'';}catch(_){return skinUrl(data,text(entrant?.car),text(entrant?.skin));}
   }
+  // Durée d'une qualification écrite parmi les formats de manche (« 15 minutes qualif »), sinon ''.
+  function qualifyingFromFormat(value){
+    const text=String(value||'').trim();if(!/qualif/i.test(text))return '';
+    const rest=text.replace(/\(?(?:de\s+)?qualif[a-zà-ÿ]*\.?\)?/gi,'').replace(/^[\s:·–-]+|[\s:·–-]+$/g,'');
+    return /^\d+\s*(?:min(?:ute)?s?|mn|h(?:eure)?s?|tours?)$/i.test(rest)?rest:'';
+  }
+  // Format de qualification du règlement ; à défaut, celui rangé dans les formats de manche par un ancien réglage.
+  function sportingQualifying(st){
+    if(typeof st?.qualifying==='string')return st.qualifying.trim().slice(0,100);
+    return (Array.isArray(st?.formats)?st.formats:[st?.standard,st?.long]).map(qualifyingFromFormat).find(Boolean)||'';
+  }
   // Formats de manche : ceux du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
   function sportingFormats(ev){
     const data=ev?.data||{},st=data.eventInfo?.sportingStructured||{},seen=new Set(),out=[];
-    const add=v=>{const f=text(v).slice(0,100);if(!f||f==='Aucune')return;const k=f.toLocaleLowerCase('fr');if(seen.has(k))return;seen.add(k);out.push(f);};
+    const add=v=>{const f=text(v).slice(0,100);if(!f||f==='Aucune'||qualifyingFromFormat(f))return;const k=f.toLocaleLowerCase('fr');if(seen.has(k))return;seen.add(k);out.push(f);};
     (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(add);
     for(const map of [data.roundFormats,data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(add);
     return out.slice(0,8);
@@ -318,12 +329,12 @@
     const fastest=Number(cfg.fastestLapPoints)>0?Number(cfg.fastestLapPoints):Number(cfg.bestLapPoints)||0,pole=cfg.polePoints===undefined?1:Number(cfg.polePoints)||0,jokerCount=cfg.jokerCount??5;
     const joker=typeof cfg.jokerEnabled==='boolean'?cfg.jokerEnabled:(lola?true:!['open','fiesta','trackday'].includes(ev.kind)&&Number(jokerCount)>0);
     const format=sportingFormats(ev).join(' · ');
-    const rows=[{label:'Événement',value:kindLabel(ev.kind)},{label:'Voiture',value:text(info.car)||'À renseigner'}];if(format)rows.push({label:'Manche',value:format});
+    const rows=[{label:'Événement',value:kindLabel(ev.kind)},{label:'Voiture',value:text(info.car)||'À renseigner'}];const qualifying=sportingQualifying(st);if(qualifying)rows.push({label:'Qualification',value:qualifying});if(format)rows.push({label:'Manche',value:format});
     rows.push({label:'Distribution des points',scale},{label:'Manche à course unique',value:ev.slug==='lola-t290-gdsp-championnat-2026'||cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:pole?'+'+pole+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:fastest?'+'+fastest+' point(s)':'Aucun'},{label:'Règle Joker',value:!joker?'Sans Joker':lola?'1 pire manche décomptée':Number(jokerCount)>0?jokerCount+' meilleures manches':'Toutes les manches'});
     const clean=a=>(Array.isArray(a)?a:[]).slice(0,12).filter(r=>r&&typeof r==='object'&&(text(r.label)||text(r.value)));
     rows.push(...clean(st.extra));if(st.free&&typeof st.free==='object')for(const r of clean(st.free.rows))rows.push({label:(text(st.free.title)||'Rubrique libre')+' · '+text(r.label),value:r.value});
-    const formats=sportingFormats(ev),tiles=[...(formats.length?formats.map((f,i)=>[formats.length>1?'Format '+(i+1):'Format',f]):[['Événement',kindLabel(ev.kind)]]),['Victoire',(scale[0]||0)+' pts'],['Joker',!joker?'Sans':lola?'1 manche':Number(jokerCount)>0?jokerCount+' meilleures':'Aucune']];
-    return `<section class="panel sporting"><div class="eyebrow">Règlement sportif</div><div class="rule-tiles">${tiles.map(([k,v])=>`<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div><details class="session-detail"><summary>Barème, bonus et règles complètes</summary>${rows.map(r=>r.scale?`<div class="rule-row rule-row-wide"><b>${esc(r.label)}</b><span class="points-scale">${r.scale.map((v,i)=>`<span><small>P${i+1}</small>${esc(v)}</span>`).join('')}</span></div>`:`<div class="rule-row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</details></section>`;
+    const formats=sportingFormats(ev),tiles=[...(qualifying?[['Qualification',qualifying]]:[]),...(formats.length?formats.map((f,i)=>[formats.length>1?'Format '+(i+1):'Format',f]):[['Événement',kindLabel(ev.kind)]]),['Victoire',(scale[0]||0)+' pts'],['Joker',!joker?'Sans':lola?'1 manche':Number(jokerCount)>0?jokerCount+' meilleures':'Aucune']];
+    return `<section class="panel sporting"><div class="eyebrow">Règlement sportif</div><div class="rule-tiles">${tiles.map(([k,v])=>`<div><small>${esc(k)}</small><b>${esc(String(v).replace(/\bminutes?\b/gi,'min'))}</b></div>`).join('')}</div><details class="session-detail"><summary>Barème, bonus et règles complètes</summary>${rows.map(r=>r.scale?`<div class="rule-row rule-row-wide"><b>${esc(r.label)}</b><span class="points-scale">${r.scale.map((v,i)=>`<span><small>P${i+1}</small>${esc(v)}</span>`).join('')}</span></div>`:`<div class="rule-row"><b>${esc(r.label)}</b><span>${rich(r.value)}</span></div>`).join('')}</details></section>`;
   }
   // Bouton « Partager » : menu de partage du téléphone, sinon copie du lien.
   function shareButton(title){return `<button type="button" class="btn secondary share-btn" data-share data-share-title="${esc(title)}">Partager</button>`;}

@@ -4960,14 +4960,27 @@ async function saveEventHomePatch(slug,mutator,okMessage){
   }
 }
 
+// Durée d'une qualification écrite parmi les formats de manche (« 15 minutes qualif »), sinon ''.
+function qualifyingFromFormat(value){
+  const text=String(value||'').trim();if(!/qualif/i.test(text))return '';
+  const rest=text.replace(/\(?(?:de\s+)?qualif[a-zà-ÿ]*\.?\)?/gi,'').replace(/^[\s:·–-]+|[\s:·–-]+$/g,'');
+  return /^\d+\s*(?:min(?:ute)?s?|mn|h(?:eure)?s?|tours?)$/i.test(rest)?rest:'';
+}
+// Format de qualification du règlement ; à défaut, celui rangé dans les formats de manche par un ancien réglage.
+function sportingQualifying(st){
+  if(typeof st?.qualifying==='string')return st.qualifying.trim().slice(0,100);
+  return (Array.isArray(st?.formats)?st.formats:[st?.standard,st?.long]).map(qualifyingFromFormat).find(Boolean)||'';
+}
 function structuredRulesRows(ev,info,cfg){
   const st=ev?.data?.eventInfo?.sportingStructured;if(!st||typeof st!=='object')return null;
   // Formats du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
-  const seen=new Set(),formats=[],addFormat=v=>{const f=String(v||'').trim().slice(0,100);if(!f||f==='Aucune'||seen.has(f.toLocaleLowerCase('fr')))return;seen.add(f.toLocaleLowerCase('fr'));formats.push(f);};
+  const seen=new Set(),formats=[],addFormat=v=>{const f=String(v||'').trim().slice(0,100);if(!f||f==='Aucune'||qualifyingFromFormat(f)||seen.has(f.toLocaleLowerCase('fr')))return;seen.add(f.toLocaleLowerCase('fr'));formats.push(f);};
   (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(addFormat);
   for(const map of [ev.data.roundFormats,ev.data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(addFormat);
   const raw=ev.data.eventInfo, format=formats.slice(0,8).join(' · ');
   const rows=[{label:'Événement',value:eventKindMeta(ev.kind).label},{label:'Voiture',value:raw.car||info.car}];
+  const qualifying=sportingQualifying(st);
+  if(qualifying)rows.push({label:'Qualification',value:qualifying});
   if(format)rows.push({label:'Manche',value:format});
   rows.push({label:'Distribution des points',value:(cfg.pointsScale||DEFAULT_POINTS.pointsScale).join(' - ')},{label:'Manche à course unique',value:cfg.doubleLongRaces!==false?'Points doublés (×2)':'Barème standard'},{label:'Bonus Pole Qualif',value:cfg.polePoints?'+'+cfg.polePoints+' point(s)':'Aucun'},{label:'Meilleur Temps en course',value:cfg.fastestLapPoints?'+'+cfg.fastestLapPoints+' point(s)':'Aucun'});
   const isLola=['lola-t290-gdsp-championnat-2026','lola-t290-2026'].includes(ev.slug);
@@ -5359,7 +5372,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=39'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=40'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
