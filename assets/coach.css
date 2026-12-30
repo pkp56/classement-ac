@@ -23,7 +23,7 @@
 .coach-goals p{font-size:14px;color:#dcd2bc}.coach-goals .coach-how{margin-top:6px;color:#f1d9a4}.coach-next{margin-top:16px!important}
 .coach-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .coach-panel{display:flex;flex-direction:column;gap:16px;min-width:0;padding:22px;background:#f8f2e4;border:1px solid #bdb09a;box-sizing:border-box}
-.coach-panel.is-wide{grid-column:1/-1}
+.coach-panel.is-wide,.coach-grid>.coach-panel:last-child:nth-child(odd){grid-column:1/-1}
 .coach-review{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px 28px}
 .coach-review li{display:flex;align-items:center;gap:10px}
 .coach-review b{flex:none;padding:3px 9px;font-size:13px;background:#f0dccd;color:#8a2a1c}.coach-review .is-met b{background:#dde5d3;color:#33573a}
@@ -72,3 +72,38 @@
 .coach-ideal strong{display:block;margin-top:4px;color:#f8f2e4;font:800 46px/1 'GDSP Coach','Arial Narrow',sans-serif}.coach-ideal p{flex:1 1 280px;color:#dcd2bc}
 .coach-pick{display:flex;gap:8px;margin-top:14px}.coach-pick button{min-height:44px;padding:8px 18px;border:1px solid #102a32;background:transparent;color:#102a32;font:inherit;font-weight:700;cursor:pointer}.coach-pick button[aria-pressed=true]{background:#102a32;color:#f8f2e4}
 @media(max-width:760px){.coach-corner-top{grid-template-columns:minmax(0,1fr);gap:16px}.coach-corner-cards{gap:16px}.coach-map text{font-size:24px}.coach-map circle:not(.is-start){r:19px}}
+
+/* Les quatre parties, « En général » et l'historique */
+.coach-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #102a32;margin:4px 0 26px}
+.coach-parts button{min-height:52px;padding:8px 6px;border:0;border-right:1px solid #102a32;background:none;color:#102a32;font:inherit;font-weight:700;line-height:1.2;cursor:pointer}.coach-parts button:last-child{border-right:0}
+.coach-parts button[aria-selected=true]{background:#102a32;color:#f8f2e4}
+.coach .coach-parts button:focus-visible{outline-offset:-4px;outline-color:#d7a347}
+.coach-pros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin:0 0 22px}
+.coach-pros ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}.coach-pros ul li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:start}
+.coach-pros ul b{font:800 30px/1 'GDSP Coach','Arial Narrow',sans-serif;color:#3b6341}.coach-pros .is-weak ul b,.coach-pros .is-weak h3{color:#9c3021}.coach-pros .is-good h3{color:#3b6341}
+.coach-pros ul strong{display:block}.coach-pros ul span{font-size:14px;color:#2f4347}
+.coach-corner-list.is-bars{flex:none;justify-content:flex-start;gap:14px}
+.coach-grid+.coach-ideal{margin-top:22px}
+.coach-hist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.coach-hist button{width:100%;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) 24px;gap:6px 18px;align-items:center;padding:14px 18px;border:1px solid #bdb09a;background:#f8f2e4;color:#102a32;font:inherit;text-align:left;cursor:pointer}
+.coach-hist button:hover{border-color:#102a32}.coach-hist small{display:block}.coach-hist strong{display:block;font:800 23px/1.1 'GDSP Coach','Arial Narrow',sans-serif}.coach-hist b{font:800 21px/1.1 'GDSP Coach','Arial Narrow',sans-serif}.coach-hist i{font-style:normal;font-size:22px}
+.coach-back{min-height:44px;padding:8px 16px;margin-bottom:18px;border:1px solid #102a32;background:none;color:#102a32;font:inherit;font-weight:700;cursor:pointer}
+
+/* Face aux autres pilotes */
+.coach-duel{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;margin-bottom:26px;align-items:start}
+.coach-rivals,.coach-versus{list-style:none;margin:0;padding:0;display:grid;gap:6px}.coach-corners .coach-where{margin:0 0 14px}
+.coach-rivals button{width:100%;min-height:52px;display:grid;grid-template-columns:28px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 74px;gap:4px 12px;align-items:center;padding:7px 12px;border:1px solid #d3c6ab;background:none;color:#102a32;font:inherit;text-align:left;font-variant-numeric:tabular-nums;cursor:pointer}
+.coach-rivals b{font:800 20px/1 'GDSP Coach','Arial Narrow',sans-serif}.coach-rivals .is-gap{text-align:right;white-space:nowrap}.coach-rivals small{display:block;font-size:12px;line-height:1.3;font-weight:400}.coach-rivals .is-who{font-weight:700;overflow-wrap:anywhere}
+.coach-rivals button[aria-pressed=true]{background:#102a32;border-color:#102a32;color:#f8f2e4}.coach-rivals button[aria-pressed=true] small{color:#dcd2bc}.coach-rivals .is-me{background:#ecd59c;border-color:#d7a347;cursor:default;opacity:1}
+.coach-axis{display:grid;grid-template-columns:1fr 1fr;padding:0 82px 0 40px;font-size:13px;text-align:center}
+.coach-versus{gap:12px}.coach-versus li{display:grid;grid-template-columns:28px minmax(0,1fr) 70px;gap:12px;align-items:center}
+.coach-versus b{border-radius:50%;background:#102a32;color:#f8f2e4;text-align:center;font:800 17px/28px 'GDSP Coach','Arial Narrow',sans-serif}
+.coach-versus i{position:relative;height:14px;background:#e4d9c2}.coach-versus i::after{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#102a32}
+.coach-versus i span{position:absolute;top:0;bottom:0}.coach-versus i .is-lost{left:50%;background:#b8402c}.coach-versus i .is-won{right:50%;background:#4d7a52}
+.coach-versus em{font-style:normal;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.coach-versus em.is-lost{color:#9c3021}.coach-versus em.is-won{color:#33573a}
+[data-coach-rivals]{margin:36px 0}[data-coach-rivals]:empty{display:none}
+.coach-intro+.coach-corners{margin-top:0}
+@media(max-width:760px){.coach-parts{grid-template-columns:repeat(2,minmax(0,1fr))}.coach-parts button:nth-child(2){border-right:0}.coach-parts button:nth-child(-n+2){border-bottom:1px solid #102a32}
+.coach-pros{grid-template-columns:minmax(0,1fr);gap:16px}.coach-pros ul li{grid-template-columns:76px minmax(0,1fr)}.coach-pros ul b{font-size:25px}
+.coach-hist button{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.coach-hist .is-track,.coach-hist .is-goals{grid-column:1/-1}.coach-hist i{display:none}
+.coach-duel{grid-template-columns:minmax(0,1fr);gap:16px}.coach-rivals button{grid-template-columns:24px minmax(0,1fr) 74px;padding:9px 12px}.coach-rivals .is-who{grid-column:2}.coach-rivals .is-gap{grid-column:3;grid-row:1}.coach-rivals .is-best{grid-column:2;grid-row:2}.coach-rivals .is-usual{grid-column:3;grid-row:2;text-align:right}}

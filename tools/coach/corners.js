@@ -279,7 +279,11 @@ function createCornerStore({ dir, compute = inWorker, log = console.error }) {
   }
   async function get(name) {
     const st = await fs.promises.stat(path.join(dir, name)).catch(() => null);
-    if (!st || !st.isFile()) return { status: 'none' };
+    if (!st || !st.isFile()) {
+      // Replay effacé pour faire de la place : ses mesures restent pour l'historique.
+      const old = await fs.promises.readFile(path.join(dir, name + '.corners.json'), 'utf8').then(JSON.parse).catch(() => null);
+      return old && String(old.stamp).startsWith(VERSION + ':') ? { status: 'ready', data: old } : { status: 'none' };
+    }
     const key = stamp(st), kept = memory.get(name);
     if (kept?.stamp === key) return { status: 'ready', data: kept };
     if (failed.get(name) === key) return { status: 'failed' };

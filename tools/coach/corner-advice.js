@@ -74,7 +74,7 @@ const sumLoss = corners => Number(corners.reduce((s, c) => s + c.loss, 0).toFixe
 function compare(data, me, field) {
   const corners = data.corners.map((c, k) => {
     const rival = field.filter(o => o !== me).reduce((a, b) => b.corners[k].time < a.corners[k].time ? b : a);
-    return { n: k + 1, zone: zoneOf(data, k), apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - rival.corners[k].time).toFixed(3))), rival: rival.name, car: rival };
+    return { n: k + 1, zone: zoneOf(data, k), apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - rival.corners[k].time).toFixed(3))), rival: rival.name, speed: median(field.map(o => o.corners[k].slow)), car: rival };
   });
   const focus = corners.filter(c => c.loss >= CARD_MIN).sort((a, b) => b.loss - a.loss).slice(0, CARDS);
   const trace = (car, from, to) => ({ speed: car.speed.slice(from, to), brake: car.brake.slice(from, to), lift: car.lift.slice(from, to) });
@@ -89,19 +89,23 @@ function compare(data, me, field) {
 }
 
 /**
- * Essais et qualifs : la course n'est pas passée, donc ni nom ni courbe des
- * autres pilotes, seulement « le plus rapide ». Seul en piste, le pilote est
- * comparé à ses propres meilleurs passages.
+ * Essais et qualifs : le pilote face au plus rapide de chaque virage, puis face à
+ * chacun des autres. Seul en piste, il est comparé à ses propres meilleurs passages.
+ * `names` : nom affiché de chaque voiture (elles sont rangées par identifiant).
  */
-const FASTEST = 'le plus rapide';
-const hideName = text => text.replace(/\bde le plus/g, 'du plus').replace(/(^|[.!?] )le plus rapide/g, '$1Le plus rapide');
-function practiceFor(data, id) {
+const OWN_LINE = 'Change une seule chose à la fois : entre plus large, ou tourne un peu plus tard. Garde ce qui fait baisser ton temps.';
+function practiceFor(data, id, names = {}) {
   const me = (data.cars || []).find(c => c.name === id);
   if (!data.corners?.length || !me) return { status: 'short' };
   if (data.cars.length > 1) {
-    const out = compare(data, me, data.cars.map(c => c === me ? c : { ...c, name: FASTEST }));
-    out.cards = out.cards.map(({ other, ...c }) => ({ ...c, why: hideName(c.why), how: c.code === 'T9' ? 'Change une seule chose à la fois : entre plus large, ou tourne un peu plus tard. Garde ce qui fait baisser ton temps.' : c.how }));
-    return { ...out, field: data.cars.length };
+    const cars = data.cars.map(c => c === me ? c : { ...c, name: names[c.name] || 'Pilote' });
+    // Il n'y a pas de replay à regarder avant la course.
+    const versus = field => { const out = compare(data, me, field); for (const c of out.cards) if (c.code === 'T9') c.how = OWN_LINE; return out; };
+    const rivals = cars.map(c => ({
+      name: c === me ? '' : c.name, me: c === me, laps: c.clean, best: Math.min(...c.laps), usual: Math.round(c.corners.reduce((s, x) => s + x.time, 0) * 1000),
+      ...(c === me ? {} : { delta: me.corners.map((x, k) => Number((x.time - c.corners[k].time).toFixed(3))), cards: versus([me, c]).cards })
+    })).sort((a, b) => a.best - b.best);
+    return { ...versus(cars), field: cars.length, rivals };
   }
   const corners = data.corners.map((c, k) => ({ n: k + 1, zone: zoneOf(data, k), apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - me.corners[k].best).toFixed(3))), rival: 'ton meilleur passage' }));
   return { status: 'ready', length: data.length, pathStep: data.pathStep, path: data.path, laps: me.clean, field: 1, corners, total: sumLoss(corners), cards: [], ideal: idealOf(me) };

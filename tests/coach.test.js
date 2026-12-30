@@ -71,7 +71,8 @@ test('coach : objectifs vérifiés à la course suivante, prochaine manche et co
   assert.equal(c.races[0].sectors,null);assert.equal(c.exercise,null);
   assert.equal(c.next.track,'Spa 1966');assert.equal(c.next.entered,true,'l’événement où il est inscrit passe avant');
   assert.equal(c.next.seen,1);
-  const html=widget.coachView(c);
+  const html=widget.coachView(c)+widget.nextView(c,null)+widget.generalView(null,c);
+  assert.match(html,/Tes objectifs précédents/);assert.match(html,/Course après course/);
   assert.doesNotMatch(html,/Secteur \d/);assert.match(html,/Spa 1966, 7 janvier/);assert.doesNotMatch(html,/undefined|NaN|null/);
 });
 
@@ -100,10 +101,38 @@ test('coach : chaque pilote connecté (nom + SteamID64) ne reçoit que son bilan
   assert.equal(a.pilot.id,ME);assert.equal(a.coach.races[0].position,5);assert.deepEqual(a,b);assert.equal(loads,1,'une seule lecture des événements');
 });
 
+test('coach : historique, soirée rouverte telle qu’elle était et bilan général',async t=>{
+  const {mountCoachRoutes}=require('../tools/coach/api');
+  const dates=['2026-11-05','2026-11-12','2026-11-19'],sessions=dates.map(d=>({...crash(),date:d+'T21:00:00+01:00'}));
+  const events=[{...cup(sessions),name:'<b>Coupe</b>'}],corner=(loss,speed)=>({loss,speed});
+  const app=express();let who={ok:false};
+  mountCoachRoutes(app,{loadFullEvents:async()=>events,resolvePilotAuth:()=>who,corners:()=>({get:async()=>({status:'none'})})});
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+  const get=async p=>{const r=await fetch(`http://127.0.0.1:${server.address().port}/api/coach/${p}`);return [r.status,await r.json()];};
+  for(const p of ['history','evening','corners'])assert.deepEqual(await get(p),[200,{authenticated:false}],p);
+  who={ok:true,driverId:ME,name:'Élodie B'};
+  const [,h]=await get('history');
+  assert.deepEqual(h.evenings.map(e=>e.day.date.slice(0,10)),dates);assert.equal(h.building,false);assert.equal(h.evenings[0].goals,0);assert.ok(h.evenings[1].goals>0);
+  const [,first]=await get('evening?key='+encodeURIComponent(h.evenings[0].key)),[,last]=await get('evening');
+  // Même bilan que si les courses suivantes n'avaient pas eu lieu.
+  const alone=coachFor([{...cup(sessions.slice(0,1)),name:'<b>Coupe</b>'}],ME,{});
+  assert.deepEqual(first.coach,JSON.parse(JSON.stringify({...alone,next:null})));assert.equal(last.coach.follow.length,3);
+  assert.equal((await get('evening?key=x'))[0],404);
+  assert.deepEqual([h.general.status,h.general.races,h.general.bad[0].key,h.general.priority.title],['ready',3,'incidents','Finir sans choc']);
+  const {generalFor}=require('../tools/coach/general'),race=(loss,x={})=>({laps:20,incidentLoss:loss,consistency:900,fieldConsistency:800,start:-1,...x});
+  const g=generalFor([{day:dates[0],track:'<i>A',races:[race(30000),race(0)],corners:[{status:'ready',total:2,corners:[corner(.3,60),corner(.3,70),corner(.1,120)]}]},
+    {day:dates[1],track:'B',races:[race(20000),race(0)],corners:[{status:'none'},{status:'ready',total:1,corners:[corner(.3,60),corner(.1,120),corner(.1,130)]}]}]);
+  assert.deepEqual(g.good.map(x=>x.key),['trend','class']);assert.deepEqual(g.bad.map(x=>x.key),['incidents','regularity','start']);
+  assert.equal(g.title,'Tu progresses en vitesse. Les chocs te coûtent le plus.');assert.match(g.priority.text,/autant que 25 tours/);
+  assert.equal(generalFor([]).status,'short');
+  const html=widget.generalView(g,last.coach)+widget.historyView(h.evenings)+widget.generalView(generalFor([]),{empty:true})+widget.nextView({empty:true,next:null},{status:'none'});
+  assert.match(html,/&lt;i&gt;A/);assert.doesNotMatch(html,/<i>A|<b>Coupe|NaN|undefined|null/);
+});
+
 test('coach : les textes venant des résultats sont échappés',()=>{
   const drivers=field();drivers[3].name='<img src=x onerror=1>';drivers[4].base=[30800,30800,31000];
   const c=coachFor([{...cup([race('2026-12-17T21:00:00+01:00',drivers)]),name:'<b>Coupe</b>'}],ME,{now:Date.parse('2026-12-30')});
-  const html=widget.coachView(c)+widget.loginView({name:'"><script>',steamId:''},'<img>');
+  const html=widget.coachView(c)+widget.nextView(c,{status:'short',track:'<img>',bestLap:90000,need:3,done:1})+widget.loginView({name:'"><script>',steamId:''},'<img>');
   assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|<script|<b>Coupe/);
   assert.match(widget.wrap('a"b','<p>fiche</p>'),/data-coach="a&quot;b"/);
 });
@@ -195,6 +224,8 @@ test('coach, virages : calcul en arrière-plan, gardé sur disque, refait si le 
   const real=createCornerStore({dir,log(){}});fs.writeFileSync(path.join(dir,'b-m1-course-1.acreplay'),'pas un replay');
   await assert.rejects(real.build('b-m1-course-1.acreplay'),/illisible/);
   assert.equal((await real.get('b-m1-course-1.acreplay')).status,'failed');
+  // Replay effacé pour faire de la place : les mesures restent.
+  fs.rmSync(file);assert.equal((await make().get('a-m1-course-1.acreplay')).status,'ready');
   assert.throws(()=>buildCorners(path.join(dir,'b-m1-course-1.acreplay')),/illisible/);
 });
 
