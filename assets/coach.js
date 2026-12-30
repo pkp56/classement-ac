@@ -15,6 +15,8 @@
   const lapTime=ms=>{const t=Math.round(ms),m=Math.floor(t/60000);return m+':'+((t%60000)/1000).toFixed(3).padStart(6,'0');};
   const dayText=d=>{const t=new Date(String(d).slice(0,10)+'T12:00:00Z');return Number.isFinite(t.getTime())?t.toLocaleDateString('fr-FR',{day:'numeric',month:'long',timeZone:'UTC'}).replace(/^1 /,'1er '):'';};
   const ordinal=n=>n===1?'1er':n+'e';
+  // Un navigateur connecté en admin doit joindre son jeton CSRF à chaque envoi : gdspAuth s'en charge.
+  const send=(...a)=>root.gdspAuth?.fetch?root.gdspAuth.fetch(...a):fetch(...a);
   function openTab(){try{return root.sessionStorage.getItem(KEY)||'';}catch(_){return '';}}
   function rememberTab(id){try{if(id)root.sessionStorage.setItem(KEY,id);else root.sessionStorage.removeItem(KEY);}catch(_){/* onglet non mémorisé */}}
 
@@ -163,7 +165,7 @@
     const box=scope&&scope.querySelector&&scope.querySelector('[data-coach]');
     if(!box)return;
     const id=box.getAttribute('data-coach'),fiche=scope.querySelector('[data-coach-fiche]'),tabs=[...scope.querySelectorAll('[data-coach-tab]')];
-    const post=(action,body)=>fetch('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const post=(action,body)=>send('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const alive=()=>box.isConnected!==false;
     function login(typed,error){
       box.innerHTML=loginView(typed,error);

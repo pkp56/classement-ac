@@ -10,6 +10,8 @@
   'use strict';
   const cache=new Map();// slug -> {at, promise}
   const TTL=20000;
+  // Un navigateur connecté en admin doit joindre son jeton CSRF à chaque envoi : gdspAuth s'en charge.
+  const send=(...a)=>root.gdspAuth?.fetch?root.gdspAuth.fetch(...a):fetch(...a);
   // Retour de la connexion Steam : raison d'un échec (?pilot=…) et sondage à remontrer.
   const LOGIN_ERRORS={
     cancel:'Connexion Steam annulée.',
@@ -121,14 +123,14 @@
         const slot=btn.closest('[data-round-poll]'),day=slot.getAttribute('data-round-poll');
         btn.disabled=true;
         try{
-          const r=await fetch('/api/round-polls/'+encodeURIComponent(slug)+'/'+encodeURIComponent(day)+'/vote',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-GDSP-Commission-CSRF':ctx.csrf},body:JSON.stringify({option})});
+          const r=await send('/api/round-polls/'+encodeURIComponent(slug)+'/'+encodeURIComponent(day)+'/vote',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-GDSP-Commission-CSRF':ctx.csrf},body:JSON.stringify({option})});
           const j=await r.json().catch(()=>({}));
           if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
           polls[day]=j.poll;ctx.error='';cache.set(slug,{at:Date.now(),promise:Promise.resolve({...state,polls})});
         }catch(e){ctx.error=e.message||'Vote impossible.';}
         render(slot,polls[day],ctx);
       };
-      const post=(action,body)=>fetch('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const post=(action,body)=>send('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const reload=()=>{loginError='';cache.delete(slug);mount(scope,slug,opts);};
       ctx.login=async(slot,name,typedId)=>{
         ctx.typed={name,steamId:typedId};
