@@ -248,8 +248,26 @@ function nav(){
     +`<button class="nav-event-tab ${activeTop==='event'?'active':''}" onclick="go('event')"><span class="nav-ev-kicker">Événement</span><span class="nav-ev-title">${esc(navEventTitle(evTabName))}</span></button>`
     +(hasLiveTiming?`<a class="nav-link nav-live" href="/live-timing" title="Suivi en direct d'un serveur Assetto Corsa"><span class="nav-live-dot"></span>LIVE</a>`:'')
     +`<a class="nav-link" href="/commission${navCommSlug?'?event='+encodeURIComponent(navCommSlug):''}" title="Commission de course : suivi des avertissements, décisions et réclamations">COMMISSION</a>`
-    +`<button class="${activeTop==='admin'?'active':''}" onclick="go('admin')">ADMINISTRATION</button>`;
+    +(adminAuth?`<button class="nav-admin ${activeTop==='admin'?'active':''}" onclick="go('admin')">ADMINISTRATION</button>`:'');
   renderEventSwitcher();
+  if(typeof GDSPPilot!=='undefined')GDSPPilot.paint();
+}
+// Bouton « Se connecter » du bandeau (assets/pilot-login.js). L'administration n'apparaît
+// dans le bandeau qu'une fois la session admin ouverte ; l'adresse /admin reste valable.
+function mountPilotAccount(){
+  if(typeof GDSPPilot==='undefined')return;
+  GDSPPilot.mount(document.getElementById('pilot-account'),{
+    admin:()=>adminAuth,
+    mayLeaveAdmin:()=>page!=='admin'||typeof confirmLeaveAdminEditor!=='function'||confirmLeaveAdminEditor(),
+    open:(action,value)=>{
+      if(action==='fiche'||action==='coach'){globalDriverId=value;return go('gpilote');}
+      if(action==='vote')return switchEvent(value);
+      if(action==='admin')return go('admin');
+    },
+    onAdmin:j=>{adminToken=true;adminAuth=true;adminUser=j.user||'Direction de course';loadAdminCode().catch(()=>{});},
+    onAdminOut:()=>{adminToken=null;adminAuth=false;adminUser='';if(page==='admin'){page='hub';window.scrollTo(0,0);}render();},
+    onChange:()=>{if(page!=='admin')render();}
+  });
 }
 // Onglet LIVE. Par défaut TOUJOURS visible : la page /live-timing explique
 // elle-même ce qu'il faut faire si aucun serveur n'est branché, et le lien
@@ -368,19 +386,7 @@ function openEventDriver(did){
 
 function renderEventSwitcher(){
   const sw=document.getElementById('event-switcher');
-  const tr=document.getElementById('topRight');
-  if(!backendMulti){sw.innerHTML='';tr.textContent='INTERNATIONAL SERIES · LOLA T290';return}
-  if(!events.length){sw.innerHTML='';tr.textContent='GDSP';return}
-  // L'événement courant est affiché ; sur la page d'accueil hub → "GENTLEMEN DRIVERS PROJECT"
-  const ev=events.find(e=>e.slug===currentSlug);
-  if(['global','gpilote','annuaire','trophees'].includes(page)){
-    tr.textContent=page==='trophees'?'HALL OF FAME':'PILOTES';
-  }else if(page==='hub'){
-    tr.textContent='GENTLEMEN DRIVERS PROJECT';
-  }else{
-    const nameOf=x=>x&&typeof x.name==='string'?x.name:'';
-    tr.textContent=ev?nameOf(ev).toUpperCase():(events[0]?nameOf(events[0]).toUpperCase():'GDSP');
-  }
+  if(!backendMulti||!events.length){sw.innerHTML='';return}
   // Sélecteur toujours visible pour pouvoir changer d'événement depuis n'importe quelle page
   const groups=EVENT_KINDS.map(k=>{
     const arr=events.filter(e=>e.kind===k.id);
@@ -403,7 +409,7 @@ function renderEventSwitcher(){
   // N'afficher le sélecteur que s'il y a plusieurs événements (ou au moins un + archives)
   const totalEvents=groups.reduce((s,g)=>s+g.arr.length,0);
   if(totalEvents<2){sw.innerHTML='';return}
-  sw.innerHTML=`<select onchange="switchEvent(this.value)"><option value="">— Changer d’événement —</option>${groups.map(grp).join('')}</select>`;
+  sw.innerHTML=`<span aria-hidden="true">Event ▾</span><select aria-label="Choisir un event" title="Choisir un event" onchange="switchEvent(this.value)"><option value="">— Changer d’événement —</option>${groups.map(grp).join('')}</select>`;
 }
 
 async function switchEvent(slug){
@@ -5398,7 +5404,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=45'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=46'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
@@ -5498,6 +5504,7 @@ function renderView(){
 // URL dédiée aux fiches Circuit et Voiture (lien direct et navigation Retour).
 
 // ---------- BOOTSTRAP ----------
+mountPilotAccount();
 (async()=>{
   // Migrate legacy penMap local storage
   loadDeletedEventSlugs();

@@ -3,7 +3,7 @@
  * Une page affiche un emplacement par manche au choix :
  *   <div data-round-poll="AAAA-MM-JJ" data-options='[{"key":"thruxton/","name":"Thruxton","code":"3A"}]'></div>
  * puis appelle GDSPRoundPoll.mount(racine, slug, { next, onFinalized }).
- * On se connecte avec son nom de pilote et son SteamID64, ou avec Steam (un vote par
+ * On se connecte avec son nom de pilote et son SteamID64 (un vote par
  * pilote, modifiable jusqu'à la clôture). Seuls les totaux sont publics.
  */
 (function(root){
@@ -12,7 +12,7 @@
   const TTL=20000;
   // Un navigateur connecté en admin doit joindre son jeton CSRF à chaque envoi : gdspAuth s'en charge.
   const send=(...a)=>root.gdspAuth?.fetch?root.gdspAuth.fetch(...a):fetch(...a);
-  // Retour de la connexion Steam : raison d'un échec (?pilot=…) et sondage à remontrer.
+  // Retour de la connexion Steam : raison d'un échec (?pilot=…).
   const LOGIN_ERRORS={
     cancel:'Connexion Steam annulée.',
     unknown:'Steam t’a bien reconnu, mais ce compte n’a encore pris le départ d’aucune course GDSP importée : il ne peut pas voter.',
@@ -22,7 +22,6 @@
     https:'Utilise HTTPS pour te connecter.',
     'steam-unavailable':'Steam ne répond pas pour le moment. Réessaie dans quelques instants.'
   };
-  const RETURN_KEY='gdsp_poll_return';
   let loginError='',returnTo=null;
   function readReturn(){
     try{
@@ -32,17 +31,16 @@
         url.searchParams.delete('pilot');
         root.history.replaceState(root.history.state,'',url.pathname+url.search+url.hash);
       }
-      const saved=JSON.parse(root.sessionStorage.getItem(RETURN_KEY)||'null');
-      root.sessionStorage.removeItem(RETURN_KEY);
-      if(saved&&saved.slug&&Date.now()-saved.at<600000){
-        returnTo={slug:saved.slug,day:saved.day,until:Date.now()+8000};
-        // Le visiteur reprend la main : on ne déplace plus la page.
-        for(const type of ['wheel','touchstart','keydown','mousedown'])root.addEventListener(type,()=>{returnTo=null;},{once:true,passive:true});
-      }
-    }catch(_){/* stockage ou adresse indisponible : pas de repositionnement */}
+    }catch(_){/* adresse indisponible */}
   }
-  function showReturn(slot,slug,day){
-    if(!returnTo||returnTo.slug!==slug||returnTo.day!==day||Date.now()>returnTo.until)return;
+  // « Voter » dans le menu pilote : montre le premier sondage ouvert de l'événement.
+  function reveal(slug){
+    returnTo={slug,until:Date.now()+8000};
+    // Le visiteur reprend la main : on ne déplace plus la page.
+    for(const type of ['wheel','touchstart','keydown','mousedown'])root.addEventListener(type,()=>{returnTo=null;},{once:true,passive:true});
+  }
+  function showReturn(slot,slug){
+    if(!returnTo||returnTo.slug!==slug||Date.now()>returnTo.until)return;
     setTimeout(()=>{if(returnTo&&slot.isConnected!==false)slot.scrollIntoView?.({block:'center'});},60);
   }
   function load(slug,force){
@@ -96,13 +94,9 @@
       const go=el('button','round-poll-login','Se connecter pour voter');go.type='submit';form.append(go);
       form.addEventListener('submit',e=>{e.preventDefault();go.disabled=true;ctx.login(slot,name.value.trim(),steam.value.trim());});
       box.append(form,el('small','round-poll-note','Ton nom comme dans les résultats. Ton SteamID64 se trouve dans Steam : clic sur ton pseudo en haut à droite, puis « Détails du compte ».'));
-      const a=el('a','round-poll-steam','Ou se connecter avec Steam');
-      a.href='/api/commission/pilot/steam'+(ctx.next?'?next='+encodeURIComponent(ctx.next):'');a.rel='nofollow';
-      a.addEventListener('click',()=>{try{root.sessionStorage.setItem(RETURN_KEY,JSON.stringify({slug:ctx.slug,day:slot.getAttribute('data-round-poll'),at:Date.now()}));}catch(_){}});
-      box.append(a);
     }else if(poll.status==='open'){
       box.append(el('small','round-poll-note','Connecté : '+ctx.pilotName+'. Touche une option pour voter, ou ton vote pour le retirer.'));
-      if(ctx.via==='steamid'){const out=el('button','round-poll-steam','Changer de pilote');out.type='button';out.addEventListener('click',()=>ctx.logout());box.append(out);}
+      {const out=el('button','round-poll-steam','Changer de pilote');out.type='button';out.addEventListener('click',()=>ctx.logout());box.append(out);}
     }else if(!poll.chosen){
       box.append(el('small','round-poll-note','Égalité ou aucun vote : l’organisation choisira le circuit.'));
     }else{
@@ -118,7 +112,7 @@
     if(!slots.length)return;
     load(slug,false).then(state=>{
       const polls=state&&state.polls||{};
-      const ctx={slug,pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',via:state?.pilot?.via||'',next:opts.next||'',error:state?.pilot?.authenticated?'':loginError};
+      const ctx={slug,pilot:!!state?.pilot?.authenticated,pilotName:state?.pilot?.name||'',csrf:state?.pilot?.csrfToken||'',error:state?.pilot?.authenticated?'':loginError};
       ctx.vote=async(option,btn)=>{
         const slot=btn.closest('[data-round-poll]'),day=slot.getAttribute('data-round-poll');
         btn.disabled=true;
@@ -131,7 +125,7 @@
         render(slot,polls[day],ctx);
       };
       const post=(action,body)=>send('/api/round-polls/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      const reload=()=>{loginError='';cache.delete(slug);mount(scope,slug,opts);};
+      const reload=()=>{loginError='';cache.delete(slug);if(root.GDSPPilot)root.GDSPPilot.refresh();mount(scope,slug,opts);};
       ctx.login=async(slot,name,typedId)=>{
         ctx.typed={name,steamId:typedId};
         try{
@@ -144,18 +138,18 @@
         render(slot,polls[slot.getAttribute('data-round-poll')],ctx);
       };
       ctx.logout=async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}reload();};
-      let finalized=false;
+      let finalized=false,shown=false;
       for(const slot of slots){
         const day=slot.getAttribute('data-round-poll'),poll=polls[day];
         if(poll&&poll.chosenBy==='sondage'&&slot.getAttribute('data-chosen')!==poll.chosen)finalized=true;
         render(slot,poll,ctx);
-        if(poll)showReturn(slot,slug,day);
+        if(!shown&&poll?.status==='open'){shown=true;showReturn(slot,slug);}
       }
       if(finalized&&typeof opts.onFinalized==='function')opts.onFinalized();
     }).catch(()=>{slots.forEach(s=>{s.hidden=true;});});
   }
-  if(root.location&&root.sessionStorage)readReturn();
-  const api={mount,_cache:cache};
+  if(root.location)readReturn();
+  const api={mount,reveal,forget:()=>cache.clear(),_cache:cache};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.GDSPRoundPoll=api;
 })(typeof globalThis==='object'?globalThis:this);

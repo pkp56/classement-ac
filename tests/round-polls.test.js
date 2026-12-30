@@ -124,7 +124,7 @@ test('connexion Steam : un échec ramène aussi à la page du sondage, avec la r
   assert.match(plain.headers.getSetCookie().join('\n'),/gdsp_dev_steam_next=;/,'oublie le retour d’une tentative abandonnée');
 });
 
-test('sondage : connexion nom + SteamID64, valable pour voter mais pas en Commission', async t=>{
+test('sondage : connexion nom + SteamID64, valable aussi en Commission', async t=>{
   const {mountCommissionRoutes}=require('../tools/commission/api');
   const {pseudonymizeGuid}=require('../tools/commission/store');
   const steamId='76561190000000001',ev=fordEvent({closesAt:'2099-01-01T00:00:00Z'});
@@ -146,9 +146,9 @@ test('sondage : connexion nom + SteamID64, valable pour voter mais pas en Commis
   assert.equal((await post(vote,{option:'goodwood/'},{cookie})).status,403,'CSRF exigé');
   const voted=await post(vote,{option:'goodwood/'},{cookie,'X-GDSP-Commission-CSRF':state.pilot.csrfToken});
   assert.equal((await voted.json()).poll.mine,'goodwood/');
-  // Ni ce cookie, ni son jeton recopié dans le cookie Pilote, n'ouvrent la Commission.
-  for(const c of [cookie,cookie.replace('gdsp_dev_voter','gdsp_dev_pilot')])
-    assert.equal((await (await fetch(base+'/api/commission/session',{headers:{cookie:c}})).json()).pilot.authenticated,false);
+  // Une seule connexion : le même cookie ouvre la Commission ; recopié dans le cookie Steam, il ne vaut rien.
+  const commission=async c=>(await (await fetch(base+'/api/commission/session',{headers:{cookie:c}})).json()).pilot.authenticated;
+  assert.equal(await commission(cookie),true);assert.equal(await commission(cookie.replace('gdsp_dev_voter','gdsp_dev_pilot')),false);
   assert.match((await post('/api/round-polls/logout',{},{cookie})).headers.getSetCookie()[0],/gdsp_dev_voter=;/);
 });
 

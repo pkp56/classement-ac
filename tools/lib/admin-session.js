@@ -26,7 +26,9 @@ function setSession(req,res,token){
   res.cookie(cookieName(req),token,{httpOnly:true,secure:!localHttp(req),sameSite:'strict',path:'/',maxAge:auth.TOKEN_TTL_SECONDS*1000});
 }
 function clearSession(req,res){res.clearCookie(cookieName(req),{httpOnly:true,secure:!localHttp(req),sameSite:'strict',path:'/'});}
-function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
+// allowLogin(req) : qui peut tenter une connexion admin (pilote autorisé et connecté).
+// Sur le PC du serveur lui-même (http://localhost), le mot de passe suffit : accès de secours.
+function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now(),allowLogin=()=>true}={}){
   // Limite fixe par IP, avant bcrypt, mémoire bornée. Réinitialisée au redémarrage.
   const attempts=new Map(),WINDOW=15*60*1000,MAX=10,AUDIT_MAX=200,audit=[];
   function recordAudit(event,req,detail={}){
@@ -72,6 +74,10 @@ function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
     }
     entry.count++;
     setRateHeaders(res,entry,time);
+    if(!localHttp(req)&&!allowLogin(req)){
+      recordAudit('login-failed',req,{reason:'pilot-required'});
+      return res.status(403).json({error:'Administration réservée à Kant1 et pikoupok : connecte-toi d’abord avec ton nom de pilote et ton SteamID (bouton « Se connecter »).',code:'pilot-required'});
+    }
     // Compatibilité des clients API Bearer ; ils subissent aussi la limite et le contrôle Origin.
     if(!browser)return next();
     if(source()!=='local')return res.status(503).json({error:'La connexion navigateur sécurisée nécessite EVENTS_SOURCE=local.',code:'local-auth-required'});
@@ -81,7 +87,10 @@ function mountAdminSession(app,{source=()=> 'local',now=()=>Date.now()}={}){
         recordAudit('login-failed',req,{reason:'invalid-length'});
         return res.status(401).json({error:'Identifiants refusés.'});
       }
-      const check=await auth.checkCredentials(username,password);
+      // Le menu pilote n'envoie que le mot de passe : on cherche le compte admin correspondant.
+      const names=username||!auth.adminUsers().length?[username]:auth.adminUsers().map(u=>u.username);
+      let check;
+      for(const name of names){check=await auth.checkCredentials(name,password);if(check.ok)break;}
       if(!check.ok){
         recordAudit('login-failed',req,{user:username.slice(0,48)});
         return res.status(401).json({error:check.error});

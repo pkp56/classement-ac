@@ -75,7 +75,7 @@ test('mobile : archives visibles et vues événement sans cadre intégré',async
 // La mise à jour du PC est affichée dans Administration, pas dans Plus
   assert.match(b.content.innerHTML,/Mise à jour du PC serveur/);
   b.sandbox.location.hash='#more';await b.listeners.hashchange();
-  assert.doesNotMatch(b.content.innerHTML,/Mise à jour du PC serveur/);assert.match(b.content.innerHTML,/href="#service=admin"/);assert.match(b.content.innerHTML,/Mise à jour du site/);
+  assert.doesNotMatch(b.content.innerHTML,/Mise à jour du PC serveur/);assert.doesNotMatch(b.content.innerHTML,/#service=admin/,'administration cachée sans session admin');
   b.sandbox.location.hash='#service=live';await b.listeners.hashchange();
   assert.match(b.content.innerHTML,/En direct · /);assert.doesNotMatch(b.content.innerHTML,/<iframe/);
   assert.equal(b.nav[2].attrs['aria-current'],'page');

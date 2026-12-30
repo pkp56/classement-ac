@@ -198,7 +198,11 @@ test('reset local : sauvegarde obligatoire avant écriture, métadonnées conser
 
 test('session navigateur réelle : login HTTPS, exclusions protégées CSRF et lecture télémétrie',async t=>{
   const {call}=await server(t);
-  const login=await call('/api/admin/login',{method:'POST',headers:{'content-type':'application/json','x-gdsp-session':'cookie','x-forwarded-proto':'https'},body:'{"username":"staff","password":"test-password-only"}'});
+  const open=cookie=>call('/api/admin/login',{method:'POST',headers:{'content-type':'application/json','x-gdsp-session':'cookie','x-forwarded-proto':'https',cookie},body:'{"username":"staff","password":"test-password-only"}'});
+  assert.equal((await open('')).status,403,'réservé aux pilotes autorisés');
+  // Session d'un pilote autorisé, signée comme par le serveur.
+  const secret=require('node:crypto').createHmac('sha256',require('../tools/events/api').jwtSecret({JWT_SECRET:'test-secret-local-with-enough-characters'})).update('gdsp-commission-voter-v2').digest('hex');
+  const login=await open('__Host-gdsp_voter='+require('jsonwebtoken').sign({role:'voter',driverId:'6842a9f87656',name:'Pikoupok'},secret,{expiresIn:60}));
   assert.equal(login.status,200);const j=await login.json();assert.equal(j.token,undefined);assert.equal(j.authenticated,true);
   const cookie=login.headers.get('set-cookie').split(';')[0];
   const headers={cookie,'x-forwarded-proto':'https','content-type':'application/json'};
