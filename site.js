@@ -2007,13 +2007,15 @@ function eventLinkPill(href,label,icon){
 function renderEventRichText(value){
   const input=String(value??'').replace(/\r\n?/g,'\n');
   // Formes reconnues : [libellé](url), [libellé] <url> (style Discord) et URL seule.
-  const pattern=/\[([^\]\n]{1,120})\]\s*\(?\s*<?(https?:\/\/[^)\s>]+)>?\s*\)?|<?(https?:\/\/[^\s<>"']+)>?/gi;
+  const pattern=/\[([^\]\n]{1,120})\]\s*\(?\s*<?(https?:\/\/[^)\s>]+)>?(?:\s*\))?|<?(https?:\/\/[^\s<>"']+)>?/gi;
   const addText=text=>renderEventFlags(esc(text)).replace(/\n/g,'<br>');
   // Un emoji placé juste avant le lien ferait doublon avec l'icône de la pastille.
   const trimEmoji=text=>text.replace(/[\u{1F000}-\u{1FAFF}\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u{FE0F}\u200D]+\s*$/u,'');
   let html='',offset=0,match;
   while((match=pattern.exec(input))){
-    html+=addText(trimEmoji(input.slice(offset,match.index)));
+    // Des liens qui se suivent restent côte à côte, même écrits sur des lignes séparées.
+    const between=trimEmoji(input.slice(offset,match.index));
+    html+=offset&&!between.trim()?' ':addText(between);
     const label=match[1],raw=match[2]||match[3]||'';
     const href=raw.replace(/[.,!?;:]+$/,'');
     if(!isSafeHttpUrl(href))html+=addText(match[0]);
@@ -2056,6 +2058,21 @@ function getEventGallery(evCtx){
   const ctx=evCtx||eventContext;
   const arr=(ctx&&ctx.data&&Array.isArray(ctx.data.galleryImages))?ctx.data.galleryImages:[];
   return arr.filter(g=>g&&isSafePosterSrc(g.src)).map(g=>({src:g.src.trim(),caption:String(g.caption||'').trim(),filename:String(g.filename||'').trim()}));
+}
+// Accueil d'un événement : le briefing ouvre la colonne de gauche, le règlement celle de droite ; les autres
+// encadrés vont là où les deux colonnes finissent à la même hauteur (hauteurs estimées en pixels).
+function textHeightEstimate(value,perLine){
+  const text=String(value||'').replace(/\]\s*\(?\s*<?https?:\/\/[^\s)>]+>?\s*\)?/g,']');
+  return text.split('\n').reduce((sum,line)=>sum+Math.max(1,Math.ceil(line.length/perLine)),0)*21;
+}
+function balanceEventColumns(left,right,blocks){
+  const list=blocks.filter(b=>b.html),fixed=list.reduce((mask,b,i)=>mask|(b.side==='left'?1<<i:0),0);
+  const gapOf=mask=>Math.abs(list.reduce((gap,b,i)=>gap+(mask&(1<<i)?b.height:-b.height),left.height-right.height));
+  // La disposition habituelle est gardée tant qu'une autre ne fait pas gagner au moins 80 px de vide.
+  let best=fixed,bestGap=gapOf(fixed)-80;
+  for(let mask=0;mask<1<<list.length;mask++)if(gapOf(mask)<bestGap){best=mask;bestGap=gapOf(mask);}
+  const column=(first,onLeft)=>`<div class="ev-stack">${first.html}${list.filter((_,i)=>!!(best&(1<<i))===onLeft).map(b=>b.html).join('')}</div>`;
+  return `<div class="ev-two-col ev-stacks">${column(left,true)}${column(right,false)}</div>`;
 }
 function eventHome(){
   if(backendMulti&&!eventContext)return hub();
@@ -2112,16 +2129,15 @@ function eventHome(){
   }
 
   const sportingRows=eventSportingRules(ev,infoObj,cfg);
-  const infoGridHtml=`<div class="ev-two-col">`
-    +`<div class="panel"><div class="eyebrow">Présentation de l'événement</div><h2 style="margin-top:4px">Briefing &amp; Infos pratiques</h2>`
+  const briefingPanel=`<div class="panel"><div class="eyebrow">Présentation de l'événement</div><h2 style="margin-top:4px">Briefing &amp; Infos pratiques</h2>`
     +`<p class="note" style="font-size:14px;color:#3d4745">${renderEventRichText(infoObj.briefing)}</p>`
     +`<p class="note" style="margin-top:10px"><b>${gdspIcon('calendar')} Rendez-vous :</b> ${renderEventRichText(infoObj.schedule)}</p>`
-    +(linksArr.length?`<div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span class="ev-link-main"><i class="ev-link-ico ${l.tint||''}">${gdspIcon(l.icon)}</i><span>${esc(l.label)}</span></span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div>`:'')
-    +`</div>`
-    +`<div class="panel"><div class="eyebrow">Règlement sportif</div><h2 style="margin-top:4px">Format &amp; Barème</h2>`
+    +`</div>`;
+  const linksPanel=linksArr.length?`<div class="panel"><div class="eyebrow">Accès rapide</div><h2 style="margin-top:4px">Liens utiles</h2><div class="ev-links">${linksArr.map(l=>`<a class="ev-link-item" href="${esc(l.url)}"${l.ext?' target="_blank" rel="noopener"':''}><span class="ev-link-main"><i class="ev-link-ico ${l.tint||''}">${gdspIcon(l.icon)}</i><span>${esc(l.label)}</span></span><small>${esc(l.hint)} ${l.ext?'↗':'→'}</small></a>`).join('')}</div></div>`:'';
+  const rulesPanel=`<div class="panel"><div class="eyebrow">Règlement sportif</div><h2 style="margin-top:4px">Format &amp; Barème</h2>`
     +(ev.data?.eventInfo?.sportingStructured?'':`<p class="note">${renderEventRichText(infoObj.formatText)}</p>`)
     +(sportingRows.length?`<ul class="ev-spec-list">${sportingRows.map(row=>`<li><span>${esc(row.label)}</span><b>${renderEventRichText(row.value)}</b></li>`).join('')}</ul>`:`<p class="note">Aucune ligne de règlement sportif configurée.</p>`)
-    +`</div></div>`;
+    +`</div>`;
 
   const calRows=[];
   rs.forEach((r,idx)=>{
@@ -2173,7 +2189,15 @@ function eventHome(){
     return `<tr><th scope="row">${known?driverFlag(known.id):''}${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
   }).join('')}</tbody></table></div></section>`:'';
   const servicesPanel=serviceEntrants.length?`<section class="panel"><h2>Véhicules de service</h2><p class="note">Ces inscriptions sont conservées mais ne sont pas comptées parmi les engagés : ${serviceEntrants.map(e=>esc(e.name)+' ('+esc(GDSPEntrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'';
-  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${infoGridHtml}<div class="ev-two-col">${calendarPanel}${podiumPanel}</div>${entrantsPanel}${servicesPanel}</div>`;
+  const columns=balanceEventColumns(
+    {html:briefingPanel,height:160+textHeightEstimate(infoObj.briefing,88)},
+    {html:rulesPanel,height:115+sportingRows.reduce((sum,row)=>sum+20+18*Math.ceil((row.label.length+row.value.length)/52),0)},
+    [
+      {html:calendarPanel,side:'left',height:115+62*Math.max(1,calRows.length)},
+      {html:linksPanel,side:'right',height:115+65*linksArr.length},
+      {html:podiumPanel,side:'right',height:270}
+    ]);
+  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${columns}${entrantsPanel}${servicesPanel}</div>`;
 }
 function ahSkinImage(entrant,ctx=eventContext){
   const data=ctx?.data||{},server=data.ahEntrantsServer||data.ahServer;
