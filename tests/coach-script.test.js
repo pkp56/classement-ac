@@ -152,6 +152,10 @@ test('coach, essais : du jeu au bilan, puis face à chaque pilote',async t=>{
   // Une course a suivi : le replay prend le relais.
   assert.equal((await store.report(ME,{since:Date.now()+1000})).status,'none');
   assert.equal((await store.report('inconnu')).status,'none');
+  // Meilleur temps d'essais de chaque pilote, pour la page de l'événement.
+  const near={session:'practice',from:Date.now()-60000,to:Date.now()+60000},times=await store.times({...near,same:(x,y)=>x==='ks_test'&&y==='gp'});
+  assert.deepEqual(times.map(x=>x.id).sort(),[ME,pseudonymizeGuid(OTHER)].sort());assert.ok(times.every(x=>x.best>30000&&x.model==='lola_t290'));
+  assert.equal((await store.times({...near,session:'qualify',same:()=>true})).length,0);
   // Route : réservée au pilote connecté.
   const app=express();let who={ok:false};
   mountCoachRoutes(app,{loadFullEvents:async()=>[],resolvePilotAuth:()=>who,laps:()=>store});

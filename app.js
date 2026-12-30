@@ -2069,6 +2069,14 @@ commissionApi.mountCommissionRoutes(app, {
   checkAdminAuth,
   publicOrigin: req => resolvePublicScriptOrigin(req)
 });
+// Meilleurs temps des essais, sur la page d'un événement sans résultat importé.
+require('./tools/lib/practice-times').createPracticeTimes({
+  loadEvent:loadCommissionEvent,reader:ahPracticeReader,servers:AH_SERVERS,authorize:s=>ahClient.authorize(s,true),
+  coachTimes:({track,layout,type,from,to})=>coachLaps.times({
+    same:(t,l)=>ahPractice.trackKey(t)===ahPractice.trackKey(track)&&ahPractice.norm(l)===ahPractice.norm(layout),
+    session:type==='QUALIFY'?'qualify':'practice',from:Date.parse(from+'T00:00:00'),to:Date.parse(to+'T23:59:59')
+  })
+}).mount(app);
 app.get('/commission',(_req,res)=>{res.set('Cache-Control','no-cache');res.sendFile(path.join(ROOT,'commission.html'));});
 app.get('/commission.html',(req,res)=>res.redirect(301,'/commission'+(req.originalUrl.includes('?')?req.originalUrl.slice(req.originalUrl.indexOf('?')):'')));
 
