@@ -1971,6 +1971,7 @@ function renderEventFlags(escaped){
 // circuit, voiture, ou lien générique.
 function eventLinkIcon(href,label){
   const h=String(href||'').toLowerCase(),l=String(label||'').toLowerCase();
+  if(/\/api\/setups\//.test(h)||/\bsetups?\b/.test(l))return 'download';
   if(/live.?timing/.test(h)||/live.?timing|chronos?/.test(l))return 'stopwatch';
   if(/acstuff\.club|assettohosting\.com\/s\/|\/join\?ip=/.test(h)||/serveur|server/.test(l))return 'server';
   if(/\/championship\/|inscription|register/.test(h+l))return 'ticket';
@@ -2014,6 +2015,8 @@ function eventLinkContext(before){
   return any?norm(any[1]):'';
 }
 function eventLinkPill(href,label,icon){
+  // Setup gardé sur le site : adresse relative, valable aussi si le site change de nom.
+  href=String(href).replace(/^https?:\/\/[^/]+(?=\/api\/setups\/)/i,'');
   icon=icon||eventLinkIcon(href,label);
   return `<a class="ev-link-pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(label||href)}">${gdspIcon(icon)}<span>${renderEventFlags(esc(label||href))}</span></a>`;
 }
@@ -2027,7 +2030,8 @@ function renderEventRichText(value){
   let html='',offset=0,match;
   while((match=pattern.exec(input))){
     // Des liens qui se suivent restent côte à côte, même écrits sur des lignes séparées.
-    const between=trimEmoji(input.slice(offset,match.index));
+    // Un setup suit le nom du circuit : le drapeau écrit juste avant reste.
+    const gap=input.slice(offset,match.index),between=/\/api\/setups\//.test(match[2]||match[3]||'')?gap:trimEmoji(gap);
     html+=offset&&!between.trim()?' ':addText(between);
     const label=match[1],raw=match[2]||match[3]||'';
     const href=raw.replace(/[.,!?;:]+$/,'');
@@ -5394,7 +5398,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=44'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=45'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
