@@ -197,3 +197,12 @@ test('coach, virages : calcul en arrière-plan, gardé sur disque, refait si le 
   assert.equal((await real.get('b-m1-course-1.acreplay')).status,'failed');
   assert.throws(()=>buildCorners(path.join(dir,'b-m1-course-1.acreplay')),/illisible/);
 });
+
+test('coach et sondages : connexion pilote possible dans un navigateur connecté en admin',()=>{
+  // Session admin ouverte : le serveur refuse tout envoi sans jeton CSRF, que seul gdspAuth.fetch ajoute.
+  for(const file of ['coach.js','round-poll-widget.js']){
+    const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../assets',file),'utf8');
+    assert.match(source,/root\.gdspAuth\.fetch\(\.\.\.a\)/,file);
+    assert.doesNotMatch(source,/(?<![.\w])fetch\([^;]*method:'POST'/,file+' : envoi sans jeton admin');
+  }
+});
