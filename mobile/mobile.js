@@ -120,10 +120,18 @@
   // ne s'affiche pas une seconde fois « à venir » et son nom sert d'intitulé à la manche importée.
   // Seules les manches programmées sans résultat (plus de courses prévues que de résultats ce jour-là)
   // restent « à venir ».
+  // Même signe partout dans les formats : « 3 x 20 minutes » ou « 3*20 minutes » → « 3 × 20 minutes ».
+  function cleanFormat(value){
+    return String(value||'').trim().slice(0,100).replace(/(\d)\s*[x*×]\s*(?=\d)/gi,'$1 × ');
+  }
+  // Deux écritures d'un même format ont la même clé : « 1 × 1 heure » et « 1 x 60 min ».
+  function formatKey(value){
+    return cleanFormat(value).toLocaleLowerCase('fr').replace(/(\d+)\s*h(?:eures?)?\s*(\d{2})?(?![\p{L}\d])/gu,(_,h,m)=>(Number(h)*60+Number(m||0))+' min').replace(/(\d)\s*(?:minutes?|mins?|mn)(?![\p{L}])/gu,'$1min').replace(/\s+/g,'');
+  }
   // Format d'un circuit (data.trackFormats « jour|circuit/config »), sinon celui de la manche.
   function roundFormat(data,r){
     const own=data?.trackFormats&&typeof data.trackFormats==='object'?text(data.trackFormats[r.day+'|'+text(r.track).toLowerCase()+'/'+text(r.layout).toLowerCase()]):'';
-    return (own||text(data?.roundFormats?.[r.day])).slice(0,100);
+    return cleanFormat(own||text(data?.roundFormats?.[r.day]));
   }
   // Options d'une manche au choix (3A · Thruxton · 3 × 20 minutes), avec leur état.
   function choiceOptions(data,r){
@@ -318,7 +326,7 @@
   // Formats de manche : ceux du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
   function sportingFormats(ev){
     const data=ev?.data||{},st=data.eventInfo?.sportingStructured||{},seen=new Set(),out=[];
-    const add=v=>{const f=text(v).slice(0,100);if(!f||f==='Aucune'||qualifyingFromFormat(f))return;const k=f.toLocaleLowerCase('fr');if(seen.has(k))return;seen.add(k);out.push(f);};
+    const add=v=>{const f=cleanFormat(text(v));if(!f||f==='Aucune'||qualifyingFromFormat(f))return;const k=formatKey(f);if(seen.has(k))return;seen.add(k);out.push(f);};
     (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(add);
     for(const map of [data.roundFormats,data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(add);
     return out.slice(0,8);
