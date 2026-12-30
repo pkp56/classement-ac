@@ -325,35 +325,39 @@ function nextRound(events, name, races, today) {
   };
 }
 
-function coachFor(allEvents, id, { now = Date.now(), name = '' } = {}) {
+/** Bilan du pilote, et les courses officielles de sa dernière soirée avec le nom de leur replay. */
+function coachWithRaces(allEvents, id, { now = Date.now(), name = '' } = {}) {
   const events = visibleEvents(allEvents), races = [];
   for (const ev of events) {
     if (!(eventGlobalWeight(ev) > 0)) continue;
     const data = ev.data || {}, minPct = ev.points_config?.minPercentDistance ?? 0.75;
     for (const [ri, rd] of groupSessionsByDate(Array.isArray(data.sessions) ? data.sessions : []).entries()) rd.sessions.forEach((session, si) => {
       if (session.type !== 'RACE' || !(session.results || []).some(r => r && r.id === id)) return;
-      races.push({ ev, day: rd.date, ts: Date.parse(session.date) || rd.ts, session, sorted: sortSessionForPerf(session, ri, si, data.penMap || {}, minPct).filter(r => !r.comDNS) });
+      races.push({ replay: `${ev.slug}-m${ri + 1}-course-${rd.sessions.slice(0, si).filter(s => s.type === 'RACE').length + 1}.acreplay`, ev, day: rd.date, ts: Date.parse(session.date) || rd.ts, session, sorted: sortSessionForPerf(session, ri, si, data.penMap || {}, minPct).filter(r => !r.comDNS) });
     });
   }
   races.sort((a, b) => a.ts - b.ts);
   const analyzed = races.map(r => ({ ...r, report: analyzeRace({ session: r.session, sorted: r.sorted, id }) })).filter(r => r.report && r.report.laps > 0);
   const today = new Date(now).toISOString().slice(0, 10), next = nextRound(events, name, analyzed.map(r => r.report), today);
-  if (!analyzed.length) return { empty: true, next };
+  if (!analyzed.length) return { coach: { empty: true, next }, races: [] };
   const days = [];
   for (const r of analyzed) {
     const last = days[days.length - 1];
-    if (last && last.slug === r.ev.slug && last.day === r.day) last.races.push(r.report);
-    else days.push({ slug: r.ev.slug, event: r.ev.name, day: r.day, races: [r.report] });
+    if (last && last.slug === r.ev.slug && last.day === r.day) { last.races.push(r.report); last.official.push({ replay: r.replay, session: r.session }); }
+    else days.push({ slug: r.ev.slug, event: r.ev.name, day: r.day, races: [r.report], official: [{ replay: r.replay, session: r.session }] });
   }
   const label = trackLabel(events), day = days[days.length - 1], before = days[days.length - 2], notebook = createNotebook(id);
   let goals = [];
   for (const d of days) goals = goalsFor(d.races).map(g => { const advice = notebook(g.key, d.races); return { ...g, how: advice.text, code: advice.code }; });
   const review = before ? goalsFor(before.races).map(g => ({ title: g.title, met: GOALS[g.key].met(day.races) })).filter(g => g.met != null) : [];
-  return {
+  const coach = {
     day: { date: day.day, event: day.event, slug: day.slug, track: label(day.races[day.races.length - 1].track) },
     ...headline(day.races, goals), goals, review, reviewDay: before?.day || '', exercise: exercise(day.races), next, races: day.races,
     follow: analyzed.slice(-FOLLOW_RACES).map(({ report: r, day: d }) => ({ day: d, track: label(r.track), position: r.position, count: r.count, out: r.out, start: r.start, consistency: r.consistency, fieldConsistency: r.fieldConsistency, incidentLoss: r.laps >= 4 ? r.incidentLoss : null }))
   };
+  return { coach, races: day.official };
 }
 
-module.exports = { coachFor, analyzeRace, goalsFor, visibleEvents, nextRound };
+const coachFor = (events, id, options) => coachWithRaces(events, id, options).coach;
+
+module.exports = { coachFor, coachWithRaces, analyzeRace, goalsFor, visibleEvents, nextRound };

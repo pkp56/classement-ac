@@ -81,7 +81,80 @@
     // Une seule carte par sujet : la course où il y a le plus à apprendre.
     const pick=score=>c.races.map((r,i)=>[r,i,score(r)]).filter(x=>x[2]!=null).sort((a,b)=>b[2]-a[2]||b[1]-a[1])[0];
     const s=pick(r=>r.sectors?-r.incidentLoss:null),l=pick(r=>r.lapLosses.length?r.incidentLoss:null);
-    return `<div class="coach-intro"><div class="coach-eye">Bilan du ${dayText(c.day.date)} · ${esc(c.day.track)} · ${esc(c.day.event)}</div><h2>${esc(c.title)}</h2><p>${esc(c.summary)}</p></div>${goalsView(c)}<div class="coach-grid">${reviewView(c)}${s?sectorsView(s[0],label(s[1])):''}${l?lapsView(l[0],label(l[1])):''}${potentialView(c)}${followView(c)}</div><p class="coach-note">Calculé automatiquement à partir des résultats importés, sans effet sur les classements. Les secteurs n’existent que sur les courses récentes.</p>`;
+    return `<div class="coach-intro"><div class="coach-eye">Bilan du ${dayText(c.day.date)} · ${esc(c.day.track)} · ${esc(c.day.event)}</div><h2>${esc(c.title)}</h2><p>${esc(c.summary)}</p></div>${goalsView(c)}<div class="coach-grid">${reviewView(c)}${s?sectorsView(s[0],label(s[1])):''}${l?lapsView(l[0],label(l[1])):''}${potentialView(c)}${followView(c)}</div><div data-coach-corners></div><p class="coach-note">Calculé automatiquement à partir des résultats importés, sans effet sur les classements. Les secteurs n’existent que sur les courses récentes.</p>`;
+  }
+  // ── Virage par virage : tiré du replay de la course ──────────────
+  const ME='#b8402c',OTHER='#1b7fb0',INK='#102a32',MUTED='#56625f';
+  const level=loss=>loss>=.1?'is-bad':loss>=.03?'is-mid':'is-ok';
+  const s2=v=>num(v)+' s';
+  function cornerMap(r){
+    const W=640,H=420,P=36,xs=r.path.map(p=>p[0]),zs=r.path.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs);
+    const k=Math.min((W-2*P)/((x1-x0)||1),(H-2*P)/((z1-z0)||1)),h=Math.round((z1-z0)*k+2*P),dx=(W-(x1-x0)*k)/2,n=r.path.length;
+    const at=m=>{const p=r.path[Math.max(0,Math.min(n-1,Math.round(m/r.pathStep)))];return [(p[0]-x0)*k+dx,(p[1]-z0)*k+P];};
+    const line=(a,b)=>{let d='';for(let m=a;m<=b;m+=r.pathStep)d+=(d?'L':'M')+at(m).map(v=>v.toFixed(1)).join(' ');return d;};
+    const zones=r.corners.map(c=>`<path class="${level(c.loss)}" d="${line(...c.zone)}"></path>`).join('');
+    const marks=r.corners.map(c=>{
+      const a=at(c.apex-40),p=at(c.apex),b=at(c.apex+40);let nx=p[0]-(a[0]+b[0])/2,ny=p[1]-(a[1]+b[1])/2;const l=Math.hypot(nx,ny)||1;
+      const x=Math.max(16,Math.min(W-16,p[0]+nx/l*32)),y=Math.max(16,Math.min(h-16,p[1]+ny/l*32));
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"></circle><text x="${x.toFixed(1)}" y="${(y+6).toFixed(1)}">${c.n}</text>`;}).join('');
+    const [sx,sy]=at(0),worst=[...r.corners].filter(c=>c.loss>=.1).map(c=>c.n);
+    return `<svg class="coach-map" viewBox="0 0 ${W} ${h}" role="img" aria-label="Tracé du circuit. ${worst.length?'Virages les plus coûteux : '+worst.join(', '):'Aucun virage vraiment coûteux'}"><path class="is-track" d="${line(0,r.length)}Z"></path>${zones}<circle class="is-start" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6"></circle>${marks}</svg>`;
+  }
+  const CW=360,CH=196,CL=32,CR=8,CT=20,CB=20;
+  function cornerScale(c){
+    const all=[...c.me.speed,...c.other.speed],lo=Math.floor((Math.min(...all)-3)/20)*20,hi=Math.ceil((Math.max(...all)+1)/20)*20,n=c.me.speed.length;
+    return {lo,hi,n,x:i=>CL+i/Math.max(1,n-1)*(CW-CL-CR),y:v=>CT+(hi-v)/(hi-lo)*(CH-CT-CB)};
+  }
+  function cornerChart(c){
+    const s=cornerScale(c),ax=s.x((c.apex-c.from)/c.step);let grid='';
+    const every=s.hi-s.lo>120?40:20;
+    for(let v=s.lo;v<=s.hi;v+=every)grid+=`<line x1="${CL}" x2="${CW-CR}" y1="${s.y(v)}" y2="${s.y(v)}" stroke="#ddd0b6"></line><text x="${CL-5}" y="${s.y(v)+4}" text-anchor="end">${v}</text>`;
+    const curve=(t,col)=>`<path d="${t.speed.map((v,i)=>(i?'L':'M')+s.x(i).toFixed(1)+' '+s.y(v).toFixed(1)).join('')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"></path>`;
+    const strip=(t,col,y,name)=>{
+      const runs=(flags,op)=>[...flags.matchAll(/1+/g)].map(m=>`<rect x="${s.x(m.index).toFixed(1)}" y="${y}" width="${Math.max(2,s.x(Math.min(s.n-1,m.index+m[0].length))-s.x(m.index)).toFixed(1)}" height="10" fill="${col}" fill-opacity="${op}"></rect>`).join('');
+      return `<text x="${CL}" y="${y-4}" fill="${INK}">${esc(name)}</text><rect x="${CL}" y="${y}" width="${CW-CL-CR}" height="10" fill="#e9dfc9"></rect>${runs(t.lift,.35)}${runs(t.brake,1)}`;};
+    return `<svg class="coach-curve" viewBox="0 0 ${CW} ${CH+62}" role="img" aria-label="Vitesse dans le virage ${c.n} : toi et ${esc(c.rival)}"><text x="${CL}" y="11">Vitesse (km/h)</text>${grid}${curve(c.other,OTHER)}${curve(c.me,ME)}<line x1="${ax.toFixed(1)}" x2="${ax.toFixed(1)}" y1="${CT}" y2="${CH-CB}" stroke="${MUTED}" stroke-dasharray="3 3"></line><text x="${ax.toFixed(1)}" y="${CH-5}" text-anchor="middle">milieu du virage</text>${strip(c.me,ME,CH+18,'Toi')}${strip(c.other,OTHER,CH+48,c.rival)}<line class="coach-cursor" y1="${CT}" y2="${CH+58}" stroke="${INK}" visibility="hidden"></line></svg>`;
+  }
+  const key=(c,t)=>`<span><i style="background:${c}"></i>${t}</span>`;
+  const cornerLegend=c=>key(ME,'Toi')+key(OTHER,esc(c.rival));
+  function cornerCard(c,i){
+    return `<article class="coach-panel" data-corner-card="${i}"><div class="coach-corner-head"><span class="coach-eye">Priorité ${i+1} · Virage ${c.n}</span><b>+${s2(c.loss)}</b></div><h3>${esc(c.title)}</h3><div class="coach-key" data-corner-key>${cornerLegend(c)}</div>${cornerChart(c)}<p>${esc(c.why)}</p><div class="coach-exercise"><div class="coach-eye">À essayer</div><p title="Conseil ${esc(c.code)}">${esc(c.how)}</p></div></article>`;
+  }
+  const CORNER_NOTES={failed:'le replay de cette course n’a pas pu être lu.',mismatch:'le replay ne correspond pas aux résultats de cette course.',short:'il faut au moins trois tours réguliers dans la course.',unsure:'ta connexion a trop sauté pendant cette course, tes mesures ne sont pas sûres.',alone:'il n’y a personne à qui te comparer sur cette course.',none:'il apparaîtra quand le replay de la course sera sur le site.'};
+  function cornersView(races,course){
+    const ready=(races||[]).filter(r=>r.status==='ready');
+    if(!ready.length){const why=(races||[]).map(r=>r.status).find(s=>s!=='none')||'none';return `<p class="coach-note"><b>Virage par virage :</b> ${CORNER_NOTES[why]||CORNER_NOTES.failed}</p>`;}
+    const r=ready.find(x=>x.course===course)||ready[ready.length-1],top=r.cards.reduce((s,c)=>s+c.loss,0),max=Math.max(...r.corners.map(c=>c.loss),.05),nums=r.cards.map(c=>c.n).sort((a,b)=>a-b);
+    const pick=ready.length>1?`<div class="coach-pick" role="group" aria-label="Choisir la course">${ready.map(x=>`<button type="button" data-corner-race="${x.course}" aria-pressed="${x===r}">Course ${x.course}</button>`).join('')}</div>`:'';
+    const title=!nums.length?'Tu es au niveau des meilleurs dans tous les virages.':nums.length===1?`Un virage te coûte ${s2(top)} par tour.`:`${nums.length===2?'Deux':'Trois'} virages te coûtent ${s2(top)} par tour.`;
+    // Long circuit : seulement les virages les plus coûteux, dans l'ordre du tour.
+    const rows=r.corners.length<=12?r.corners:[...r.corners].sort((a,b)=>b.loss-a.loss).slice(0,12).sort((a,b)=>a.n-b.n);
+    const list=rows.map(c=>`<li><b>${c.n}</b><div><span>${c.loss>=.005?`+${s2(c.loss)} sur ${esc(c.rival)}`:'personne n’est plus rapide'}</span><i><span class="${level(c.loss)}" style="width:${Math.round(c.loss/max*100)}%"></span></i></div></li>`).join('');
+    const gain=r.bestLap==null?0:r.bestLap-r.ideal;
+    const ideal=r.bestLap==null?'':`<section class="coach-ideal"><div><div class="coach-eye">Ton tour idéal par virage</div><strong>${lapTime(r.ideal)}</strong></div><p>C’est ton meilleur passage dans chaque virage, mis bout à bout. C’est plus précis que par secteur. Ton meilleur tour de la course est ${lapTime(r.bestLap)}.${gain>=50?` Tu as donc déjà ${sec(gain)} de mieux dans les mains.`:''}</p></section>`;
+    const out=r.unsure.length?` ${esc(r.unsure.join(', '))} : pas de comparaison, la connexion rend les mesures peu sûres.`:'';
+    return `<section class="coach-corners"><div class="coach-intro"><div class="coach-eye">Virage par virage · course ${r.course}</div><h2>${title}</h2><p>Sur tes ${r.laps} tours réguliers, tu es comparé au pilote le plus rapide de chaque virage. En tout, il y a ${s2(r.total)} à gagner par tour.</p>${pick}</div>
+      <div class="coach-corner-top"><section class="coach-panel"><h3>Où tu perds du temps</h3>${cornerMap(r)}<div class="coach-key is-wide"><span><i class="is-bad"></i>0,10 s ou plus</span><span><i class="is-mid"></i>0,03 à 0,10 s</span><span><i class="is-ok"></i>presque rien</span></div></section><section class="coach-panel"><h3>${rows.length<r.corners.length?`Les ${rows.length} virages les plus coûteux`:'Temps perdu par virage'}</h3><ol class="coach-corner-list">${list}</ol></section></div>
+      ${r.cards.length?`<div class="coach-key is-wide"><b>Sous les courbes :</b><span><i style="background:${INK}"></i>frein</span><span><i style="background:#a6b0ae"></i>accélérateur lâché</span></div><div class="coach-corner-cards">${r.cards.map(cornerCard).join('')}</div>`:''}${ideal}
+      <p class="coach-note">Mesuré dans le replay de la course. Les numéros suivent l’ordre du tour et peuvent différer des noms officiels. En ligne, le jeu dit si un pilote freine, pas avec quelle force.${out}</p></section>`;
+  }
+  function bindCorners(host,races){
+    const draw=course=>{
+      host.innerHTML=cornersView(races,course);
+      const ready=races.filter(r=>r.status==='ready'),r=ready.find(x=>x.course===course)||ready[ready.length-1];
+      for(const b of host.querySelectorAll('[data-corner-race]'))b.addEventListener('click',()=>{const n=Number(b.getAttribute('data-corner-race'));draw(n);host.querySelector(`[data-corner-race="${n}"]`)?.focus();});
+      for(const card of host.querySelectorAll('[data-corner-card]')){
+        const c=r.cards[Number(card.getAttribute('data-corner-card'))],svg=card.querySelector('.coach-curve'),cursor=svg.querySelector('.coach-cursor'),legend=card.querySelector('[data-corner-key]'),s=cornerScale(c);
+        const move=e=>{
+          const box=svg.getBoundingClientRect(),x=(e.clientX-box.left)/box.width*CW,i=Math.max(0,Math.min(s.n-1,Math.round((x-CL)/(CW-CL-CR)*(s.n-1)))),d=c.from+i*c.step-c.apex;
+          cursor.setAttribute('x1',s.x(i));cursor.setAttribute('x2',s.x(i));cursor.setAttribute('visibility','visible');
+          legend.innerHTML=key(ME,`Toi <b>${Math.round(c.me.speed[i])}</b>`)+key(OTHER,`${esc(c.rival)} <b>${Math.round(c.other.speed[i])}</b>`)+`<span>${Math.abs(d)<c.step?'au milieu':`${Math.abs(d)} m ${d<0?'avant':'après'}`}</span>`;
+        };
+        svg.addEventListener('pointermove',move);svg.addEventListener('pointerdown',move);
+        svg.addEventListener('pointerleave',()=>{cursor.setAttribute('visibility','hidden');legend.innerHTML=cornerLegend(c);});
+      }
+    };
+    draw();
   }
   const loginView=(typed,error)=>`<section class="coach-panel coach-login"><div><div class="coach-eye">Réservé aux pilotes GDSP</div><h3>Connecte-toi pour voir ton coach</h3></div><p>Ton bilan de course, tes objectifs pour la prochaine manche et ton suivi.</p><form><label>Nom de pilote<input name="name" required maxlength="100" autocomplete="nickname" value="${esc(typed?.name)}"></label><label>SteamID64 (17 chiffres)<input name="steamId" required maxlength="120" inputmode="numeric" autocomplete="off" placeholder="7656119…" value="${esc(typed?.steamId)}"></label><button type="submit">Se connecter</button></form>${error?`<p class="coach-error" role="alert">${esc(error)}</p>`:''}<small>Ton nom comme dans les résultats. Ton SteamID64 se trouve dans Steam : clic sur ton pseudo en haut à droite, puis « Détails du compte ».</small></section>`;
 
@@ -107,6 +180,21 @@
         }catch(err){if(alive())login({name,steamId},err.message||'Connexion impossible.');}
       });
     }
+    // Le premier affichage après l'envoi d'un replay attend la fin du calcul (quelques secondes).
+    async function corners(host){
+      if(!host)return;
+      for(let tries=0;tries<40&&host.isConnected!==false;tries++){
+        try{
+          const r=await fetch('/api/coach/corners',{credentials:'same-origin',cache:'no-store'}),j=await r.json().catch(()=>({}));
+          if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+          if(!j.authenticated)return;
+          if(!j.races.some(x=>x.status==='building'))return bindCorners(host,j.races);
+          host.innerHTML='<p class="coach-note" role="status"><b>Virage par virage :</b> le coach lit le replay de ta course…</p>';
+        }catch(e){host.innerHTML=`<p class="coach-note">${esc(e.message)}</p>`;return;}
+        await new Promise(done=>setTimeout(done,3000));
+      }
+      host.innerHTML='<p class="coach-note"><b>Virage par virage :</b> le calcul est long. Reviens dans quelques minutes.</p>';
+    }
     async function load(){
       box.innerHTML='<p role="status">Le coach analyse tes courses…</p>';
       try{
@@ -117,6 +205,7 @@
         const out=`<div class="coach-session"><span>Connecté : <b>${esc(j.pilot.name)}</b></span><button type="button" data-coach-logout>Changer de pilote</button></div>`;
         const mine=j.pilot.id===id;
         box.innerHTML=out+(mine?coachView(j.coach):`<section class="coach-panel"><p>Cette fiche n’est pas la tienne : le coach ne montre que ton propre bilan.</p><button type="button" class="coach-open" data-coach-open>Ouvrir mon coach</button></section>`);
+        if(mine)corners(box.querySelector('[data-coach-corners]'));
         box.querySelector('[data-coach-logout]').addEventListener('click',async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}if(alive())load();});
         box.querySelector('[data-coach-open]')?.addEventListener('click',()=>{rememberTab(j.pilot.id);opts.openDriver?.(j.pilot.id);});
       }catch(e){
@@ -133,7 +222,7 @@
     for(const t of tabs)t.addEventListener('click',()=>show(t.getAttribute('data-coach-tab')==='coach'));
     if(!box.hidden)load();
   }
-  const api={wrap,mount,coachView,loginView};
+  const api={wrap,mount,coachView,cornersView,loginView};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.GDSPCoach=api;
 })(typeof globalThis==='object'?globalThis:this);

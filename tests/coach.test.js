@@ -134,3 +134,66 @@ test('coach : le conseil change d’une course à l’autre et reste le même en
   // Sans secteurs, pas de conseil qui parle d'un secteur.
   for(const seed of ['a','b','c','d','e'])assert.notEqual(createNotebook(seed)('pace',[{sectors:null}]).code,'V2');
 });
+
+// Circuit de 1 200 m avec deux virages (creux de vitesse à 400 et 900 m), une image toutes les 20 ms.
+const {analyzeCars,speedDips,createCornerStore,buildCorners}=require('../tools/coach/corners');
+const {cornersFor,lapError}=require('../tools/coach/corner-advice');
+function drive({laps=6,slow=[80,60],brakes=[true,true],jump=0}={}){
+  const R=1200/(2*Math.PI),out=[];let s=1100,clock=20000;
+  for(let lap=0;lap<=laps+1;){
+    const near=[400,900].map(a=>Math.abs(s-a)),k=near[0]<near[1]?0:1,d=[400,900][k]-s,pull=Math.max(0,1-Math.abs(d)/100),v=130-(130-slow[k])*pull,off=pull>0&&d>0;
+    const a=s/R,wobble=jump&&out.length%40<3?jump:0;
+    out.push(R*Math.cos(a)+wobble,R*Math.sin(a),v,off?0:1,off&&brakes[k]&&d>20?1:0,clock);
+    s+=v/3.6*.02;clock+=20;if(s>=1200){s-=1200;clock=0;lap++;}
+  }
+  return Float32Array.from(out);
+}
+const driven=specs=>analyzeCars(specs.map(({name,...o})=>({name,data:drive(o)})),20);
+const officialOf=(data,ids)=>({results:data.cars.map(c=>({id:ids[c.name],name:c.name})),laps:data.cars.flatMap(c=>[c.laps[0]+9000,...c.laps].map(time=>({id:ids[c.name],time})))});
+
+test('coach, virages : trouvés tout seuls, tours exacts et conseil selon les pédales',()=>{
+  const data=driven([{name:'Moi',slow:[80,60]},{name:'Vite',slow:[90,60],brakes:[false,true]},{name:'Lent',slow:[70,55]}]);
+  assert.equal(data.corners.length,2);
+  assert.ok(Math.abs(data.corners[0].apex-400)<8&&Math.abs(data.corners[1].apex-900)<8,JSON.stringify(data.corners));
+  const session=officialOf(data,{Moi:'m',Vite:'v',Lent:'l'}),me=cornersFor(data,session,'m');
+  assert.equal(me.status,'ready');assert.equal(me.field,3);
+  assert.deepEqual(me.cards.map(c=>[c.n,c.rival,c.code]),[[1,'Vite','T1']]);
+  assert.match(me.cards[0].why,/90 km\/h au plus lent, toi à 80/);
+  assert.ok(Math.abs(me.ideal-me.bestLap)<=25,`${me.ideal} ${me.bestLap}`);
+  assert.equal(cornersFor(data,session,'v').cards.length,0);
+  assert.equal(cornersFor(data,session,'absent').status,'short');
+  // Résultats d'une autre course : aucune mesure affichée.
+  assert.equal(cornersFor(data,{...session,laps:session.laps.map(l=>({...l,time:l.time+2000}))},'m').status,'mismatch');
+  const html=widget.cornersView([{course:1,...me}]);
+  assert.match(html,/Un virage te coûte/);assert.match(html,/Essaie sans le frein/);assert.doesNotMatch(html,/NaN|undefined/);
+  assert.match(widget.cornersView([{course:1,...cornersFor(data,session,'v')}]),/au niveau des meilleurs/);
+});
+
+test('coach, virages : une connexion qui saute n’est pas comparée',()=>{
+  const data=driven([{name:'Moi'},{name:'<b>Saute</b>',slow:[95,75]},{name:'Vite',slow:[90,60]}]),session=officialOf(data,{Moi:'m','<b>Saute</b>':'s',Vite:'v'});
+  let n=0;session.laps.forEach(l=>{if(l.id==='s')l.time+=[150,-150][n++%2];});
+  const me=cornersFor(data,session,'m');
+  assert.deepEqual(me.unsure,['<b>Saute</b>']);assert.ok(me.corners.every(c=>c.rival==='Vite'));
+  assert.equal(cornersFor(data,session,'s').status,'unsure');
+  assert.doesNotMatch(widget.cornersView([{course:1,...me}]),/<b>Saute/);
+  assert.equal(lapError([70000,71000,72000],[80000,70010,71010,72010]),10);
+  assert.deepEqual(speedDips([...Array(50).fill(100),98,97,96,...Array(50).fill(100)]),[],'petit ralentissement ignoré');
+});
+
+test('coach, virages : calcul en arrière-plan, gardé sur disque, refait si le replay change',async t=>{
+  const fs=require('node:fs'),path=require('node:path'),dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'coach-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let runs=0;const make=()=>createCornerStore({dir,compute:async()=>({corners:[],cars:[],run:++runs}),log(){}}),store=make(),file=path.join(dir,'a-m1-course-1.acreplay');
+  assert.equal((await store.get('a-m1-course-1.acreplay')).status,'none');
+  fs.writeFileSync(file,'x');
+  const states=await Promise.all([store.get('a-m1-course-1.acreplay'),store.get('a-m1-course-1.acreplay')]);
+  assert.deepEqual(states.map(s=>s.status),['building','building']);
+  await store.build('a-m1-course-1.acreplay');const kept=runs;
+  assert.equal((await make().get('a-m1-course-1.acreplay')).status,'ready');assert.equal(runs,kept);
+  fs.writeFileSync(file,'xyz');assert.equal((await store.get('a-m1-course-1.acreplay')).status,'building');
+  // Vrai calcul, vrai fil séparé, sur un fichier qui n'est pas un replay : échec propre, sans boucle.
+  await store.build('a-m1-course-1.acreplay');
+  const real=createCornerStore({dir,log(){}});fs.writeFileSync(path.join(dir,'b-m1-course-1.acreplay'),'pas un replay');
+  await assert.rejects(real.build('b-m1-course-1.acreplay'),/illisible/);
+  assert.equal((await real.get('b-m1-course-1.acreplay')).status,'failed');
+  assert.throws(()=>buildCorners(path.join(dir,'b-m1-course-1.acreplay')),/illisible/);
+});

@@ -79,6 +79,12 @@ valeurs, pour les serveurs déjà configurés :
 - Routes : `GET /api/replays/:name/positions.json` (publique, `ETag`/304, fichier dérivé reconstruit si le replay est plus récent). Analyse impossible (fichier tronqué, corrompu) → `422` avec un message, jamais de fausses positions.
 - Le tracé vient du `fast_lane.ai` du circuit installé sur le serveur (`AC_CONTENT_ROOTS`) ; s'il est absent, seuls les déplacements sont affichés, avec un message.
 
+### « Virage par virage » (onglet Mon coach)
+
+- Le même replay sert au coach : `tools/coach/corners.js` lit chaque voiture dans un fil séparé, retrouve les tours et les virages, et garde le résultat dans `<nom>.corners.json` (dossier `REPLAY_DIR`). Le calcul se fait après l'envoi du replay, ou à la première visite.
+- `GET /api/coach/corners` (pilote connecté) compare ses passages au plus rapide de chaque virage. Un pilote dont les tours du replay s'écartent des tours officiels (connexion instable) n'est pas comparé.
+- En ligne, le frein des autres pilotes n'est connu que « appuyé » ou « relâché ».
+
 ## Développement et vérification
 
 - L’accueil GDSP est la page d’entrée ; les résultats s’ouvrent depuis l’onglet **Résultats**.
