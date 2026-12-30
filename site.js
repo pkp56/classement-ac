@@ -2075,12 +2075,20 @@ function textHeightEstimate(value,perLine){
 }
 function balanceEventColumns(left,right,blocks){
   const list=blocks.filter(b=>b.html),fixed=list.reduce((mask,b,i)=>mask|(b.side==='left'?1<<i:0),0);
-  const gapOf=mask=>Math.abs(list.reduce((gap,b,i)=>gap+(mask&(1<<i)?b.height:-b.height),left.height-right.height));
+  // Écart de hauteur entre les colonnes : positif quand celle de gauche dépasse.
+  const gapOf=mask=>list.reduce((gap,b,i)=>gap+(mask&(1<<i)?b.height:-b.height),left.height-right.height);
   // La disposition habituelle est gardée tant qu'une autre ne fait pas gagner au moins 80 px de vide.
-  let best=fixed,bestGap=gapOf(fixed)-80;
-  for(let mask=0;mask<1<<list.length;mask++)if(gapOf(mask)<bestGap){best=mask;bestGap=gapOf(mask);}
+  let best=fixed,bestGap=Math.abs(gapOf(fixed))-80;
+  for(let mask=0;mask<1<<list.length;mask++)if(Math.abs(gapOf(mask))<bestGap){best=mask;bestGap=Math.abs(gapOf(mask));}
   const column=(first,onLeft)=>`<div class="ev-stack">${first.html}${list.filter((_,i)=>!!(best&(1<<i))===onLeft).map(b=>b.html).join('')}</div>`;
-  return `<div class="ev-two-col ev-stacks">${column(left,true)}${column(right,false)}</div>`;
+  return {gap:gapOf(best),html:`<div class="ev-two-col ev-stacks">${column(left,true)}${column(right,false)}</div>`};
+}
+// Briefing trop long pour être équilibré par les autres encadrés : il passe sur toute la largeur, en deux colonnes de texte.
+function eventHomeColumns({briefing,rules,links,podium,calendar}){
+  const others=[calendar,links,podium].filter(b=>b&&b.html),plan=balanceEventColumns(briefing,rules,others);
+  if(plan.gap<=300||!others.length)return plan.html;
+  const [first,...rest]=links.html?[links,podium,calendar]:[podium,calendar];
+  return `<div class="ev-briefing-wide">${briefing.html}</div>`+balanceEventColumns(rules,first,rest.filter(Boolean)).html;
 }
 function eventHome(){
   if(backendMulti&&!eventContext)return hub();
@@ -2166,10 +2174,12 @@ function eventHome(){
   });
   plannedExtras.forEach((p,idx)=>{
     const mNum=rs.length+idx+1;
-    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${p.format?esc(p.format)+' · ':''}${p.choice&&!p.choice.chosen?'Au choix des pilotes':'Programmée'}</span><div class="muted" style="margin-top:2px">${date(p.date)}</div>${roundChoiceChips(p.choice,ev)}${roundPollSlot(p.choice,ev)}</div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div></div>`);
+    calRows.push(`<div class="ev-cal-row"><div class="ev-cal-num">M${mNum}</div><div><b>${roundNameFor(p.date,ev)?esc(roundNameFor(p.date,ev))+'</b> <span class="muted">· '+esc(p.track)+'</span><b>':esc(p.track)}</b> &nbsp; <span class="muted">· ${p.format?esc(p.format)+' · ':''}${p.choice&&!p.choice.chosen?'Au choix des pilotes':'Programmée'}</span><div class="muted" style="margin-top:2px">${date(p.date)}</div>${roundChoiceChips(p.choice,ev)}</div><div><span class="tag" style="background:#efe6d0;color:#6d726c">À VENIR</span></div>${roundPollSlot(p.choice,ev)}</div>`);
   });
 
-  const calendarPanel=`<div class="panel"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div>${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
+  // Un long calendrier prend toute la largeur, sous les colonnes, avec ses manches sur deux colonnes.
+  const wideCalendar=calRows.length>4||plannedExtras.some(p=>p.choice);
+  const calendarPanel=`<div class="panel${wideCalendar?' ev-cal-wide':''}"><div class="eyebrow">Programme de la saison</div><h2 style="margin-top:4px">Calendrier des manches</h2>${calRows.length?`<div class="ev-cal-list">${calRows.join('')}</div>`:`<p class="note">Aucune manche programmée ou importée pour l'instant.</p>`}</div>`;
 
   const isArchived=ev.kind==='archive';
   let podiumPanel='';
@@ -2197,15 +2207,14 @@ function eventHome(){
     return `<tr><th scope="row">${known?driverFlag(known.id):''}${esc(d.name)}</th><td>${d.team?esc(d.team):'<span class="ev-entrants-empty">Non renseignée</span>'}</td><td class="ev-entrants-livery-cell">${liveryCell}</td></tr>`;
   }).join('')}</tbody></table></div></section>`:'';
   const servicesPanel=serviceEntrants.length?`<section class="panel"><h2>Véhicules de service</h2><p class="note">Ces inscriptions sont conservées mais ne sont pas comptées parmi les engagés : ${serviceEntrants.map(e=>esc(e.name)+' ('+esc(GDSPEntrantRoles.serviceRole(e))+')').join(', ')}. Les résultats et classements restent inchangés.</p></section>`:'';
-  const columns=balanceEventColumns(
-    {html:briefingPanel,height:160+textHeightEstimate(infoObj.briefing,88)},
-    {html:rulesPanel,height:115+sportingRows.reduce((sum,row)=>sum+20+18*Math.ceil((row.label.length+row.value.length)/52),0)},
-    [
-      {html:calendarPanel,side:'left',height:115+62*Math.max(1,calRows.length)},
-      {html:linksPanel,side:'right',height:115+65*linksArr.length},
-      {html:podiumPanel,side:'right',height:270}
-    ]);
-  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${columns}${entrantsPanel}${servicesPanel}</div>`;
+  const columns=eventHomeColumns({
+    briefing:{html:briefingPanel,height:160+textHeightEstimate(infoObj.briefing,88)},
+    rules:{html:rulesPanel,height:115+sportingRows.reduce((sum,row)=>sum+20+18*Math.ceil((row.label.length+row.value.length)/52),0)},
+    links:{html:linksPanel,side:'right',height:115+65*linksArr.length},
+    podium:{html:podiumPanel,side:'right',height:270},
+    calendar:wideCalendar?null:{html:calendarPanel,side:'left',height:115+62*Math.max(1,calRows.length)}
+  });
+  return `<div class="ev-home-wrap"><div class="ev-home-poster">${posterBlock}${adminPosterHint}</div>${kpisHtml}${columns}${wideCalendar?calendarPanel:''}${entrantsPanel}${servicesPanel}</div>`;
 }
 function ahSkinImage(entrant,ctx=eventContext){
   const data=ctx?.data||{},server=data.ahEntrantsServer||data.ahServer;
@@ -5380,7 +5389,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=41'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=42'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
