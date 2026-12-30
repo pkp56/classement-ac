@@ -915,8 +915,8 @@ function renderCoachLaps(){
   const journal=(d?.journal||[]).map(x=>`<tr><td>${esc(when(x.at))}</td><td><b>${esc(x.name||'—')}</b></td><td>${what(x)}</td><td>${esc(x.track||'—')}</td></tr>`);
   return `<p><button type="button" class="btn secondary small" onclick="loadCoachLaps()" ${st.loading?'disabled':''}>${st.loading?'Chargement…':d?'Actualiser':'Voir les tours reçus'}</button></p>`
     +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
-    +(d?`<h3>Derniers messages du jeu</h3>`+(journal.length?table(['Reçu (Paris)','Pilote','Message','Circuit'],journal):`<p class="note">Aucun message depuis le dernier démarrage du site. Si un pilote est en piste, le serveur de jeu ne lui envoie pas le script.</p>`)
-      +`<h3>Tours gardés</h3>`+(pilots.length?table(['Pilote','Circuit','Voiture','Tours gardés','Meilleur','Dernier (Paris)'],pilots)+(d.total>pilots.length?`<p class="note">Les ${pilots.length} plus récents sur ${d.total}.</p>`:''):`<p class="note">Aucun tour gardé pour l’instant : un tour propre complet en essais ou en qualifs est nécessaire.</p>`):'');
+    +(d?`<h3>Tours gardés</h3>`+(pilots.length?table(['Pilote','Circuit','Voiture','Tours gardés','Meilleur','Dernier (Paris)'],pilots)+(d.total>pilots.length?`<p class="note">Les ${pilots.length} plus récents sur ${d.total}.</p>`:''):`<p class="note">Aucun tour gardé pour l’instant : un tour propre complet en essais ou en qualifs est nécessaire.</p>`)
+      +`<h3>Derniers messages du jeu</h3>`+(journal.length?table(['Reçu (Paris)','Pilote','Message','Circuit'],journal):`<p class="note">Aucun message depuis le dernier démarrage du site. Si un pilote est en piste, le serveur de jeu ne lui envoie pas le script.</p>`):'');
 }
 let pcUpdateCandidate=null;
 function renderPcUpdateCard(){
