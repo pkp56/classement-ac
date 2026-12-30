@@ -73,6 +73,42 @@ async function insertBriefingLink(key){
   const caret=(before+separator+token).length;
   try{area.setSelectionRange(caret,caret);}catch(_){/* champ non focusable */}
 }
+// Lignes du briefing qui parlent d'un circuit : listes numérotées ou à puces, lignes « Circuit ». Sinon, toutes.
+function briefingSetupLines(value){
+  const all=String(value||'').split('\n').map((line,index)=>({index,label:line.replace(/\[([^\]\n]*)\]\s*<[^>\n]*>|<?https?:\/\/\S+/g,'$1').replace(/\s+/g,' ').trim()})).filter(x=>x.label);
+  const tracks=all.filter(x=>/^(?:\d{1,2}\s*[.)-]|[-•*]\s)/.test(x.label)||/\b(?:circuits?|piste)\b\s*[:=]\s*\S/i.test(x.label));
+  return tracks.length?tracks:all;
+}
+function addBriefingSetup(value,index,url){
+  const lines=String(value||'').split('\n');
+  if(!(index>=0&&index<lines.length))return String(value||'').replace(/\s*$/,'')+(String(value||'').trim()?'\n':'')+`[Setup] <${url}>`;
+  lines[index]=lines[index].replace(/\s+$/,'')+` [Setup] <${url}>`;
+  return lines.join('\n');
+}
+// Le fichier d'abord (le navigateur exige un clic direct), puis le circuit à côté duquel poser le bouton.
+function insertBriefingSetup(){
+  const input=document.createElement('input');input.type='file';input.accept='.ini,.zip';
+  input.onchange=()=>{if(input.files[0])sendBriefingSetup(input.files[0]);};
+  input.click();
+}
+async function sendBriefingSetup(file){
+  const read=()=>document.getElementById('evinfo-briefing');
+  if(!read())return;
+  const before=read().value,lines=briefingSetupLines(before);
+  const form=lines.length?await adminForm({title:'Ajouter '+file.name,submit:'Ajouter le setup',fields:[{key:'line',type:'choice',label:'À côté de quel circuit ?',value:String(lines[0].index),options:lines.map(x=>({value:String(x.index),label:x.label.slice(0,90)}))}]}):{line:'-1'};
+  if(!form)return;
+  try{
+    const r=await authFetch('/api/admin/setups?name='+encodeURIComponent(file.name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file}),j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+    const area=read();
+    // Le texte a pu changer pendant l'envoi : sans la même ligne, le lien va à la fin.
+    const index=Number(form.line),same=area&&area.value.split('\n')[index]===before.split('\n')[index];
+    if(!area)throw new Error('ouvre à nouveau la présentation de l’événement, puis recommence.');
+    area.value=addBriefingSetup(area.value,same?index:-1,location.origin+j.path);
+    area.dispatchEvent(new Event('input',{bubbles:true}));area.focus();
+    adminNotice('Setup ajouté au texte. Clique sur « Enregistrer les infos » pour le montrer aux pilotes.');
+  }catch(e){adminNotice('Setup non ajouté : '+e.message);}
+}
 // Discord affiche ses emojis comme des images : le presse-papiers « texte » les perd, mais sa version
 // HTML les garde dans l'attribut alt. On les remet à leur place dans le texte collé.
 function pastedEmoji(img){
@@ -2657,7 +2693,7 @@ function renderEventsAdmin(){
       <label data-edtab="infos"${edTabAttr('infos')}>Horaires / Rendez-vous<input id="evinfo-schedule" type="text" value="${esc(rawInfo.schedule||'')}" placeholder="Ex : Mercredi 21h00 · Essais 20h30"></label>
       <label style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}>Présentation / Briefing de l'événement<textarea id="evinfo-briefing" rows="14" onpaste="pasteBriefing(event)" style="field-sizing:content;min-height:280px;max-height:75vh;line-height:1.5;resize:vertical" placeholder="Texte d'accueil affiché sur l'onglet Accueil de l'événement…">${esc(rawInfo.briefing||'')}</textarea></label>
       <p class="note" style="grid-column:1 / -1;margin:0" data-edtab="infos"${edTabAttr('infos')}>Les liens des encadrés s'affichent comme des pastilles avec icône (serveur, live timing, inscription, circuit, voiture). Utilisez les boutons ci-dessous, ou écrivez <code>[Libellé] &lt;https://…&gt;</code>.</p>
-      <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}</div>
+      <div class="ev-link-insert" style="grid-column:1 / -1" data-edtab="infos"${edTabAttr('infos')}><span class="muted" style="font-size:11px">Insérer un lien :</span>${BRIEFING_LINKS.map(item=>`<button type="button" class="btn secondary small" onclick="insertBriefingLink('${item.key}')" title="${esc(item.hint)}">${gdspIcon(item.icon)}${esc(item.label)}</button>`).join('')}<button type="button" class="btn secondary small" onclick="insertBriefingSetup()" title="Fichier .ini ou .zip à télécharger, à côté d’un circuit">${gdspIcon('download')}Setup</button></div>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderStructuredSportingEditor(eventContext)}</div>
       <div style="grid-column:1 / -1" data-edtab="regles"${edTabAttr('regles')}>${renderRankRankingEditor()}</div>
       <label data-edtab="infos"${edTabAttr('infos')}>Lien Règlement PDF (optionnel)<input id="evinfo-rules" type="text" value="${esc(rawInfo.rulesUrl||'')}" placeholder="https://..."></label>

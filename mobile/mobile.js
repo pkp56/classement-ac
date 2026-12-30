@@ -62,6 +62,7 @@
   // Aucun autre texte de l'événement n'est modifié ; les liens non HTTP restent du texte.
   function briefingLinkIcon(href,label){
     const h=String(href||'').toLowerCase(),l=String(label||'').toLowerCase();
+    if(/\/api\/setups\//.test(h)||/\bsetups?\b/.test(l))return 'download';
     if(/live.?timing/.test(h)||/live.?timing|chronos?/.test(l))return 'stopwatch';
     if(/acstuff\.club|assettohosting\.com\/s\/|\/join\?ip=/.test(h)||/serveur|server/.test(l))return 'server';
     if(/\/championship\/|inscription|register/.test(h+l))return 'ticket';
@@ -103,6 +104,8 @@
       else{
         const context=briefingLinkContext(input.slice(0,match.index)),label=match[1]||(/^(voiture|circuit|piste)$/.test(context)?'Télécharger':briefingLinkLabel(href,context));
         const icon=briefingLinkIcon(href,match[1]||context);
+        // Setup gardé sur le site : adresse relative, valable aussi si le site change de nom.
+        href=href.replace(/^https?:\/\/[^/]+(?=\/api\/setups\/)/i,'');
         out+=`<a class="ev-link-pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(label)}"><img class="gdsp-icon" src="/assets/icons/${icon}.svg" alt="" aria-hidden="true" decoding="async"><span>${esc(label)}</span></a>${esc(tail)}`;
       }
       offset=pattern.lastIndex;

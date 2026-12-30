@@ -47,7 +47,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls|setups)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -2264,6 +2264,8 @@ const eventVideos=require('./tools/lib/event-videos').createEventVideos({
   maxUploadBytes:process.env.VIDEO_MAX_UPLOAD_BYTES
 });
 eventVideos.mount(app,{verifyAdmin});
+// Setups de voiture proposés dans le briefing d'un événement.
+require('./tools/lib/setups').mountSetups(app,{dir:process.env.SETUP_DIR||path.join(ROOT,'data','setups'),verifyAdmin});
 app.all('/api/*', async(req,res)=>{
   if(eventsSource()==='backend'){
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!(req.method==='POST'&&req.path==='/api/admin/login')&&!(await verifyAdmin(req)))return res.status(401).json({error:'Connexion administrateur requise.'});

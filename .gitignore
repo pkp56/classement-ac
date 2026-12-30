@@ -246,3 +246,5 @@ data/round-polls.json
 data/round-polls.json.*
 # Tours d'essais et de qualifs envoyés par le script GDSP Coach
 data/coach-laps/
+# Setups de voiture ajoutés dans les briefings
+data/setups/
