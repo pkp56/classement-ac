@@ -173,6 +173,10 @@ test('règlement : tous les formats de manche (règlement + calendrier) et barè
   const ev={slug:'x',kind:'championship',points_config:{pointsScale:[25,18,15]},data:{eventInfo:{sportingStructured:{formats:['2 × 30 minutes','1 × 1 heure']}},roundFormats:{'2027-01-10':'3 × 20 minutes','2027-02-10':'2 × 30 minutes'},trackFormats:{'2027-03-01|spa/':'1 × 1 heure'}}};
   assert.equal(m.sportingFormats(ev).join(' | '),'2 × 30 minutes | 1 × 1 heure | 3 × 20 minutes');
   const html=m.structuredSportingPanel(ev);
+  assert.doesNotMatch(html,/<b>Qualification<\/b>/);
+  const quali=m.structuredSportingPanel({slug:'x',kind:'cup',points_config:{},data:{eventInfo:{sportingStructured:{formats:['2 × 20 minutes','15 minutes qualif']}}}});
+  assert.match(quali,/<small>Qualification<\/small><b>15 min<\/b><\/div><div><small>Format<\/small><b>2 × 20 min</);
+  assert.match(quali,/<b>Qualification<\/b><span>15 minutes<\/span><\/div><div class="rule-row"><b>Manche<\/b><span>2 × 20 minutes</);
   assert.match(html,/Manche<\/b><span>2 × 30 minutes · 1 × 1 heure · 3 × 20 minutes/);
   assert.match(html,/<div class="rule-row rule-row-wide"><b>Distribution des points<\/b><span class="points-scale"><span><small>P1<\/small>25<\/span><span><small>P2<\/small>18<\/span><span><small>P3<\/small>15<\/span><\/span>/);
 });
