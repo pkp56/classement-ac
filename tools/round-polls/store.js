@@ -65,7 +65,13 @@ function createPollStore({ file } = {}) {
     if (list[driverId]) { delete list[driverId]; persist(); }
     return tally(slug, day, driverId);
   }
-  return { tally, vote, withdraw };
+  /** Efface tous les votes d'une manche et rend leur nombre. */
+  function reset(slug, day) {
+    const count = Object.keys(dayVotes(slug, day)).length;
+    if (count) { delete votes[slug][day]; persist(); }
+    return count;
+  }
+  return { tally, vote, withdraw, reset };
 }
 
 /** Option en tête, ou '' en cas d'égalité ou sans vote. */

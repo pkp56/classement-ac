@@ -24,7 +24,7 @@ async function harness(t,{closesAt,now}){
   const app=express();app.use(express.json());
   // Pilote « connecté » selon l'en-tête X-Test-Pilot ; CSRF vérifié par l'appli réelle.
   const pilotOf=req=>req.headers['x-test-pilot']?{ok:true,driverId:String(req.headers['x-test-pilot']),name:'P '+req.headers['x-test-pilot'],csrfToken:'c'}:{ok:false};
-  mountRoundPollRoutes(app,{store,now,
+  mountRoundPollRoutes(app,{store,now,checkAdmin:req=>req.headers['x-test-admin']==='1',
     loadEvent:async slug=>slug===ev.slug?JSON.parse(JSON.stringify(ev)):null,
     saveEventData:async(slug,data)=>{saves.push(data);ev={...ev,data};},
     resolvePilotAuth:pilotOf,
@@ -150,4 +150,21 @@ test('sondage : connexion nom + SteamID64, valable pour voter mais pas en Commis
   for(const c of [cookie,cookie.replace('gdsp_dev_voter','gdsp_dev_pilot')])
     assert.equal((await (await fetch(base+'/api/commission/session',{headers:{cookie:c}})).json()).pilot.authenticated,false);
   assert.match((await post('/api/round-polls/logout',{},{cookie})).headers.getSetCookie()[0],/gdsp_dev_voter=;/);
+});
+
+test('sondage : seul l’admin vide les votes, et un circuit retenu par le sondage est libéré', async t=>{
+  const clock={t:Date.parse('2027-03-01T12:00:00Z')};
+  const h=await harness(t,{closesAt:'2027-03-07T20:00:00Z',now:()=>clock.t});
+  const url=h.base.replace('/api/round-polls/','/api/admin/round-polls/')+'/2027-03-10/reset';
+  const reset=admin=>fetch(url,{method:'POST',headers:admin?{'X-Test-Admin':'1'}:{'X-Test-Pilot':'a'}});
+  const poll=async()=>(await (await fetch(h.base)).json()).polls['2027-03-10'];
+  await h.vote('a','thruxton/');await h.vote('b','thruxton/');
+  assert.equal((await reset(false)).status,401);assert.equal((await poll()).total,2);
+  assert.deepEqual(await (await reset(true)).json(),{ok:true,removed:2,released:false});
+  assert.equal((await poll()).total,0);assert.doesNotMatch(fs.readFileSync(h.file,'utf8'),/thruxton/);
+  assert.equal((await h.vote('a','goodwood/')).status,200,'on peut revoter');
+  clock.t=Date.parse('2027-03-08T12:00:00Z');
+  assert.equal((await poll()).chosen,'goodwood/');
+  assert.equal((await (await reset(true)).json()).released,true);
+  const after=await poll();assert.equal(after.chosen,'');assert.equal(after.status,'closed');
 });

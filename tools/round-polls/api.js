@@ -59,7 +59,7 @@ function closedWinners(ev, store, now = Date.now()) {
   return wins;
 }
 
-function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePilotAuth, verifyPilotWrite, now = () => Date.now() }) {
+function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePilotAuth, verifyPilotWrite, checkAdmin = () => false, now = () => Date.now() }) {
   const finalizing = new Map();
   // Retient le vainqueur des sondages clos (une seule écriture à la fois par événement).
   async function finalize(ev) {
@@ -120,6 +120,29 @@ function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePil
     } catch (e) {
       console.error('round-polls vote:', e.message);
       res.status(503).json({ error: 'Vote impossible pour le moment. Réessaie.' });
+    }
+  });
+
+  // Administration : remet les votes d'une manche à zéro. Un circuit retenu par le sondage est
+  // aussi libéré ; un circuit retenu par l'admin reste.
+  app.post('/api/admin/round-polls/:slug/:day/reset', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!checkAdmin(req)) return res.status(401).json({ error: 'Connexion administrateur requise.' });
+    const slug = String(req.params.slug || ''), day = String(req.params.day || '');
+    if (!SLUG.test(slug) || !DAY.test(day)) return res.status(400).json({ error: 'Sondage invalide.' });
+    try {
+      const ev = await loadEvent(slug);
+      if (!ev) return res.status(404).json({ error: 'Événement introuvable.' });
+      const removed = store.reset(slug, day), choice = ev.data?.roundChoices?.[day];
+      const released = !!(choice?.chosen && choice.chosenBy === 'sondage');
+      if (released) {
+        const data = { ...ev.data, roundChoices: { ...ev.data.roundChoices, [day]: { ...choice, chosen: '', chosenBy: '' } } };
+        await saveEventData(slug, data, 'admin');
+      }
+      res.json({ ok: true, removed, released });
+    } catch (e) {
+      console.error('round-polls reset:', e.message);
+      res.status(503).json({ error: 'Remise à zéro impossible pour le moment. Réessaie.' });
     }
   });
 }

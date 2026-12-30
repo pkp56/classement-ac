@@ -530,7 +530,7 @@ function mountCommissionRoutes(app, deps = {}) {
   // Sondages des manches au choix des pilotes (vote = nom + SteamID64, ou session Pilote Steam).
   if (deps.pollStore && deps.loadEvent) {
     require('../round-polls/api').mountRoundPollRoutes(app, {
-      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData,
+      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData, checkAdmin: checkAdminAuth,
       resolvePilotAuth: resolveVoterAuth, verifyPilotWrite: (req, res) => verifyPilotWrite(req, res, resolveVoterAuth)
     });
     app.post('/api/round-polls/login', async (req, res) => {

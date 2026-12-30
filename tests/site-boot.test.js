@@ -1651,10 +1651,13 @@ test('Création depuis le catalogue : identifiants, calendrier et fiche locale i
 test('Accueil d’événement : les encadrés équilibrent les deux colonnes selon la longueur du briefing',async()=>{
   const {sandbox}=makeBrowser([],()=>null);
   await new Promise(resolve=>setImmediate(resolve));
-  const columns=height=>vm.runInContext(`balanceEventColumns({html:'B',height:${height}},{html:'R',height:420},[{html:'C',side:'left',height:300},{html:'L',side:'right',height:380},{html:'P',side:'right',height:270},{html:'',side:'left',height:900}])`,sandbox).match(/ev-stack">([A-Z]*)/g).map(x=>x.slice(10));
+  const columns=height=>vm.runInContext(`balanceEventColumns({html:'B',height:${height}},{html:'R',height:420},[{html:'C',side:'left',height:300},{html:'L',side:'right',height:380},{html:'P',side:'right',height:270},{html:'',side:'left',height:900}]).html`,sandbox).match(/ev-stack">([A-Z]*)/g).map(x=>x.slice(10));
   assert.deepEqual(Array.from(columns(790)),['BC','RLP'],'disposition habituelle');
   assert.deepEqual(Array.from(columns(200)),['BCP','RL'],'briefing court');
   assert.deepEqual(Array.from(columns(1400)),['B','RCLP'],'briefing très long');
+  const home=(height,calendar)=>vm.runInContext(`eventHomeColumns({briefing:{html:'B',height:${height}},rules:{html:'R',height:420},links:{html:'L',side:'right',height:380},podium:{html:'P',side:'right',height:270},calendar:${calendar}})`,sandbox);
+  assert.match(home(1200,'null'),/^<div class="ev-two-col ev-stacks"><div class="ev-stack">B<\/div><div class="ev-stack">RLP</);
+  assert.match(home(2400,'null'),/^<div class="ev-briefing-wide">B<\/div><div class="ev-two-col ev-stacks"><div class="ev-stack">RP?<\/div><div class="ev-stack">LP?</,'briefing sur toute la largeur');
 });
 
 test('Briefing : les liens voisins restent côte à côte et le texte suivant garde son saut de ligne',async()=>{
@@ -3728,7 +3731,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=278/);
+  assert.match(indexSource, /site\.js\?v=279/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3774,7 +3777,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=278/);
+  assert.match(indexSource, /site\.js\?v=279/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
