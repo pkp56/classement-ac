@@ -77,6 +77,7 @@ test('script coach : tours propres envoyés, tours sales, stands et course ignor
   const g=game();g.run('drive(4,80,60,true)');
   const laps=g.laps();
   assert.equal(laps.length,2,'ni le tour de sortie, ni le dernier tour (chrono pas encore confirmé)');
+  assert.equal(JSON.parse(g.get('posts[1].body')).name,'Élodie "B"','le premier message dit qui est connecté');
   assert.equal(g.get('posts[1].url'),'https://site.test/api/coach/laps?token=abc');
   assert.deepEqual([laps[0].guid,laps[0].name,laps[0].track,laps[0].layout,laps[0].trackName,laps[0].car,laps[0].session],[GUID,'Élodie "B"','ks_test','gp','Test GP','lola_t290','practice']);
   for(const l of laps)assert.deepEqual(check(l),{ok:true});
@@ -156,5 +157,12 @@ test('coach, essais : tours refusés et nombre de tours borné',async t=>{
   for(let i=0;i<25;i++)await store.add({...lap,time:lap.time+(i*37)%50});
   const [combo]=fs.readdirSync(dir);assert.equal(combo,'ks_test~gp~lola_t290');
   const saved=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(dir,combo,ME+'.json.gz'))));
+  // Vue admin : pilotes, dernier refus et connexion, sans SteamID.
+  store.ping({kind:'ping',name:'Zoé'});
+  const seen=await store.overview();
+  assert.deepEqual([seen.total,seen.pilots[0].name,seen.pilots[0].track,seen.pilots[0].laps],[1,'Élodie "B"','Test GP',saved.laps.length]);
+  assert.deepEqual([seen.journal[0].kind,seen.journal[0].name],['ping','Zoé']);
+  assert.ok(seen.journal.some(x=>x.kind==='refused'&&x.error)&&seen.journal.some(x=>x.kind==='lap'&&x.time)&&seen.journal.length<=60);
+  assert.ok(!JSON.stringify(seen).includes(GUID));
   assert.ok(saved.laps.length<=15&&saved.laps.length>=10);assert.ok(!JSON.stringify(saved).includes(GUID));
 });

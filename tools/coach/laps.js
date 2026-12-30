@@ -23,6 +23,8 @@ const KEEP_MS = 45 * 86400000;      // un tour plus vieux ne sert plus
 const SHOW_MS = 10 * 86400000;      // bilan d'essais affiché tant qu'il est récent
 const MAX_FILES = 3000;
 const RIVALS = 12;                  // pilotes les plus rapides comparés, pour borner le calcul
+const JOURNAL = 60;
+const ADMIN_ROWS = 40;
 const FRAME = 20;                   // ms entre deux points relus
 const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/;
 
@@ -104,6 +106,11 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
   let queue = Promise.resolve();    // une écriture à la fois
   let files = null;                 // nombre de fichiers, compté une fois
   const results = new Map();        // clé -> { stamp, promise }
+  const journal = [];               // derniers messages du jeu, pour l'admin (perdus au redémarrage)
+  const note = (p, kind, more = {}) => {
+    journal.unshift({ at: now(), kind, name: text(p?.name, 60), track: text(p?.trackName || p?.track, 80), ...more });
+    if (journal.length > JOURNAL) journal.pop();
+  };
 
   const load = async file => JSON.parse(await gunzip(await fs.promises.readFile(file), { maxOutputLength: 32 * 1024 * 1024 }));
   async function list() {
@@ -143,8 +150,8 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
   }
   function add(payload) {
     const checked = check(payload);
-    if (checked.error) return Promise.resolve({ ok: false, error: checked.error });
-    const done = queue.then(() => write(payload));
+    if (checked.error) { note(payload, 'refused', { error: checked.error }); return Promise.resolve({ ok: false, error: checked.error }); }
+    const done = queue.then(() => write(payload)).then(r => { if (!r.duplicate) note(payload, 'lap', { time: payload.time }); return r; });
     queue = done.catch(() => {});
     return done;
   }
@@ -174,7 +181,16 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
     }
     return hit.promise;
   }
-  return { add, report };
+  /** Pour l'admin : pilotes dont des tours sont rangés, du plus récent au plus ancien, et derniers messages du jeu. */
+  async function overview() {
+    const all = (await list()).sort((a, b) => b.at - a.at), rows = [];
+    for (const f of all.slice(0, ADMIN_ROWS)) {
+      const p = await load(f.file).catch(() => null);
+      if (p?.laps?.length) rows.push({ name: p.name, track: p.trackName || [p.track, p.layout].filter(Boolean).join(' · '), car: p.car, laps: p.laps.length, best: Math.min(...p.laps.map(l => l.time)), at: Math.max(...p.laps.map(l => l.at)) });
+    }
+    return { total: all.length, pilots: rows, journal };
+  }
+  return { add, report, overview, ping: p => note(p, 'ping') };
 }
 
 if (!isMainThread && workerData?.coachPilots) {

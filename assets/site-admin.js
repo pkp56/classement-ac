@@ -892,7 +892,31 @@ function renderTelemetryAdmin(){
     +`<p class="note">Si l'écran affiche <b>« carburant NON LU »</b> après quelques tours, c'est le message du script qu'il faut transmettre : il indique exactement ce que la version de CSP n'expose pas.</p></div>`
     +`<div class="panel" style="margin-top:14px"><h3>GDSP Coach</h3>`
     +`<p class="note">Script séparé pour « Mon coach » : pendant les essais et les qualifs, il envoie les tours propres de chaque pilote. En jeu, il n'affiche qu'un petit bandeau « gdspcoach ok », que le pilote peut déplacer et agrandir. À déclarer dans <code>csp_extra_options.ini</code>, avec le premier numéro libre :</p>`
-    +`<p class="note"><code>[SCRIPT_4]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/coach.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p></div>`;
+    +`<p class="note"><code>[SCRIPT_4]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/coach.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p>`
+    +renderCoachLaps()+`</div>`;
+}
+let coachLapsState={loading:false,data:null,error:''};
+async function loadCoachLaps(){
+  if(!adminAuth||coachLapsState.loading)return;
+  coachLapsState={...coachLapsState,loading:true,error:''};render();
+  try{
+    const r=await authFetch('/api/admin/coach-laps',{cache:'no-store'}),j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+    coachLapsState={loading:false,data:j,error:''};
+  }catch(e){coachLapsState={...coachLapsState,loading:false,error:e.message};}
+  render();
+}
+function renderCoachLaps(){
+  const st=coachLapsState,d=st.data;
+  const when=t=>new Date(t).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const lap=ms=>Math.floor(ms/60000)+':'+((ms%60000)/1000).toFixed(3).padStart(6,'0');
+  const what=x=>x.kind==='lap'?`Tour reçu : ${lap(x.time)}`:x.kind==='refused'?`<span class="penalty">Tour refusé</span> ${esc(x.error)}`:'Connecté : « gdspcoach ok »';
+  const pilots=(d?.pilots||[]).map(p=>`<tr><td><b>${esc(p.name||'—')}</b></td><td>${esc(p.track)}</td><td>${esc(p.car)}</td><td>${p.laps}</td><td>${lap(p.best)}</td><td>${esc(when(p.at))}</td></tr>`);
+  const journal=(d?.journal||[]).map(x=>`<tr><td>${esc(when(x.at))}</td><td><b>${esc(x.name||'—')}</b></td><td>${what(x)}</td><td>${esc(x.track||'—')}</td></tr>`);
+  return `<p><button type="button" class="btn secondary small" onclick="loadCoachLaps()" ${st.loading?'disabled':''}>${st.loading?'Chargement…':d?'Actualiser':'Voir les tours reçus'}</button></p>`
+    +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
+    +(d?`<h3>Derniers messages du jeu</h3>`+(journal.length?table(['Reçu (Paris)','Pilote','Message','Circuit'],journal):`<p class="note">Aucun message depuis le dernier démarrage du site. Si un pilote est en piste, le serveur de jeu ne lui envoie pas le script.</p>`)
+      +`<h3>Tours gardés</h3>`+(pilots.length?table(['Pilote','Circuit','Voiture','Tours gardés','Meilleur','Dernier (Paris)'],pilots)+(d.total>pilots.length?`<p class="note">Les ${pilots.length} plus récents sur ${d.total}.</p>`:''):`<p class="note">Aucun tour gardé pour l’instant : un tour propre complet en essais ou en qualifs est nécessaire.</p>`):'');
 }
 let pcUpdateCandidate=null;
 function renderPcUpdateCard(){

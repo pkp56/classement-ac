@@ -1940,6 +1940,11 @@ function coachToken(){
   const tel=String(process.env.TELEMETRY_TOKEN||'').trim();
   return tel?require('crypto').createHmac('sha256',tel).update('gdsp-coach-v1').digest('hex').slice(0,32):'';
 }
+app.get('/api/admin/coach-laps',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!await authorizeLocalMods(req,res))return;
+  try{res.json(await coachLaps.overview())}catch(e){console.error('coach, liste admin :',e.message);res.status(503).json({error:'Liste indisponible.'})}
+});
 app.post('/api/coach/laps',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const expected=coachToken();
@@ -1947,7 +1952,7 @@ app.post('/api/coach/laps',async(req,res)=>{
   if(!safeEqual(String(req.query.token||''),expected))return res.status(401).json({error:'Jeton du coach invalide.'});
   let payload;
   try{payload=JSON.parse(String(req.body||'').replace(/^\uFEFF/,''))}catch(_){return res.status(400).json({error:'Corps JSON illisible.'})}
-  if(payload?.kind==='ping')return res.json({ok:true});
+  if(payload?.kind==='ping'){coachLaps.ping(payload);return res.json({ok:true});}
   try{
     const result=await coachLaps.add(payload);
     return res.status(result.ok?200:400).json(result);

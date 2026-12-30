@@ -1,4 +1,4 @@
--- GDSP COACH 1.0
+-- GDSP COACH 1.1
 -- Script en ligne CSP, poussé aux pilotes par le serveur ([SCRIPT_n] de
 -- csp_extra_options.ini). Pendant les essais et les qualifications, il envoie au
 -- site chaque tour propre du pilote (position, vitesse, pédales) pour « Mon coach ».
@@ -118,7 +118,7 @@ local function network()
   end
   if cfg.url == '' or cfg.guid == '' then return end
   if S.queue[1] and S.now >= S.retryAt then return send(S.queue[1]) end
-  if not S.ok and S.now >= S.nextPing then send({ ping = true, body = '{"kind":"ping"}' }) end
+  if not S.ok and S.now >= S.nextPing then send({ ping = true, body = '{"kind":"ping","name":' .. json(driverName()) .. ',"track":' .. json(call('getTrackName')) .. '}' }) end
 end
 
 -- Tour ------------------------------------------------------------------------
