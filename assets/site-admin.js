@@ -889,7 +889,10 @@ function renderTelemetryAdmin(){
     +`<p><a class="btn" href="/telemetry" target="_blank" rel="noopener">Ouvrir la télémétrie →</a></p>`
     +`<p class="note" style="margin-top:14px">Le script se déclare côté serveur AC, dans <code>csp_extra_options.ini</code> :<br>`
     +`<code>[SCRIPT_2]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/telemetry.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p>`
-    +`<p class="note">Si l'écran affiche <b>« carburant NON LU »</b> après quelques tours, c'est le message du script qu'il faut transmettre : il indique exactement ce que la version de CSP n'expose pas.</p></div>`;
+    +`<p class="note">Si l'écran affiche <b>« carburant NON LU »</b> après quelques tours, c'est le message du script qu'il faut transmettre : il indique exactement ce que la version de CSP n'expose pas.</p></div>`
+    +`<div class="panel" style="margin-top:14px"><h3>GDSP Coach</h3>`
+    +`<p class="note">Script séparé pour « Mon coach » : pendant les essais et les qualifs, il envoie les tours propres de chaque pilote. En jeu, il n'affiche qu'un petit bandeau « gdspcoach ok », que le pilote peut déplacer et agrandir. À déclarer dans <code>csp_extra_options.ini</code>, avec le premier numéro libre :</p>`
+    +`<p class="note"><code>[SCRIPT_4]</code><br><code>SCRIPT = '${esc(location.origin)}/csp/coach.lua?guid={SteamID}'</code><br><code>REQUIRED = 0</code></p></div>`;
 }
 let pcUpdateCandidate=null;
 function renderPcUpdateCard(){

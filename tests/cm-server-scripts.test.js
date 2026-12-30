@@ -52,6 +52,7 @@ test('HTTP : /csp/cleanliness.lua, /csp/telemetry.lua et /csp/rollingstart.lua r
   const base = `http://127.0.0.1:${port}`;
   for (const [route, marker] of [
     ['/csp/cleanliness.lua', 'GDSP-CLEANLINESS'],
+    ['/csp/coach.lua', 'GDSP COACH'],
     ['/csp/telemetry.lua', 'GDSP-TELEMETRY'],
     ['/csp/rollingstart.lua', 'GDSP-ROLLINGSTART'],
     ['/csp/rolling_start.lua', 'GDSP Rolling Start & Race Control'],

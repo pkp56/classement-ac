@@ -4,12 +4,14 @@
  * connexion que les votes). Lecture seule ; un pilote ne reçoit que son bilan.
  * GET /api/coach/corners : « Virage par virage » de sa dernière soirée, si le
  * replay de la course est sur le site.
+ * GET /api/coach/practice : la même chose sur ses tours d'essais et de qualifs,
+ * envoyés par le script GDSP Coach, tant que la course n'est pas passée.
  */
 const { coachWithRaces } = require('./engine');
 const { cornersFor } = require('./corner-advice');
 const TTL_MS = 60000;
 
-function mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth, corners = () => null, now = Date.now }) {
+function mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth, corners = () => null, laps = () => null, now = Date.now }) {
   const cache = new Map(); // driverId -> { at, promise }
   let loading = null;
   // Des demandes simultanées partagent une seule lecture des événements.
@@ -36,6 +38,20 @@ function mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth, corners = () 
     } catch (e) {
       console.error('coach:', e.message);
       return res.status(503).json({ error: 'Le coach est indisponible pour le moment. Réessaie dans quelques instants.' });
+    }
+  });
+
+  app.get('/api/coach/practice', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const pilot = resolvePilotAuth(req);
+    if (!pilot.ok) return res.json({ authenticated: false });
+    try {
+      const store = laps(), { coach } = await report(pilot);
+      const raced = coach.day ? Date.parse(String(coach.day.date).slice(0, 10) + 'T23:59:59') : 0;
+      return res.json({ authenticated: true, practice: store ? await store.report(pilot.driverId, { since: Number.isFinite(raced) ? raced : 0 }) : { status: 'none' } });
+    } catch (e) {
+      console.error('coach, essais:', e.message);
+      return res.status(503).json({ error: 'Le bilan de tes essais est indisponible pour le moment.' });
     }
   });
 

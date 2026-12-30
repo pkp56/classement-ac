@@ -205,10 +205,10 @@ function measure(l, c, last) {
   return { time: (last ? l.lap.time : l.time[c.to]) - l.time[c.from], entry: l.time[c.apex] - l.time[c.from], slow: l.speed[slow], lift, brake, braked, full, exit: l.speed[Math.max(slow, c.to - 5)] };
 }
 
-/** Calcul complet à partir des voitures lues ({ name, data }). */
+/** Calcul complet à partir des voitures lues ({ name, data, laps? }) : `laps` si les tours sont déjà découpés. */
 function analyzeCars(cars, intervalMs) {
   const dt = intervalMs / 1000;
-  for (const c of cars) c.laps = lapsOf(c.data, dt);
+  for (const c of cars) c.laps ||= lapsOf(c.data, dt);
   const line = referenceLine(cars, dt);
   if (!line) return { corners: [], cars: [] };
   const length = line.length - 1, out = [];
@@ -302,4 +302,4 @@ if (!isMainThread && workerData?.coachReplay) {
   catch (e) { parentPort.postMessage({ error: e.message }); }
 }
 
-module.exports = { createCornerStore, buildCorners, analyzeCars, speedDips };
+module.exports = { createCornerStore, buildCorners, analyzeCars, speedDips, FIELDS, MIN_CLEAN };
