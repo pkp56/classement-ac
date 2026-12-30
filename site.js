@@ -659,10 +659,18 @@ function roundNameFor(dateKey,ev){
   const v=map&&typeof map==='object'?map[key]:'';
   return typeof v==='string'?v.trim().slice(0,120):'';
 }
+// Même signe partout dans les formats : « 3 x 20 minutes » ou « 3*20 minutes » → « 3 × 20 minutes ».
+function cleanFormat(value){
+  return String(value||'').trim().slice(0,100).replace(/(\d)\s*[x*×]\s*(?=\d)/gi,'$1 × ');
+}
+// Deux écritures d'un même format ont la même clé : « 1 × 1 heure » et « 1 x 60 min ».
+function formatKey(value){
+  return cleanFormat(value).toLocaleLowerCase('fr').replace(/(\d+)\s*h(?:eures?)?\s*(\d{2})?(?![\p{L}\d])/gu,(_,h,m)=>(Number(h)*60+Number(m||0))+' min').replace(/(\d)\s*(?:minutes?|mins?|mn)(?![\p{L}])/gu,'$1min').replace(/\s+/g,'');
+}
 function roundFormatFor(dateKey,ev){
   const map=(ev||eventContext)?.data?.roundFormats,key=String(dateKey||'').slice(0,10);
   const v=map&&typeof map==='object'?map[key]:'';
-  return typeof v==='string'?v.trim().slice(0,100):'';
+  return typeof v==='string'?cleanFormat(v):'';
 }
 // Format propre à un circuit d'une manche à plusieurs circuits (data.trackFormats,
 // clé « AAAA-MM-JJ|circuit/config »), sinon celui de la manche.
@@ -672,7 +680,7 @@ function trackFormatKey(dateKey,trackId,layoutId){
 function ownTrackFormat(dateKey,trackId,layoutId,ev){
   const map=(ev||eventContext)?.data?.trackFormats;
   const v=map&&typeof map==='object'?map[trackFormatKey(dateKey,trackId,layoutId)]:'';
-  return typeof v==='string'?v.trim().slice(0,100):'';
+  return typeof v==='string'?cleanFormat(v):'';
 }
 function trackFormatFor(dateKey,trackId,layoutId,ev){
   return ownTrackFormat(dateKey,trackId,layoutId,ev)||roundFormatFor(dateKey,ev);
@@ -4974,7 +4982,7 @@ function sportingQualifying(st){
 function structuredRulesRows(ev,info,cfg){
   const st=ev?.data?.eventInfo?.sportingStructured;if(!st||typeof st!=='object')return null;
   // Formats du règlement, puis ceux attribués aux manches ou aux circuits du calendrier (sans doublon).
-  const seen=new Set(),formats=[],addFormat=v=>{const f=String(v||'').trim().slice(0,100);if(!f||f==='Aucune'||qualifyingFromFormat(f)||seen.has(f.toLocaleLowerCase('fr')))return;seen.add(f.toLocaleLowerCase('fr'));formats.push(f);};
+  const seen=new Set(),formats=[],addFormat=v=>{const f=cleanFormat(v),key=formatKey(f);if(!f||f==='Aucune'||qualifyingFromFormat(f)||seen.has(key))return;seen.add(key);formats.push(f);};
   (Array.isArray(st.formats)?st.formats.slice(0,6):[st.standard,st.long]).forEach(addFormat);
   for(const map of [ev.data.roundFormats,ev.data.trackFormats])if(map&&typeof map==='object'&&!Array.isArray(map))Object.values(map).slice(0,60).forEach(addFormat);
   const raw=ev.data.eventInfo, format=formats.slice(0,8).join(' · ');
@@ -5372,7 +5380,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=40'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=41'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();

@@ -1677,6 +1677,17 @@ test('Règlement : la qualification a son propre format, avant les courses, auss
   assert.match(editor,/id="sr-format-count" value="1"/);assert.doesNotMatch(editor,/qualif/i);
 });
 
+test('Formats : « 3 x 20 minutes » et « 3 × 20 minutes » ne font qu’un',async()=>{
+  const {sandbox}=makeBrowser([],()=>null);
+  await new Promise(resolve=>setImmediate(resolve));
+  const data={eventInfo:{car:'Ford',sportingStructured:{qualifying:'7 jours',formats:['2 × 30 minutes','1 × 1 heure','3 × 20 minutes']}},roundFormats:{'2027-03-10':'3 x 20 minutes','2027-03-24':'1x60 min'},trackFormats:{'2027-04-07|spa/':'2*30 minutes'}};
+  sandbox.fmtEvent={slug:'x',kind:'championship',data};
+  assert.equal(vm.runInContext("structuredRulesRows(fmtEvent,{},DEFAULT_POINTS).find(r=>r.label==='Manche').value",sandbox),'2 × 30 minutes · 1 × 1 heure · 3 × 20 minutes');
+  assert.equal(vm.runInContext("roundFormatFor('2027-03-10',fmtEvent)",sandbox),'3 × 20 minutes');
+  assert.equal(require('../mobile/mobile').sportingFormats({data}).join(' · '),'2 × 30 minutes · 1 × 1 heure · 3 × 20 minutes');
+  assert.notEqual(vm.runInContext("formatKey('1 h 30')",sandbox),vm.runInContext("formatKey('1 heure')",sandbox));
+});
+
 test('Onglet Pilotes : la pastille compte les inscrits avant la première course, sans les services',async()=>{
   const cup={slug:'cup-2027',name:'Cup 2027',kind:'cup',points_config:{},data:{sessions:[],
     ahEntrants:[{name:'Alice',team:'A',car:'lola'},{name:'Bob',team:'',car:'lola'},{name:'Broadcast',car:'camera'}]}};
@@ -3717,7 +3728,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=277/);
+  assert.match(indexSource, /site\.js\?v=278/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3763,7 +3774,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=277/);
+  assert.match(indexSource, /site\.js\?v=278/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {

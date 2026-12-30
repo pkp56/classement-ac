@@ -1790,7 +1790,7 @@ function structuredFormatField(group,label,value,options,empty='À renseigner'){
 }
 function structuredInitialFormats(st){
   const list=Array.isArray(st?.formats)?st.formats:[st?.standard,st?.long&&st.long!=='Aucune'?st.long:''];
-  const clean=list.map(v=>String(v||'').trim().slice(0,100)).filter(v=>v&&!qualifyingFromFormat(v)).slice(0,STRUCTURED_FORMAT_MAX);
+  const clean=list.map(cleanFormat).filter(v=>v&&!qualifyingFromFormat(v)).slice(0,STRUCTURED_FORMAT_MAX);
   return clean.length?clean:[''];
 }
 function renderStructuredFormatRows(formats){
@@ -1799,7 +1799,7 @@ function renderStructuredFormatRows(formats){
 }
 function readStructuredFormats(){
   const value=id=>String(document.getElementById(id)?.value||'').trim(),count=Number(value('sr-format-count')||0);
-  return Array.from({length:Math.min(STRUCTURED_FORMAT_MAX,Math.max(0,count))},(_,i)=>(value('sr-format-'+i)==='custom'?value('sr-format-'+i+'-custom'):value('sr-format-'+i)).slice(0,100));
+  return Array.from({length:Math.min(STRUCTURED_FORMAT_MAX,Math.max(0,count))},(_,i)=>(value('sr-format-'+i)==='custom'?value('sr-format-'+i+'-custom'):value('sr-format-'+i))).map(cleanFormat);
 }
 function readStructuredQualifying(){
   const value=id=>String(document.getElementById(id)?.value||'').trim();
