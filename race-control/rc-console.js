@@ -405,7 +405,7 @@
     f.rcMode.value = rcb.mode || (rcb.scriptUrl ? 'url' : 'none');
     scriptOptions(rcb.scriptUrl || window.location.origin + '/csp/rolling_start.lua'); f.cspMinBuild.value = rcb.cspMinBuild || 0;
     setRcSettings(rcb.settings || {});
-    f.rcTelemetry.checked = rcb.telemetry !== 0; f.rcCleanliness.checked = rcb.cleanliness !== 0;
+    f.rcTelemetry.checked = rcb.telemetry !== 0; f.rcCleanliness.checked = rcb.cleanliness !== 0; f.rcCoach.checked = rcb.coach !== 0;
     syncRcMode();
     f.welcome.value = base.welcome || '';
     $('editorStatus').textContent = base.id ? 'Modification de « ' + base.name + ' »' : 'Nouvel événement';
@@ -427,7 +427,7 @@
       weather: { graphics: f.graphics.value, ambient: n('ambient'), roadDelta: n('roadDelta'), hour: n('hour'), timeMult: n('timeMult'), varAmbient: n('varAmbient'), varRoad: n('varRoad'), windMin: n('windMin'), windMax: n('windMax'), windDir: n('windDir'), windVar: n('windVar') },
       grip: { preset: f.gripPreset.value, start: n('gripStart'), randomness: n('gripRandomness'), transfer: n('gripTransfer'), lapGain: n('gripLapGain') },
       rules: { abs: n('abs'), tc: n('tc'), stability: f.stability.checked ? 1 : 0, autoclutch: f.autoclutch.checked ? 1 : 0, tyreBlankets: f.tyreBlankets.checked ? 1 : 0, damage: n('damage'), fuelRate: n('fuelRate'), tyreWear: n('tyreWear'), tyresOut: n('tyresOut'), startRule: n('startRule'), forceMirror: f.forceMirror.checked ? 1 : 0, lockedEntryList: f.lockedEntryList.checked ? 1 : 0, passwordMode: f.passwordMode.value, password: f.eventPassword.value },
-      raceControl: { mode: f.rcMode.value, scriptUrl: f.rcMode.value === 'url' ? f.scriptUrl.value : '', cspMinBuild: n('cspMinBuild'), settings: f.rcMode.value === 'event' ? rcOverrides() : (S.editing && S.editing.raceControl && S.editing.raceControl.settings || {}), telemetry: f.rcTelemetry.checked ? 1 : 0, cleanliness: f.rcCleanliness.checked ? 1 : 0 },
+      raceControl: { mode: f.rcMode.value, scriptUrl: f.rcMode.value === 'url' ? f.scriptUrl.value : '', cspMinBuild: n('cspMinBuild'), settings: f.rcMode.value === 'event' ? rcOverrides() : (S.editing && S.editing.raceControl && S.editing.raceControl.settings || {}), telemetry: f.rcTelemetry.checked ? 1 : 0, cleanliness: f.rcCleanliness.checked ? 1 : 0, coach: f.rcCoach.checked ? 1 : 0 },
       welcome: f.welcome.value
     };
   }

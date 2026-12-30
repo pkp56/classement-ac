@@ -538,7 +538,7 @@ function mountCommissionRoutes(app, deps = {}) {
       store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData, checkAdmin: checkAdminAuth,
       resolvePilotAuth: resolveVoterAuth, verifyPilotWrite: (req, res) => verifyPilotWrite(req, res, resolveVoterAuth)
     });
-    require('../coach/api').mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth: resolveNameSteamIdAuth, corners: deps.replayCorners });
+    require('../coach/api').mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth: resolveNameSteamIdAuth, corners: deps.replayCorners, laps: deps.coachLaps });
     app.post('/api/round-polls/login', async (req, res) => {
       res.set('Cache-Control', 'no-store');
       if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de connexion refusée.' });

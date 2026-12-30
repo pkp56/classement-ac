@@ -29,6 +29,8 @@ const telemetryGuard = require('./tools/telemetry/ingress-guard');
 app.use('/api/telemetry/push', telemetryGuard.createRateLimiter({limit:telemetryGuard.rateLimitFromEnv(process.env.TELEMETRY_RATE_LIMIT_PER_MINUTE)}));
 app.use('/api/telemetry/push', express.json({ limit: telemetryGuard.BODY_LIMIT }));
 app.use('/api/cleanliness/push', express.json({ limit: '64kb' }));
+// Un tour envoyé par le script GDSP Coach peut dépasser le plafond public sur un très long circuit.
+app.use('/api/coach/laps', telemetryGuard.createRateLimiter({limit:120}), express.text({type:()=>true,limit:'640kb'}));
 app.use('/api/race-control/status', express.json({ limit: '32kb' }));
 app.use('/api/race-control/penalty', express.json({ limit: '32kb' }));
 require('./tools/lib/json-body-limits').mountJsonBodyLimits(app,{trusted:req=>{
@@ -45,7 +47,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1932,6 +1934,28 @@ function cleanlinessToken(){
   // Séparation cryptographique : ne jamais réutiliser ni exposer TELEMETRY_TOKEN brut sur un autre service.
   return require('crypto').createHmac('sha256', tel).update('gdsp-cleanliness-v1').digest('hex').slice(0, 32);
 }
+// GDSP Coach : tours d'essais et de qualifs envoyés par csp/gdsp_coach.lua.
+const coachLaps=require('./tools/coach/laps').createLapStore({dir:path.resolve(process.env.COACH_LAPS_DIR||path.join(ROOT,'data','coach-laps'))});
+function coachToken(){
+  const tel=String(process.env.TELEMETRY_TOKEN||'').trim();
+  return tel?require('crypto').createHmac('sha256',tel).update('gdsp-coach-v1').digest('hex').slice(0,32):'';
+}
+app.post('/api/coach/laps',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const expected=coachToken();
+  if(!expected)return res.status(503).json({error:'TELEMETRY_TOKEN non configuré sur ce site.'});
+  if(!safeEqual(String(req.query.token||''),expected))return res.status(401).json({error:'Jeton du coach invalide.'});
+  let payload;
+  try{payload=JSON.parse(String(req.body||'').replace(/^\uFEFF/,''))}catch(_){return res.status(400).json({error:'Corps JSON illisible.'})}
+  if(payload?.kind==='ping')return res.json({ok:true});
+  try{
+    const result=await coachLaps.add(payload);
+    return res.status(result.ok?200:400).json(result);
+  }catch(e){
+    console.error('coach, tour non enregistré :',e.message);
+    return res.status(503).json({error:'Enregistrement indisponible.'});
+  }
+});
 app.post('/api/cleanliness/push', express.text({type:()=>true,limit:'64kb'}), (req,res)=>{
   res.set('Cache-Control','no-store');
   if(!cleanlinessAdvisory.allowRate(req.ip||req.socket?.remoteAddress))return res.set('Retry-After','60').status(429).json({error:'Trop de signalements consultatifs.',code:'cleanliness-rate-limited'});
@@ -2035,6 +2059,7 @@ commissionApi.mountCommissionRoutes(app, {
   loadEvent: loadCommissionEvent,
   pollStore: roundPollStore,
   replayCorners: () => replayCorners,
+  coachLaps: () => coachLaps,
   saveEventData: saveCommissionEventData,
   checkAdminAuth,
   publicOrigin: req => resolvePublicScriptOrigin(req)
@@ -2422,6 +2447,16 @@ app.get(['/healthz','/health'], (_req, res) => {
 // Scripts CSP publics : versions suivies dans le dépôt, sans configuration secrète.
 // rolling_start.lua est servi plus haut avec le préréglage Race Control 1.
 app.get('/csp/rollingstart.lua',(_req,res)=>{res.set('Cache-Control','no-cache');res.type('text/plain; charset=utf-8').sendFile(path.join(ROOT,'csp','rollingstart.lua'));});
+app.get('/csp/coach.lua',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.type('text/plain; charset=utf-8');
+  fs.readFile(path.join(ROOT,'csp','gdsp_coach.lua'),'utf8',(err,src)=>{
+    if(err)return res.status(404).send('-- script absent');
+    const origin=resolvePublicScriptOrigin(req),guid=String(req.query.guid||'').trim();
+    const injected={url:origin?origin+'/api/coach/laps':'',token:coachToken(),guid:/^\d{6,32}$/.test(guid)?guid:''};
+    res.send(src+`\n__GDSP_COACH__ = ${luaTable(injected)}\n`);
+  });
+});
 app.get('/csp/cleanliness.lua',(req,res)=>{
   res.set('Cache-Control','no-store');
   res.type('text/plain; charset=utf-8');

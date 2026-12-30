@@ -58,10 +58,23 @@ function cornersFor(data, session, id) {
   const most = Math.max(...cars.filter(c => c.sure).map(c => c.clean));
   const field = cars.filter(c => c.sure && (c === me || c.clean >= most * 0.6));
   if (field.length < 2) return { status: 'alone' };
+  const bestLap = Math.min(...(official.get(id) || []).slice(1));
+  return {
+    ...compare(data, me, field), field: field.length,
+    unsure: cars.filter(c => c.id != null && !c.sure).map(c => c.name),
+    bestLap: Number.isFinite(bestLap) ? bestLap : null
+  };
+}
+
+const zoneOf = (data, k) => { const c = data.corners[k], next = data.corners[k + 1]; return [c.brakeFrom, Math.min(c.apex + 55, next ? next.brakeFrom : data.length)]; };
+const idealOf = me => Math.round(me.corners.reduce((s, c) => s + c.best, 0) * 1000);
+const sumLoss = corners => Number(corners.reduce((s, c) => s + c.loss, 0).toFixed(3));
+
+/** Écart au plus rapide de chaque virage, et les conseils des virages les plus coûteux. */
+function compare(data, me, field) {
   const corners = data.corners.map((c, k) => {
     const rival = field.filter(o => o !== me).reduce((a, b) => b.corners[k].time < a.corners[k].time ? b : a);
-    const next = data.corners[k + 1];
-    return { n: k + 1, zone: [c.brakeFrom, Math.min(c.apex + 55, next ? next.brakeFrom : data.length)], apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - rival.corners[k].time).toFixed(3))), rival: rival.name, car: rival };
+    return { n: k + 1, zone: zoneOf(data, k), apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - rival.corners[k].time).toFixed(3))), rival: rival.name, car: rival };
   });
   const focus = corners.filter(c => c.loss >= CARD_MIN).sort((a, b) => b.loss - a.loss).slice(0, CARDS);
   const trace = (car, from, to) => ({ speed: car.speed.slice(from, to), brake: car.brake.slice(from, to), lift: car.lift.slice(from, to) });
@@ -69,13 +82,29 @@ function cornersFor(data, session, id) {
     const k = c.n - 1, from = Math.max(0, Math.floor((data.corners[k].brakeFrom - 30) / data.step)), to = Math.min(me.speed.length, Math.ceil((Math.min(c.apex + 100, data.corners[k].to) + 1) / data.step));
     return { n: c.n, loss: c.loss, rival: c.rival, ...advise(me.corners[k], c.car.corners[k], c.rival), from: from * data.step, step: data.step, apex: c.apex, me: trace(me, from, to), other: trace(c.car, from, to) };
   });
-  const bestLap = Math.min(...(official.get(id) || []).slice(1));
   return {
-    status: 'ready', length: data.length, pathStep: data.pathStep, path: data.path, laps: me.clean, field: field.length,
-    unsure: cars.filter(c => c.id != null && !c.sure).map(c => c.name),
-    corners: corners.map(({ car, ...c }) => c), total: Number(corners.reduce((s, c) => s + c.loss, 0).toFixed(3)), cards,
-    ideal: Math.round(me.corners.reduce((s, c) => s + c.best, 0) * 1000), bestLap: Number.isFinite(bestLap) ? bestLap : null
+    status: 'ready', length: data.length, pathStep: data.pathStep, path: data.path, laps: me.clean,
+    corners: corners.map(({ car, ...c }) => c), total: sumLoss(corners), cards, ideal: idealOf(me)
   };
 }
 
-module.exports = { cornersFor, advise, lapError };
+/**
+ * Essais et qualifs : la course n'est pas passée, donc ni nom ni courbe des
+ * autres pilotes, seulement « le plus rapide ». Seul en piste, le pilote est
+ * comparé à ses propres meilleurs passages.
+ */
+const FASTEST = 'le plus rapide';
+const hideName = text => text.replace(/\bde le plus/g, 'du plus').replace(/(^|[.!?] )le plus rapide/g, '$1Le plus rapide');
+function practiceFor(data, id) {
+  const me = (data.cars || []).find(c => c.name === id);
+  if (!data.corners?.length || !me) return { status: 'short' };
+  if (data.cars.length > 1) {
+    const out = compare(data, me, data.cars.map(c => c === me ? c : { ...c, name: FASTEST }));
+    out.cards = out.cards.map(({ other, ...c }) => ({ ...c, why: hideName(c.why), how: c.code === 'T9' ? 'Change une seule chose à la fois : entre plus large, ou tourne un peu plus tard. Garde ce qui fait baisser ton temps.' : c.how }));
+    return { ...out, field: data.cars.length };
+  }
+  const corners = data.corners.map((c, k) => ({ n: k + 1, zone: zoneOf(data, k), apex: c.apex, loss: Math.max(0, Number((me.corners[k].time - me.corners[k].best).toFixed(3))), rival: 'ton meilleur passage' }));
+  return { status: 'ready', length: data.length, pathStep: data.pathStep, path: data.path, laps: me.clean, field: 1, corners, total: sumLoss(corners), cards: [], ideal: idealOf(me) };
+}
+
+module.exports = { cornersFor, practiceFor, advise, lapError };

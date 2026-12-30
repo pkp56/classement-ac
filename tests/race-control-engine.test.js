@@ -263,7 +263,8 @@ test('Race Control intégré : réglages dans l’événement, script /csp/rc/<i
   assert.equal(build.scriptUrlFor(event, {}), '');
   assert.equal(build.buildCspConfig(event, { origin: 'https://gdsp.duckdns.org' }), '[SCRIPT_1]\nSCRIPT=https://gdsp.duckdns.org/csp/rc/lola-spa.lua\n\n'
     + '[SCRIPT_2]\nSCRIPT=https://gdsp.duckdns.org/csp/telemetry.lua?guid={SteamID}\nREQUIRED=0\n\n'
-    + '[SCRIPT_3]\nSCRIPT=https://gdsp.duckdns.org/csp/cleanliness.lua\nREQUIRED=0\n');
+    + '[SCRIPT_3]\nSCRIPT=https://gdsp.duckdns.org/csp/cleanliness.lua\nREQUIRED=0\n\n'
+    + '[SCRIPT_4]\nSCRIPT=https://gdsp.duckdns.org/csp/coach.lua?guid={SteamID}\nREQUIRED=0\n');
   const csp = decodeWelcome(build.buildWelcome(event, { origin: 'https://gdsp.duckdns.org' }));
   assert.match(JSON.stringify(csp), /csp\/rc\/lola-spa\.lua/);
 
@@ -335,7 +336,8 @@ test('Export AssettoHosting : snippets, message d’accueil, récapitulatif, con
   const out = build.buildAssettoHostingExport(event, { origin: 'https://gdsp.duckdns.org' });
   assert.deepEqual(out.snippets.map(s => [s.name, s.section]), [
     ['GDSP RC — Lola Spa dimanche', '[SCRIPT_1]\nSCRIPT=https://gdsp.duckdns.org/csp/rc/lola-spa.lua\n'],
-    ['GDSP Télémétrie', '[SCRIPT_2]\nSCRIPT=https://gdsp.duckdns.org/csp/telemetry.lua?guid={SteamID}\nREQUIRED=0\n']
+    ['GDSP Télémétrie', '[SCRIPT_2]\nSCRIPT=https://gdsp.duckdns.org/csp/telemetry.lua?guid={SteamID}\nREQUIRED=0\n'],
+    ['GDSP Coach', '[SCRIPT_3]\nSCRIPT=https://gdsp.duckdns.org/csp/coach.lua?guid={SteamID}\nREQUIRED=0\n']
   ]);
   assert.match(decodeWelcome(out.motd).config, /csp\/rc\/lola-spa\.lua/);
   const text = JSON.stringify(out.summary);
@@ -345,7 +347,7 @@ test('Export AssettoHosting : snippets, message d’accueil, récapitulatif, con
   // Sans adresse publique : pas d'adresse inventée.
   assert.deepEqual(build.buildAssettoHostingExport(event, {}).snippets, []);
   // Script par adresse et scripts du site désactivés.
-  const urlEv = normalizeEvent({ ...EVENT, raceControl: { mode: 'url', scriptUrl: 'https://gdsp.example/csp/rolling_start/p2.lua', telemetry: 0, cleanliness: 0 } }).event;
+  const urlEv = normalizeEvent({ ...EVENT, raceControl: { mode: 'url', scriptUrl: 'https://gdsp.example/csp/rolling_start/p2.lua', telemetry: 0, cleanliness: 0, coach: 0 } }).event;
   assert.equal(build.buildCspConfig(urlEv, { origin: 'https://gdsp.example' }), '[SCRIPT_1]\nSCRIPT=https://gdsp.example/csp/rolling_start/p2.lua\n');
 });
 

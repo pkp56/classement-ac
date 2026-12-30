@@ -244,3 +244,5 @@ tools/race-control-app/dist/
 !tools/race-control-app/build/
 data/round-polls.json
 data/round-polls.json.*
+# Tours d'essais et de qualifs envoyés par le script GDSP Coach
+data/coach-laps/

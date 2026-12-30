@@ -146,6 +146,7 @@ function serverScripts(event, { origin = '' } = {}) {
   if (ORIGIN_RE.test(String(origin || ''))) {
     if (rc.telemetry !== 0) out.push({ id: 'telemetry', label: 'Télémétrie & BoP', url: origin + '/csp/telemetry.lua?guid={SteamID}', required: false });
     if (rc.cleanliness !== 0) out.push({ id: 'cleanliness', label: 'Classement de propreté', url: origin + '/csp/cleanliness.lua', required: false });
+    if (rc.coach !== 0) out.push({ id: 'coach', label: 'Coach (essais et qualifs)', url: origin + '/csp/coach.lua?guid={SteamID}', required: false });
   }
   return out;
 }
@@ -171,7 +172,7 @@ const JOIN_RACE = ['impossible', 'possible tout le temps', 'jusqu’à 20 s avan
 function buildAssettoHostingExport(event, { origin = '' } = {}) {
   const scripts = serverScripts(event, { origin });
   const short = String(event.name).slice(0, 50);
-  const names = { 'race-control': 'GDSP RC — ' + short, telemetry: 'GDSP Télémétrie', cleanliness: 'GDSP Propreté' };
+  const names = { 'race-control': 'GDSP RC — ' + short, telemetry: 'GDSP Télémétrie', cleanliness: 'GDSP Propreté', coach: 'GDSP Coach' };
   const snippets = scripts.map((sc, i) => ({ id: sc.id, label: sc.label, name: names[sc.id], section: scriptSection(sc, i + 1) }));
   let motd = '', motdError = '';
   try { motd = buildWelcome(event, { origin }); } catch (e) { motdError = e.message; }
