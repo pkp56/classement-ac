@@ -1648,6 +1648,16 @@ test('Création depuis le catalogue : identifiants, calendrier et fiche locale i
   assert.deepEqual(Array.from(body.data.circuitRounds[0].importedFiles),['ui/layout/ui_track.json']);
 });
 
+test('Onglet Pilotes : la pastille compte les inscrits avant la première course, sans les services',async()=>{
+  const cup={slug:'cup-2027',name:'Cup 2027',kind:'cup',points_config:{},data:{sessions:[],
+    ahEntrants:[{name:'Alice',team:'A',car:'lola'},{name:'Bob',team:'',car:'lola'},{name:'Broadcast',car:'camera'}]}};
+  const {sandbox,getElementById}=makeBrowser([cup],url=>url==='/api/events/cup-2027'?response(cup):null);
+  await new Promise(resolve=>setImmediate(resolve));
+  await vm.runInContext("loadEvent('cup-2027')",sandbox);
+  vm.runInContext("page='event';render()",sandbox);
+  assert.match(getElementById('app').innerHTML,/Pilotes <span class="ev-subtab-badge">2<\/span>/);
+});
+
 test('Événement non-Lola : Circuit est créé dès la sélection même sans fast_lane.ai, et Voiture reste accessible sans plateau',async()=>{
   const cup={slug:'gt-open-2027',name:'GT Open 2027',kind:'open',points_config:{},data:{
     modSelection:{version:1,cars:[],track:{id:'spa/gp',trackId:'spa',layoutId:'gp',name:'Spa Grand Prix',country:'Belgique'}}
@@ -3678,7 +3688,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=274/);
+  assert.match(indexSource, /site\.js\?v=275/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3724,7 +3734,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=274/);
+  assert.match(indexSource, /site\.js\?v=275/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
