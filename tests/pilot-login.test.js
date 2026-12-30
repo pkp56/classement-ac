@@ -68,3 +68,25 @@ test('bandeau : bouton, menu pilote et entrée admin selon les droits',()=>{
   const on=view({authenticated:true,name:'Orga',canAdmin:true},true,true,true);
   assert.match(on,/data-pilot="admin"/);assert.match(on,/data-pilot="admin-out"/);assert.doesNotMatch(on,/admin-in/);
 });
+
+test('Race Control et télémétrie : un seul formulaire connecte le pilote puis l’admin',async()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),root=path.join(__dirname,'..');
+  const read=f=>fs.readFileSync(path.join(root,f),'utf8'),calls=[];let refuse='';
+  const window={location:{href:'https://gdsp.test/x',origin:'https://gdsp.test'},fetch:async(url,o={})=>{
+    if(o.method==='POST')calls.push([url,JSON.parse(o.body)]);
+    const body=url===refuse?{error:'refusé'}:url==='/api/pilot/session'?{authenticated:true,canAdmin:true}:{authenticated:true,csrfToken:'c'};
+    return new Response(JSON.stringify(body),{status:url===refuse?401:200});
+  }};
+  vm.runInNewContext(read('assets/admin-session.js'),{window,URL,Headers,localStorage:{removeItem(){}},sessionStorage:{removeItem(){}}});
+  await window.gdspAuth.adminLogin({name:' Orga-1 ',steamId:'https://steamcommunity.com/profiles/'+ORGA,password:'p'});
+  assert.deepEqual(calls,[['/api/pilot/login',{name:'Orga-1',steamId:ORGA}],['/api/admin/login',{password:'p'}]]);
+  // Pilote déjà connecté, ou secours sur le PC du serveur : mot de passe seul.
+  calls.length=0;await window.gdspAuth.adminLogin({name:'',steamId:'',password:'p'});
+  assert.deepEqual(calls.map(c=>c[0]),['/api/admin/login']);
+  // Pilote refusé : le mot de passe n'est pas envoyé.
+  calls.length=0;refuse='/api/pilot/login';
+  await assert.rejects(window.gdspAuth.adminLogin({name:'x',steamId:'y',password:'p'}),/refusé/);assert.equal(calls.length,1);
+  const box={hidden:false,querySelectorAll:()=>[]};await window.gdspAuth.pilotFields(box);assert.equal(box.hidden,true);
+  assert.match(read('race-control/app.html'),/id="loginPilot"[\s\S]*name="steamId"/);assert.match(read('race-control/rc-console.js'),/gdspAuth\.adminLogin\(/);
+  assert.match(read('telemetry.html'),/id="pilotFields"[\s\S]*gdspAuth\.adminLogin\(/);
+});
