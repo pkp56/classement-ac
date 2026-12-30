@@ -229,7 +229,15 @@ function createLapStore({ dir, compute = inWorker, now = Date.now }) {
     }
     return { total: all.length, pilots: rows, journal };
   }
-  return { dir, add, report, before, overview, ping: p => note(p, 'ping') };
+  /** Meilleur tour propre de chaque pilote sur un circuit, pour la page de l'événement. `same` compare un circuit et un tracé. */
+  async function times({ same, session, from, to }) {
+    const found = (await list()).filter(f => { const [track, layout] = f.combo.split('~'); return f.at >= from && same(track, layout); });
+    return (await loadAll(found)).flatMap(p => {
+      const laps = p.laps.filter(l => l.at >= from && l.at <= to && (l.session || 'practice') === session);
+      return laps.length ? [{ id: p.id, name: p.name, model: p.car, best: fastest({ laps }) }] : [];
+    });
+  }
+  return { dir, times, add, report, before, overview, ping: p => note(p, 'ping') };
 }
 
 if (!isMainThread && workerData?.coachPilots) {

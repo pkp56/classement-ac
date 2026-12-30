@@ -2203,7 +2203,7 @@ function eventHome(){
   }else if(isArchived){
     podiumPanel=`<div class="panel"><div class="eyebrow">Saison clôturée</div><h2 style="margin-top:4px">Podium</h2><p class="note">Aucune session enregistrée sur cet événement archivé.</p></div>`;
   }else{
-    podiumPanel=`<div class="panel"><div class="eyebrow">Inscriptions &amp; Départ</div><h2 style="margin-top:4px">Événement à venir</h2><p class="note">Aucune session n'a encore été disputée sur cet événement. Dès que la première manche sera importée, le podium provisoire, les résultats et les fiches pilotes apparaîtront automatiquement ici.</p><div style="margin-top:16px"><a class="btn" href="${esc(infoObj.discordUrl||'https://discord.gg/kDZXwRgRS')}" target="_blank" rel="noopener">Rejoindre sur Discord ↗</a></div></div>`;
+    podiumPanel=`<div class="panel"><div class="eyebrow">Inscriptions &amp; Départ</div><h2 style="margin-top:4px">Événement à venir</h2><div data-practice-times="${esc(ev.slug||currentSlug||'')}" hidden></div><p class="note" data-practice-empty>Aucune session n'a encore été disputée sur cet événement. Dès que la première manche sera importée, le podium provisoire, les résultats et les fiches pilotes apparaîtront automatiquement ici.</p><div style="margin-top:16px"><a class="btn" href="${esc(infoObj.discordUrl||'https://discord.gg/kDZXwRgRS')}" target="_blank" rel="noopener">Rejoindre sur Discord ↗</a></div></div>`;
   }
 
   const entrantsPanel=ahEntrants.length?`<section class="panel ev-entrants" aria-labelledby="ev-entrants-title"><div class="ev-entrants-heading"><div><div class="eyebrow">AssettoHosting · Inscriptions</div><h2 id="ev-entrants-title">Pilotes engagés</h2></div><span class="ev-entrants-count">${ahEntrants.length} engagé${ahEntrants.length>1?'s':''}</span></div><p class="note ev-entrants-note">Liste relevée lors de la dernière actualisation, distincte des résultats et du classement.</p><p class="ev-entrants-scroll-hint">Faites défiler le tableau pour voir toutes les colonnes →</p><div class="ev-entrants-scroll" tabindex="0" role="region" aria-label="Tableau des pilotes engagés"><table aria-label="Pilotes engagés"><thead><tr><th scope="col">Pilote</th><th scope="col">Équipe</th><th scope="col">Livrée</th></tr></thead><tbody>${ahEntrants.map(d=>{
@@ -5486,6 +5486,7 @@ function renderView(){
       }
     }
     app.innerHTML=renderEventShell();updateTableScrollHints();
+    if(page==='event'&&typeof GDSPPracticeTimes!=='undefined')GDSPPracticeTimes.mount(app);
     if((page==='event'||page==='circuit')&&currentSlug&&typeof GDSPRoundPoll!=='undefined'){const slug=currentSlug;GDSPRoundPoll.mount(app,slug,{next:'/evenements/'+slug+(page==='circuit'?'/circuit':''),onFinalized:()=>{if(currentSlug===slug)loadEvent(slug).then(()=>{if(page==='event'&&currentSlug===slug)render();}).catch(()=>{});}});}
     if(page==='circuit')circuitReplayMount();else circuitReplayLeave();
     return;

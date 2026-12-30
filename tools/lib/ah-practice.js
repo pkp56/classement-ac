@@ -202,4 +202,4 @@ function createPracticeReader({ fetch, file = '', now = Date.now, listTtlMs = 60
   return { read };
 }
 
-module.exports = { parseResultLinks, summarizePractice, championshipEntrants, createPracticeReader };
+module.exports = { parseResultLinks, summarizePractice, championshipEntrants, createPracticeReader, trackKey, norm };
