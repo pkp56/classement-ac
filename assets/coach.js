@@ -255,6 +255,7 @@
           // Une adresse de profil Steam collée entière convient aussi.
           const r=await post('login',{name,steamId:(steamId.match(/7656119\d{10}/)||[steamId])[0]}),j=await r.json().catch(()=>({}));
           if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
+          root.GDSPPilot?.refresh();
           if(alive())load();
         }catch(err){if(alive())login({name,steamId},err.message||'Connexion impossible.');}
       });
@@ -332,7 +333,7 @@
         const mine=j.pilot.id===id;
         box.innerHTML=`<div class="coach-session"><span>Connecté : <b>${esc(j.pilot.name)}</b></span><button type="button" data-coach-logout>Changer de pilote</button></div>`
           +(mine?`<div class="coach-parts" role="tablist" aria-label="Mon coach">${PARTS.map(([k,l])=>`<button type="button" role="tab" data-coach-part="${k}">${l}</button>`).join('')}</div><div data-coach-view></div>`:`<section class="coach-panel"><p>Cette fiche n’est pas la tienne : le coach ne montre que ton propre bilan.</p><button type="button" class="coach-open" data-coach-open>Ouvrir mon coach</button></section>`);
-        box.querySelector('[data-coach-logout]').addEventListener('click',async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}if(alive())load();});
+        box.querySelector('[data-coach-logout]').addEventListener('click',async()=>{try{await post('logout',{});}catch(_){/* relu juste après */}root.GDSPPilot?.refresh();if(alive())load();});
         box.querySelector('[data-coach-open]')?.addEventListener('click',()=>{rememberTab(j.pilot.id);opts.openDriver?.(j.pilot.id);});
         if(!mine)return;
         const view=box.querySelector('[data-coach-view]'),kept=recall(PART);
@@ -352,7 +353,7 @@
     for(const t of tabs)t.addEventListener('click',()=>show(t.getAttribute('data-coach-tab')==='coach'));
     if(!box.hidden)load();
   }
-  const api={wrap,mount,coachView,nextView,generalView,historyView,cornersView,practiceView,rivalsView,loginView};
+  const api={wrap,mount,openTab:id=>rememberTab(id),coachView,nextView,generalView,historyView,cornersView,practiceView,rivalsView,loginView};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.GDSPCoach=api;
 })(typeof globalThis==='object'?globalThis:this);

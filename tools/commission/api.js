@@ -1,7 +1,7 @@
 'use strict';
 
 // Routes Express de la Commission de course GDSP :
-// - Connexion Pilote par Steam OpenID (compte Steam prouvé, rapproché des résultats pseudonymisés)
+// - Connexion Pilote par nom + SteamID64 (la même que les votes et « Mon coach »), ou par Steam OpenID
 // - Connexion Commissaire (session Direction de course ou compte STEWARD_PASSWORD dédié)
 // - Confidentialité des réclamations en attente (`public_decisions_private_pending`)
 // - Suivi des avertissements par championnat & Global avec alerte visuelle au seuil (`alert_only`)
@@ -24,13 +24,14 @@ const {
   buildDriverDirectory,
   verifyPilotIdentity,
   findPilotBySteamId,
+  pseudonymizeGuid,
   computeWarningSummary,
   filterCasesForViewer
 } = require('./store');
 
 const PILOT_COOKIE = '__Host-gdsp_pilot';
 const PILOT_DEV_COOKIE = 'gdsp_dev_pilot';
-// Vote aux sondages par nom + SteamID64 : ce jeton ne donne aucun droit en Commission.
+// Session ouverte avec le nom de pilote + SteamID64 (bouton « Se connecter » du bandeau).
 const VOTER_COOKIE = '__Host-gdsp_voter';
 const VOTER_DEV_COOKIE = 'gdsp_dev_voter';
 const STEWARD_COOKIE = '__Host-gdsp_steward';
@@ -265,6 +266,38 @@ function buildEventsCatalogForCommission(fullEvents = [], settings = DEFAULT_SET
     });
 }
 
+/** Pilote connecté : session Steam si elle existe, sinon nom + SteamID64. */
+function readPilotSession(req, env = process.env) {
+  for (const [role, cookie, devCookie, via] of [['pilot', PILOT_COOKIE, PILOT_DEV_COOKIE, 'steam'], ['voter', VOTER_COOKIE, VOTER_DEV_COOKIE, 'steamid']]) {
+    const tok = readNamedCookie(req, cookie, devCookie);
+    const payload = verifyRoleToken(tok, role, env);
+    if (!payload || typeof payload.driverId !== 'string' || !payload.driverId) continue;
+    return {
+      ok: true,
+      driverId: payload.driverId,
+      name: String(payload.name || ''),
+      team: String(payload.team || ''),
+      via,
+      csrfToken: csrfForToken(tok, 'gdsp-' + role + '-csrf-v1')
+    };
+  }
+  return { ok: false };
+}
+
+// Pilotes autorisés à passer en admin (identifiants publics du site) : kant-1 et Pikoupok.
+// ADMIN_PILOT_IDS (séparés par des virgules) remplace cette liste.
+const DEFAULT_ADMIN_PILOT_IDS = '3f217d9e7656,6842a9f87656';
+function isAdminPilot(driverId, env = process.env) {
+  const ids = String(env.ADMIN_PILOT_IDS || DEFAULT_ADMIN_PILOT_IDS).split(',').map(s => s.trim()).filter(Boolean);
+  // Une base ancienne peut encore contenir le SteamID64 brut comme identifiant.
+  return !!driverId && (ids.includes(driverId) || (/^7656119\d{10}$/.test(driverId) && ids.includes(pseudonymizeGuid(driverId))));
+}
+/** Le pilote connecté peut-il ouvrir une session admin ? (le mot de passe reste exigé) */
+function mayOpenAdmin(req, env = process.env) {
+  const pilot = readPilotSession(req, env);
+  return pilot.ok && isAdminPilot(pilot.driverId, env);
+}
+
 function mountCommissionRoutes(app, deps = {}) {
   const getCommissionStore = deps.getCommissionStore;
   const loadFullEvents = deps.loadFullEvents;
@@ -297,18 +330,7 @@ function mountCommissionRoutes(app, deps = {}) {
     return { ok: false };
   }
 
-  function resolvePilotAuth(req) {
-    const tok = readNamedCookie(req, PILOT_COOKIE, PILOT_DEV_COOKIE);
-    const payload = verifyRoleToken(tok, 'pilot', env);
-    if (!payload || typeof payload.driverId !== 'string' || !payload.driverId) return { ok: false };
-    return {
-      ok: true,
-      driverId: payload.driverId,
-      name: String(payload.name || ''),
-      team: String(payload.team || ''),
-      csrfToken: csrfForToken(tok, 'gdsp-pilot-csrf-v1')
-    };
-  }
+  const resolvePilotAuth = req => readPilotSession(req, env);
 
   function verifyStewardWrite(req, res) {
     if (!sameOrigin(req)) {
@@ -332,29 +354,14 @@ function mountCommissionRoutes(app, deps = {}) {
     return auth;
   }
 
-  // Sondages : session Pilote Steam si elle existe, sinon connexion nom + SteamID64.
-  function resolveVoterAuth(req) {
-    const pilot = resolvePilotAuth(req);
-    if (pilot.ok) return { ...pilot, via: 'steam' };
-    return resolveNameSteamIdAuth(req);
-  }
-
-  // Connexion nom + SteamID64 seule : votes et « Mon coach », aucun droit Commission.
-  function resolveNameSteamIdAuth(req) {
-    const tok = readNamedCookie(req, VOTER_COOKIE, VOTER_DEV_COOKIE);
-    const payload = verifyRoleToken(tok, 'voter', env);
-    if (!payload || typeof payload.driverId !== 'string' || !payload.driverId) return { ok: false };
-    return { ok: true, driverId: payload.driverId, name: String(payload.name || ''), via: 'steamid', csrfToken: csrfForToken(tok, 'gdsp-voter-csrf-v1') };
-  }
-
-  function verifyPilotWrite(req, res, resolve = resolvePilotAuth) {
+  function verifyPilotWrite(req, res) {
     if (!sameOrigin(req)) {
       res.status(403).json({ error: 'Origine refusée.', code: 'csrf-rejected' });
       return null;
     }
-    const pilot = resolve(req);
+    const pilot = resolvePilotAuth(req);
     if (!pilot.ok) {
-      res.status(401).json({ error: resolve === resolvePilotAuth ? 'Connexion Pilote requise (Se connecter avec Steam).' : 'Connecte-toi pour voter.' });
+      res.status(401).json({ error: 'Connecte-toi avec ton nom de pilote et ton SteamID.' });
       return null;
     }
     const header = req.headers['x-gdsp-commission-csrf'] || req.headers['x-gdsp-csrf'];
@@ -485,13 +492,11 @@ function mountCommissionRoutes(app, deps = {}) {
     }
   });
 
-  // Ancienne connexion Nom + SteamID64 : rien de secret, donc désactivée par défaut.
-  // COMMISSION_PILOT_LEGACY_LOGIN=1 la rétablit (essais locaux, transition).
-  app.post('/api/commission/pilot/login', async (req, res) => {
+  // Connexion unique du site : nom de pilote + SteamID64, pour les votes, « Mon coach »
+  // et la Commission (choix de l'organisation : pas de confirmation Steam).
+  // Les anciennes adresses restent servies pour les pages déjà ouvertes.
+  app.post(['/api/pilot/login', '/api/round-polls/login', '/api/commission/pilot/login'], async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (String(env.COMMISSION_PILOT_LEGACY_LOGIN || '') !== '1') {
-      return res.status(410).json({ error: 'Connexion par SteamID retirée : utilise « Se connecter avec Steam ».', code: 'steam-login-required' });
-    }
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de connexion refusée.' });
     if (!req.secure && !localHttp(req)) return res.status(400).json({ error: 'Utilise HTTPS pour te connecter.' });
     const rate = loginLimiter(req.ip || 'unknown');
@@ -502,75 +507,48 @@ function mountCommissionRoutes(app, deps = {}) {
       });
     }
     try {
-      const name = String(req.body?.name || '');
-      const steamId = String(req.body?.steamId || '');
-      const fullEvents = await loadFullEvents();
-      const verified = verifyPilotIdentity({ name, steamId }, fullEvents);
-      if (!verified.ok) {
-        return res.status(401).json({ error: verified.error });
-      }
-      const token = signRoleToken(
-        {
-          role: 'pilot',
-          driverId: verified.pilot.driverId,
-          name: verified.pilot.name,
-          team: verified.pilot.team
-        },
-        PILOT_TTL_SECONDS,
-        env
-      );
-      setNamedCookie(req, res, PILOT_COOKIE, PILOT_DEV_COOKIE, token, PILOT_TTL_SECONDS);
+      const verified = verifyPilotIdentity({ name: String(req.body?.name || ''), steamId: String(req.body?.steamId || '') }, await loadFullEvents());
+      if (!verified.ok) return res.status(401).json({ error: verified.error });
+      const { driverId, name, team } = verified.pilot;
+      const token = signRoleToken({ role: 'voter', driverId, name, team }, PILOT_TTL_SECONDS, env);
+      setNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE, token, PILOT_TTL_SECONDS);
+      clearNamedCookie(req, res, PILOT_COOKIE, PILOT_DEV_COOKIE);
       return res.json({
+        ok: true,
         authenticated: true,
         pilot: verified.pilot,
-        csrfToken: csrfForToken(token, 'gdsp-pilot-csrf-v1'),
+        canAdmin: isAdminPilot(driverId, env),
+        csrfToken: csrfForToken(token, 'gdsp-voter-csrf-v1'),
         expiresIn: PILOT_TTL_SECONDS
       });
     } catch (e) {
-      console.error('commission pilot login:', e.message);
-      return res.status(503).json({ error: 'Service événements temporairement indisponible pour vérifier ton identité.' });
+      console.error('pilot login:', e.message);
+      return res.status(503).json({ error: 'Connexion impossible pour le moment. Réessaie.' });
     }
   });
-
-  // Sondages des manches au choix des pilotes (vote = nom + SteamID64, ou session Pilote Steam).
-  if (deps.pollStore && deps.loadEvent) {
-    require('../round-polls/api').mountRoundPollRoutes(app, {
-      store: deps.pollStore, loadEvent: deps.loadEvent, saveEventData, checkAdmin: checkAdminAuth,
-      resolvePilotAuth: resolveVoterAuth, verifyPilotWrite: (req, res) => verifyPilotWrite(req, res, resolveVoterAuth)
-    });
-    require('../coach/api').mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth: resolveNameSteamIdAuth, corners: deps.replayCorners, laps: deps.coachLaps });
-    app.post('/api/round-polls/login', async (req, res) => {
-      res.set('Cache-Control', 'no-store');
-      if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de connexion refusée.' });
-      if (!req.secure && !localHttp(req)) return res.status(400).json({ error: 'Utilise HTTPS pour te connecter.' });
-      const rate = loginLimiter(req.ip || 'unknown');
-      if (!rate.allowed) {
-        return res.set('Retry-After', String(rate.retryAfterSec)).status(429).json({ error: 'Trop de tentatives de connexion. Réessaie dans quelques minutes.' });
-      }
-      try {
-        const verified = verifyPilotIdentity({ name: String(req.body?.name || ''), steamId: String(req.body?.steamId || '') }, await loadFullEvents());
-        if (!verified.ok) return res.status(401).json({ error: verified.error });
-        const token = signRoleToken({ role: 'voter', driverId: verified.pilot.driverId, name: verified.pilot.name }, PILOT_TTL_SECONDS, env);
-        setNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE, token, PILOT_TTL_SECONDS);
-        return res.json({ ok: true });
-      } catch (e) {
-        console.error('round-polls login:', e.message);
-        return res.status(503).json({ error: 'Connexion impossible pour le moment. Réessaie.' });
-      }
-    });
-    app.post('/api/round-polls/logout', (req, res) => {
-      res.set('Cache-Control', 'no-store');
-      if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine refusée.' });
-      clearNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE);
-      res.json({ ok: true });
-    });
-  }
-
-  app.post('/api/commission/pilot/logout', (req, res) => {
+  app.post(['/api/pilot/logout', '/api/round-polls/logout', '/api/commission/pilot/logout'], (req, res) => {
     res.set('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine refusée.' });
+    clearNamedCookie(req, res, VOTER_COOKIE, VOTER_DEV_COOKIE);
     clearNamedCookie(req, res, PILOT_COOKIE, PILOT_DEV_COOKIE);
     res.json({ ok: true });
   });
+  app.get('/api/pilot/session', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const pilot = resolvePilotAuth(req);
+    res.json(pilot.ok
+      ? { authenticated: true, driverId: pilot.driverId, name: pilot.name, canAdmin: isAdminPilot(pilot.driverId, env) }
+      : { authenticated: false });
+  });
+
+  // Sondages des manches au choix des pilotes.
+  if (deps.pollStore && deps.loadEvent) {
+    require('../round-polls/api').mountRoundPollRoutes(app, {
+      store: deps.pollStore, loadEvent: deps.loadEvent, loadFullEvents, saveEventData, checkAdmin: checkAdminAuth,
+      resolvePilotAuth, verifyPilotWrite
+    });
+    require('../coach/api').mountCoachRoutes(app, { loadFullEvents, resolvePilotAuth, corners: deps.replayCorners, laps: deps.coachLaps });
+  }
 
   // --- Connexion Commissaire dédiée ---
   app.post('/api/commission/steward/login', async (req, res) => {
@@ -1141,6 +1119,7 @@ function mountCommissionRoutes(app, deps = {}) {
 
 module.exports = {
   mountCommissionRoutes,
+  mayOpenAdmin,
   stewardUsers,
   checkStewardOrAdminCredentials
 };

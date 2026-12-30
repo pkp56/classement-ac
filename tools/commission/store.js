@@ -255,8 +255,9 @@ function findPilotBySteamId(steamId, fullEvents = []) {
 }
 
 /**
- * Ancienne vérification Nom + SteamID64 (17 chiffres), utilisée seulement si
- * COMMISSION_PILOT_LEGACY_LOGIN=1 : ni le nom ni le SteamID64 ne sont secrets.
+ * Connexion pilote par Nom + SteamID64 (17 chiffres). Choix de l'organisation :
+ * ni le nom ni le SteamID64 ne sont secrets, un tiers peut donc se faire passer
+ * pour un pilote (l'accès admin, lui, demande en plus le mot de passe).
  */
 function verifyPilotIdentity({ name, steamId }, fullEvents = []) {
   const cleanName = cleanSingleLine(name, 100);

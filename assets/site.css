@@ -15,6 +15,7 @@ header{background:#102a32;color:#f4ecd8;border-bottom:5px solid #a33426}
 .brand{font-family:Georgia,serif;font-weight:bold;font-size:26px;letter-spacing:2px;border:2px solid #e4d9c1;padding:8px 11px;cursor:pointer}
 .brand span{color:#d59c43}
 nav{display:flex;gap:clamp(8px,1.2vw,18px);align-items:center;flex-wrap:nowrap;min-width:0;overflow-x:auto}
+.top nav{flex:1}.top nav>button,.top nav>a{flex:none;white-space:nowrap}
 nav button{background:none;border:0;color:#d6d0c0;font-size:12px;font-weight:bold;letter-spacing:1.2px;cursor:pointer;padding:12px 0}
 nav button.active{color:white;border-bottom:2px solid #d7a34b}
 nav a.nav-link{background:none;border:0;color:#d6d0c0;font-size:12px;font-weight:bold;letter-spacing:1.2px;text-decoration:none;padding:12px 0;display:inline-flex;align-items:center;gap:6px}
@@ -24,16 +25,18 @@ nav a.nav-live{padding:6px 12px;border:1px solid rgba(215,163,71,.45);border-rad
 nav a.nav-live:hover{background:rgba(156,48,33,.32);border-color:#d7a347}
 nav a.nav-live .nav-live-dot{width:7px;height:7px;border-radius:50%;background:#c0392b;box-shadow:0 0 0 0 rgba(192,57,43,.7);animation:pulseLive 1.8s infinite}
 @keyframes pulseLive{0%{box-shadow:0 0 0 0 rgba(192,57,43,.6)}70%{box-shadow:0 0 0 7px rgba(192,57,43,0)}100%{box-shadow:0 0 0 0 rgba(192,57,43,0)}}
-.right{margin-left:auto;color:#d2a55f;font-size:11px;letter-spacing:2px;font-weight:bold;white-space:nowrap}
-.event-switcher{display:flex;align-items:center;gap:6px}
-.event-switcher select{background:#1c3a43;color:#f4ecd8;border:1px solid #3b5a64;padding:6px 8px;font:inherit;font-size:11px;letter-spacing:.5px;max-width:360px}
+/* Petit bouton « Event » : la vraie liste, transparente, est posée dessus. L'event choisi se lit dans le cadre du milieu. */
+.event-switcher{position:relative;flex:none;display:grid;place-items:center;min-height:46px;padding:0 12px;background:#1c3a43;color:#f4ecd8;border:1px solid #3b5a64;border-radius:2px;font-size:14px;font-weight:700;white-space:nowrap}
+.event-switcher:empty{display:none}
+.event-switcher:hover{border-color:#d7a347}
+.event-switcher:focus-within{outline:3px solid #d7a347;outline-offset:2px}
+.event-switcher select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;background:#1c3a43;color:#f4ecd8;border:0;font:inherit;font-size:16px}
 .event-switcher select option.archive-year-sep{color:#d7a347;font-weight:800;letter-spacing:1.2px}
 .archive-year-divider{display:flex;align-items:center;gap:12px;margin:20px 0 12px;color:#5d5b56;font-family:Impact,'Arial Narrow',sans-serif;font-size:16px;letter-spacing:1.5px;text-transform:uppercase}
 .archive-year-divider:first-child{margin-top:4px}
 .archive-year-divider::after{content:"";flex:1;height:1px;background:#c8bca4}
 .archive-year-divider span{padding:2px 9px;background:#efe6d0;border:1px solid #d4c7ad;color:var(--ink)}
-.top-meta{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:130px;max-width:245px}.top-meta .right{max-width:100%;overflow:hidden;text-overflow:ellipsis}.event-switcher select{max-width:100%}
-.top-meta .right{margin-left:0}
+.top-meta{margin-left:auto;flex:none;display:flex;align-items:center;gap:10px}
 .page{max-width:1330px;margin:auto;padding:34px 35px 70px}
 .eyebrow{font-size:11px;letter-spacing:2.5px;font-weight:bold;text-transform:uppercase;color:var(--red)}
 h1,h2,h3{font-family:Impact,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.7px;font-weight:normal}
@@ -139,7 +142,7 @@ code{background:#e6dcc3;padding:2px 5px}
 .subcrumb{font-size:11px;letter-spacing:2px;color:#6d726c;text-transform:uppercase;margin-bottom:10px}
 .subcrumb a{color:var(--red);cursor:pointer;text-decoration:none}
 @media(max-width:800px){
-  .top{gap:15px;padding:14px;flex-wrap:wrap}.right{display:none}nav{gap:12px}
+  .top{gap:15px;padding:14px;flex-wrap:wrap}nav{gap:12px}
   .page{padding:24px 16px 50px}.hero{grid-template-columns:1fr}.hero-text{padding:30px}
   .hero-image{min-height:170px;background-image:linear-gradient(180deg,#132d35,transparent),var(--intro-image)}
   .stats{grid-template-columns:repeat(2,1fr)}.grid,.cardlist{grid-template-columns:1fr}
@@ -269,9 +272,10 @@ code{background:#e6dcc3;padding:2px 5px}
   .drv-kpis,.drv-kpis.drv-kpis-global{grid-template-columns:1fr}
   .drv-quick-switch,.drv-quick-switch select{width:100%}
 }
-nav button.nav-event-tab{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 14px;background:rgba(215,163,71,.11);border:1px solid rgba(215,163,71,.45);border-radius:2px;line-height:1.15;text-align:left}
-nav button.nav-event-tab .nav-ev-kicker{font-size:9px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase}
-nav button.nav-event-tab .nav-ev-title{font-size:12px;letter-spacing:1px;color:#f8f2e4;font-weight:700;text-transform:uppercase;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top nav>button.nav-event-tab{display:block;white-space:normal;flex:1 1 200px;min-width:170px;max-width:330px;min-height:58px;padding:7px 16px;background:rgba(215,163,71,.11);border:1px solid rgba(215,163,71,.45);border-radius:2px;line-height:1.15;text-align:left}
+nav button.nav-event-tab .nav-ev-kicker{display:block;margin-bottom:2px;font-size:10px;letter-spacing:1.8px;color:#d7a347;font-weight:700;text-transform:uppercase}
+nav button.nav-event-tab .nav-ev-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:14px;line-height:1.2;letter-spacing:.5px;color:#f8f2e4;font-weight:700;text-transform:uppercase;overflow:hidden}
+nav button.nav-admin{color:#f0c46d}
 nav button.nav-event-tab.active{background:rgba(156,48,33,.32);border-color:#d7a347;box-shadow:inset 0 -3px 0 #d7a347}
 .ev-shell{margin-bottom:26px;border:1px solid var(--line);background:#f8f2e4;box-shadow:0 8px 24px rgba(16,42,50,.09)}
 .ev-banner{background:var(--ink);color:#f8f2e4;padding:24px 30px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:3px solid var(--red);position:relative}
@@ -638,19 +642,14 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
   .cir-round-pill{min-width:calc(50% - 8px)}
 }
 /* Ergonomie tactile : ces adaptations ne s'appliquent qu'aux vues étroites. */
-@media(max-width:1100px){
-  .top{flex-wrap:wrap}.top nav{flex-wrap:wrap;overflow:visible}
+@media(max-width:1200px){
+  .top{flex-wrap:wrap}.top nav{order:3;flex:1 1 100%;flex-wrap:wrap;overflow:visible}
 }
 @media(max-width:800px){
   .top{gap:12px;padding:12px 16px}
-  .top nav{order:2;flex:1 1 100%;width:100%;min-width:0;gap:6px}
-  .top-meta{order:3;flex:1 1 100%;width:100%;max-width:none;margin-left:0;align-items:stretch}
-  .top-meta .right{display:none}
-  .event-switcher{width:100%;min-width:0}
-  .event-switcher select{width:100%;max-width:none;min-width:0;min-height:44px}
+  .top nav{width:100%;min-width:0;gap:6px}
   .top nav button,.top nav a.nav-link{min-height:44px;padding:9px 10px}
   .top nav button.nav-event-tab{padding:7px 10px}
-  .top nav button.nav-event-tab .nav-ev-title{max-width:min(42vw,220px)}
   button,select{min-height:44px}
   .admin-gal-del{width:44px;height:44px}
   .table-wrap{overscroll-behavior-x:contain;scrollbar-width:thin}
@@ -665,7 +664,6 @@ gdsp-track-guide .cir-map-stage{background-color:#17292c;background-image:linear
   .top{gap:10px;padding:10px 12px}
   .top .brand-logo{width:42px;height:48px}
   .top .brand-title{font-size:9px}
-  .top nav button.nav-event-tab .nav-ev-title{max-width:40vw}
 }
 
 /* Classement pilotes : filtres de niveaux et tableau unique. */

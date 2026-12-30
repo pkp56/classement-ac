@@ -43,7 +43,7 @@ require('./tools/lib/json-body-limits').mountJsonBodyLimits(app,{trusted:req=>{
   }
   return false;
 }});
-require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource()});
+require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSource(),allowLogin:req=>require('./tools/commission/api').mayOpenAdmin(req)});
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}

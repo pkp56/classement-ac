@@ -332,8 +332,12 @@
     if (state.openAuthDrawer === 'pilot' && !state.pilotSession.authenticated) {
       drawerWrap.innerHTML =
         '<div class="auth-drawer">' +
-        '<p class="note">Connecte-toi avec ton compte Steam : la page officielle de Steam confirme ton identité, GDSP ne voit jamais ton mot de passe.</p>' +
-        '<a class="btn" href="/api/commission/pilot/steam" rel="nofollow">Se connecter avec Steam</a>' +
+        '<form id="pilot-login-form" class="form-grid" style="align-items:end">' +
+        '<label class="field">Nom de pilote<input type="text" name="name" required maxlength="100" autocomplete="nickname" /></label>' +
+        '<label class="field">SteamID64 (17 chiffres)<input type="text" name="steamId" required maxlength="120" inputmode="numeric" autocomplete="off" placeholder="7656119…" /></label>' +
+        '<div><button type="submit" class="btn btn-red" style="width:100%">Se connecter</button></div>' +
+        '</form>' +
+        '<p class="note">La même connexion que pour les votes et « Mon coach ». Ton nom comme dans les résultats. Ton SteamID64 se trouve dans Steam : clic sur ton pseudo en haut à droite, puis « Détails du compte ».</p>' +
         '</div>';
     } else if (state.openAuthDrawer === 'steward' && !state.stewardSession.authenticated) {
       drawerWrap.innerHTML =
@@ -738,7 +742,7 @@
     if (!isPilot && !isSteward) {
       formHtml = '<div class="card">' +
         '<h2>Déposer une réclamation</h2>' +
-        '<p class="note">Connecte-toi avec ton compte Steam pour déposer une réclamation ou suivre tes dossiers en cours.</p>' +
+        '<p class="note">Connecte-toi avec ton nom de pilote et ton SteamID pour déposer une réclamation ou suivre tes dossiers en cours.</p>' +
         '<button type="button" class="btn" data-action="toggle-auth" data-drawer="pilot">🏎️ Se connecter en tant que Pilote</button>' +
         '</div>';
     } else if (!eligibleEvents.length) {
@@ -945,7 +949,7 @@
       }
       renderAll();
     } else if (action === 'pilot-logout') {
-      await apiRequest('/api/commission/pilot/logout', { method: 'POST', role: 'pilot' });
+      await apiRequest('/api/pilot/logout', { method: 'POST', role: 'pilot' });
       setFeedback('ok', 'Session Pilote fermée.');
       await refreshAll();
     } else if (action === 'steward-logout') {
@@ -1018,7 +1022,20 @@
     var form = ev.target;
     if (!form || !form.tagName || form.tagName !== 'FORM') return;
 
-    if (form.id === 'steward-login-form') {
+    if (form.id === 'pilot-login-form') {
+      ev.preventDefault();
+      var pfd = new FormData(form);
+      var typedId = String(pfd.get('steamId') || '').trim();
+      var pr = await apiRequest('/api/pilot/login', {
+        method: 'POST',
+        body: { name: String(pfd.get('name') || '').trim(), steamId: (typedId.match(/7656119\d{10}/) || [typedId])[0] }
+      });
+      var pj = await pr.json().catch(function () { return {}; });
+      if (!pr.ok) return setFeedback('err', pj.error || 'Connexion impossible.');
+      state.openAuthDrawer = '';
+      setFeedback('ok', 'Connecté : ' + ((pj.pilot && pj.pilot.name) || '') + '.');
+      await refreshAll();
+    } else if (form.id === 'steward-login-form') {
       ev.preventDefault();
       var sfd = new FormData(form);
       var sr = await apiRequest('/api/commission/steward/login', {

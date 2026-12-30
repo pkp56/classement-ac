@@ -356,7 +356,6 @@ test('Serveur HTTP Commission : connexions Pilote & Commissaire, réclamation pr
       EVENTS_DATABASE_URL: '',
       COMMISSION_DATABASE_URL: '',
       COMMISSION_STORE_FILE: commissionFile,
-      COMMISSION_PILOT_LEGACY_LOGIN: '1',
       COMMISSION_STEAM_OPENID_URL: `http://127.0.0.1:${mockBackend.address().port}/openid/login`,
       GLOBAL_EXCLUSIONS_FILE: excFile,
       ADMIN_USERNAME: 'adminchef',
@@ -856,20 +855,4 @@ test('PgCommissionStore : requêtes SQL paramétrées pour settings et cases', a
   assert.equal((await store.listCases()).length, 1);
   assert.equal(await store.deleteCase(created.id), true);
   assert.equal((await store.listCases()).length, 0);
-});
-
-test('Commission : connexion Nom + SteamID64 désactivée par défaut (Steam OpenID obligatoire)', async t => {
-  const express = require('express');
-  const { mountCommissionRoutes } = require('../tools/commission/api');
-  const app = express();
-  app.use(express.json());
-  mountCommissionRoutes(app, { env: { JWT_SECRET: 'x'.repeat(40) }, getCommissionStore: async () => null, loadFullEvents: async () => [], saveEventData: async () => null });
-  const server = app.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => server.close());
-  const r = await fetch(`http://127.0.0.1:${server.address().port}/api/commission/pilot/login`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Alice Martin', steamId: STEAM_ALICE })
-  });
-  assert.equal(r.status, 410);
-  assert.equal((await r.json()).code, 'steam-login-required');
 });

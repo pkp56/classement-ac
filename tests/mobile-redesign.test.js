@@ -74,13 +74,13 @@ test('progression : premier point de la courbe de la fiche, 10 courses minimum, 
   assert.equal(rows[0].from,curve[0].score);assert.equal(rows[0].to,curve[curve.length-1].score);assert.equal(rows[0].count,12);
 });
 
-test('menu : accès administration en tête, état de connexion affiché',()=>{
+test('menu : administration en tête, seulement une fois connecté en admin',()=>{
   const on=menuView({authenticated:true},false),off=menuView({authenticated:false},true),unknown=menuView(null,false);
-  for(const html of [on,off,unknown]){
-    assert.match(html,/href="#service=admin"/);assert.match(html,/href="\/race-control\/app\.html"/);assert.match(html,/href="#service=telemetry"/);
-    assert.match(html,/href="\/commission"/);assert.ok(html.indexOf('#service=admin')<html.indexOf('/commission'),'administration en premier');
-  }
-  assert.match(on,/Connecté · admin/);assert.match(off,/Non connecté/);assert.match(off,/data-install/);assert.doesNotMatch(on,/data-install/);
+  assert.match(on,/href="#service=admin"/);assert.match(on,/href="\/race-control\/app\.html"/);assert.match(on,/href="#service=telemetry"/);
+  assert.ok(on.indexOf('#service=admin')<on.indexOf('/commission'),'administration en premier');
+  for(const html of [on,off,unknown])assert.match(html,/href="\/commission"/);
+  for(const html of [off,unknown])assert.doesNotMatch(html,/#service=|race-control/);
+  assert.match(on,/Connecté · admin/);assert.match(off,/data-install/);assert.doesNotMatch(on,/data-install/);
 });
 
 test('accueil : bandeau du direct seulement quand une session tourne',()=>{

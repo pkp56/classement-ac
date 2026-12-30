@@ -594,9 +594,9 @@
     return `<a class="menu-row" href="${href}"${external?' target="_blank" rel="noopener noreferrer"':''}><span class="menu-ico ${tone}">${icon(ico)}</span><span><b>${title}</b><small>${sub}</small></span>${icon(external?'external':'chevron',18)}</a>`;
   }
   function menuView(session,canInstall){
-    const connected=!!session?.authenticated;
+    // L'administration n'est montrée qu'une fois la session admin ouverte (menu pilote en haut).
     return `<div class="eyebrow">Votre espace GDSP</div><h1 class="page-title">Menu</h1>`
-      +`<section class="panel menu-admin"><div class="card-head"><div class="eyebrow">Administration</div><span class="pill ${connected?'pill-ok':''}">${connected?'Connecté · admin':session?'Non connecté':'Connexion à vérifier'}</span></div>${menuRow('#service=admin','shield','Administration','Mise à jour du site, outils, connexion',false,'dark')}${menuRow('/race-control/app.html','server','GDSP Race Control','Serveurs, événements, mods, course 2')}${menuRow('#service=telemetry','gauge','Télémétrie','Tours mesurés, synthèse globale')}</section>`
+      +(session?.authenticated?`<section class="panel menu-admin"><div class="card-head"><div class="eyebrow">Administration</div><span class="pill pill-ok">Connecté · admin</span></div>${menuRow('#service=admin','shield','Administration','Mise à jour du site, outils, connexion',false,'dark')}${menuRow('/race-control/app.html','server','GDSP Race Control','Serveurs, événements, mods, course 2')}${menuRow('#service=telemetry','gauge','Télémétrie','Tours mesurés, synthèse globale')}</section>`:'')
       +`<section class="panel">${menuRow('/commission','scale','Commission de course','Signaler ou examiner un incident',true,'gold')}${menuRow('/','monitor','Site complet','Version ordinateur de GDSP',true,'paper')}</section>`
       +`<section class="panel"><h2>Installer l’application</h2><p class="muted">Sur Android, utilise « Installer l’application » dans le menu du navigateur. Sur iPhone, touche Partager puis « Sur l’écran d’accueil ».</p>${canInstall?`<button class="btn" type="button" data-install>${icon('download',18)} Installer GDSP</button>`:''}<p class="muted">Une connexion est nécessaire pour les données et le direct ; aucun résultat n’est conservé hors ligne.</p></section>`;
   }
@@ -660,7 +660,7 @@
   }
   // Écran d'administration (mise à jour du PC) : chargé à la première
   // ouverture de Menu → Administration seulement.
-  const MOBILE_ADMIN_SRC='/mobile/mobile-admin.js?v=3';
+  const MOBILE_ADMIN_SRC='/mobile/mobile-admin.js?v=4';
   let mobileAdmin=null,mobileAdminPromise=null;
   function loadMobileAdmin(){
     if(mobileAdmin)return Promise.resolve(mobileAdmin);
@@ -942,6 +942,15 @@
     if(reload)reload.addEventListener('click',()=>window.location.reload());
     if(worker.addEventListener)worker.addEventListener('controllerchange',()=>{if(hadController&&banner)banner.hidden=false;});
     worker.register('/mobile/sw.js',{scope:'/mobile/'}).then(reg=>{if(reg&&reg.update)return reg.update();}).catch(()=>{});
+  }
+  // Connexion pilote de l'en-tête (assets/pilot-login.js).
+  if(window.GDSPPilot){
+    const go=hash=>{if(location.hash==='#'+hash)show();else location.hash=hash;};
+    window.GDSPPilot.mount(document.getElementById('pilot-account'),{
+      compact:true,
+      open:(action,value)=>go(action==='vote'?'event='+value:action==='admin'?'service=admin':'global-driver='+encodeURIComponent(value)),
+      onAdminOut:()=>show(),onChange:()=>show()
+    });
   }
   show();
 })();

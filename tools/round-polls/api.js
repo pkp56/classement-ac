@@ -59,7 +59,7 @@ function closedWinners(ev, store, now = Date.now()) {
   return wins;
 }
 
-function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePilotAuth, verifyPilotWrite, checkAdmin = () => false, now = () => Date.now() }) {
+function mountRoundPollRoutes(app, { store, loadEvent, loadFullEvents, saveEventData, resolvePilotAuth, verifyPilotWrite, checkAdmin = () => false, now = () => Date.now() }) {
   const finalizing = new Map();
   // Retient le vainqueur des sondages clos (une seule écriture à la fois par événement).
   async function finalize(ev) {
@@ -80,6 +80,21 @@ function mountRoundPollRoutes(app, { store, loadEvent, saveEventData, resolvePil
     finalizing.set(ev.slug, job);
     return job;
   }
+
+  // Événements avec un vote en cours (entrée « Voter » du menu pilote).
+  app.get('/api/pilot/polls', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const events = loadFullEvents ? await loadFullEvents() : [];
+      res.json({
+        events: events.filter(ev => ev && ev.kind !== 'archive' && !ev._deleted && ev.name !== '[DELETED]' &&
+          Object.values(pollsView(ev, store, '', now())).some(p => p.status === 'open')).map(ev => ({ slug: ev.slug, name: ev.name || ev.slug }))
+      });
+    } catch (e) {
+      console.error('pilot polls:', e.message);
+      res.status(503).json({ error: 'Votes indisponibles pour le moment.' });
+    }
+  });
 
   app.get('/api/round-polls/:slug', async (req, res) => {
     res.set('Cache-Control', 'no-store');
