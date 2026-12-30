@@ -47,16 +47,16 @@
   // ── Connexion ──────────────────────────────────────────────────────────────
   function showLogin() {
     $('login').hidden = false; $('tabs').hidden = true;
+    window.gdspAuth.pilotFields($('loginPilot'));
     document.querySelectorAll('.tab').forEach(t => { t.hidden = true; });
   }
   $('loginForm').addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      const res = await api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: fd.get('username'), password: fd.get('password') }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Connexion refusée.');
-      $('login').hidden = true; boot();
+      await window.gdspAuth.adminLogin({ name: fd.get('name'), steamId: fd.get('steamId'), password: fd.get('password') });
+      e.target.reset();
+      $('login').hidden = true; $('flash').hidden = true; boot();
     } catch (err) { flash(err.message, true); }
   });
 

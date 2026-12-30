@@ -8,7 +8,7 @@
   <link rel="manifest" href="/race-control/rc.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/race-control/icons/rc-192.png" />
   <link rel="apple-touch-icon" href="/race-control/icons/rc-192.png" />
-  <link rel="stylesheet" href="/race-control/app.css?v=19" />
+  <link rel="stylesheet" href="/race-control/app.css?v=20" />
 </head>
 <body>
   <div class="heritage-stripe"><span></span><span></span><span></span><span></span></div>
@@ -36,9 +36,12 @@
 
     <section id="login" class="card" hidden>
       <h2>Connexion</h2>
-      <p class="hint">Identifiant et mot de passe administrateur du site GDSP.</p>
+      <p class="hint">Ton nom de pilote, ton SteamID et le mot de passe admin du site. Réservé à Kant1 et pikoupok. Sur le PC du serveur (http://localhost), le mot de passe suffit.</p>
       <form id="loginForm" class="grid">
-        <label>Identifiant <input name="username" autocomplete="username" required /></label>
+        <div class="grid" id="loginPilot">
+          <label>Nom de pilote <input name="name" autocomplete="nickname" maxlength="100" /></label>
+          <label>SteamID64 (17 chiffres) <input name="steamId" inputmode="numeric" autocomplete="off" maxlength="120" /></label>
+        </div>
         <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required /></label>
         <div><button class="btn btn-gold" type="submit">Se connecter</button></div>
       </form>
@@ -55,7 +58,7 @@
       </div>
       <div class="card" id="installHint" hidden>
         <h2>Appli Windows</h2>
-        <p class="hint">Sur un autre PC (celui du réseau local compris) : télécharge <b>GDSP Race Control.exe</b> sur la <a href="https://github.com/pkp56/classement-ac/releases" target="_blank" rel="noopener">page des versions du dépôt</a> (version « GDSP Race Control pour Windows »), lance-le, garde l’adresse <b id="installUrl"></b> et connecte-toi avec ton identifiant admin. Il s’ouvre dans sa propre fenêtre, avec son icône dans la barre des tâches.</p>
+        <p class="hint">Sur un autre PC (celui du réseau local compris) : télécharge <b>GDSP Race Control.exe</b> sur la <a href="https://github.com/pkp56/classement-ac/releases" target="_blank" rel="noopener">page des versions du dépôt</a> (version « GDSP Race Control pour Windows »), lance-le, garde l’adresse <b id="installUrl"></b> et connecte-toi avec ton nom de pilote, ton SteamID et le mot de passe admin. Il s’ouvre dans sa propre fenêtre, avec son icône dans la barre des tâches.</p>
         <p class="hint">Utilise l’adresse https du site, pas l’adresse IP du PC serveur : la connexion admin n’est acceptée qu’en https.</p>
       </div>
     </section>
@@ -407,13 +410,13 @@
     <form method="dialog"><button class="btn">Fermer</button></form>
   </dialog>
 
-  <script src="/assets/admin-session.js"></script>
+  <script src="/assets/admin-session.js?v=2"></script>
   <script src="/race-control/encoder.js?v=2"></script>
   <script src="/race-control/rc-settings.js?v=5"></script>
   <script src="/race-control/rc-cuts.js?v=4"></script>
   <script src="/race-control/rc-mods.js?v=7"></script>
   <script src="/race-control/rc-tools.js?v=4"></script>
   <script src="/race-control/rc-live.js?v=2"></script>
-  <script src="/race-control/rc-console.js?v=20"></script>
+  <script src="/race-control/rc-console.js?v=21"></script>
 </body>
 </html>

@@ -90,7 +90,10 @@
     <h2>Accès direction de course</h2>
     <div class="body">
       <p class="note">La télémétrie sert à équilibrer les voitures des prochains événements : elle reste réservée à l'administration. Les pilotes n'ont rien à installer, c'est le serveur qui pousse le script de mesure.</p>
-      <input id="user" type="text" placeholder="Identifiant" autocomplete="username">
+      <div id="pilotFields">
+        <input id="user" type="text" placeholder="Nom de pilote" aria-label="Nom de pilote" autocomplete="nickname" maxlength="100">
+        <input id="steam" type="text" inputmode="numeric" placeholder="SteamID64 (17 chiffres)" aria-label="SteamID64" autocomplete="off" maxlength="120">
+      </div>
       <input id="pass" type="password" placeholder="Mot de passe" autocomplete="current-password">
       <button id="loginBtn">Entrer</button>
       <div id="loginError" class="bad" style="margin-top:10px"></div>
@@ -188,7 +191,7 @@
   </div>
 </div>
 
-<script src="/assets/admin-session.js?v=1"></script>
+<script src="/assets/admin-session.js?v=2"></script>
 <script>
 (function () {
   'use strict';
@@ -246,6 +249,7 @@
     $('logoutBtn').style.display = 'none';
     $('loginError').textContent = msg || '';
     $('stateText').textContent = 'Non connecté';
+    window.gdspAuth.pilotFields($('pilotFields'));
   }
   function showApp() {
     $('loginPanel').style.display = 'none';
@@ -812,24 +816,14 @@
   $('loginBtn').addEventListener('click', function () {
     $('loginError').textContent = '';
     $('loginHint').textContent = '';
-    authFetch('/api/admin/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('user').value, password: $('pass').value })
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; })
-        .then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
-    })
-      .then(function (res) {
-        if (!res.ok || !res.j.authenticated) {
-          throw new Error(res.status === 401
-            ? 'Identifiants refusés par le serveur.'
-            : (res.j.error || ('Connexion impossible (HTTP ' + res.status + ').')));
-        }
+    window.gdspAuth.adminLogin({ name: $('user').value, steamId: $('steam').value, password: $('pass').value })
+      .then(function (session) {
+        if (!session.authenticated) throw new Error('Connexion impossible.');
+        $('pass').value = '';
         token = true;
 
         // Vérifier la session avant d'afficher les données privées.
-        return verifySession(res.j);
+        return verifySession(session);
       })
       .catch(function (e) {
         if (e.message === 'auth') return;   // déjà expliqué par verifySession
