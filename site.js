@@ -209,8 +209,8 @@ function levelBadge(level,size){const badge=LVL_BADGES[level];return badge?`<pic
 const PROFILE_TIPS={
   regularite:`<b>Régularité (Race Consistency)</b><br>Écart moyen entre chaque tour et le <b>meilleur tour</b> du pilote sur la course (en secondes).<br>Le 1<sup>er</sup> tour et les tours aux stands / lents (&gt; 21 s plus lent que le meilleur tour) sont exclus.<br>Plus l'écart moyen est petit, plus le score est élevé.<br><i>Méthode iRacing — best minus average non-best.</i>`,
   regulariteGlobal:`<b>Rythme (Race Consistency)</b><br>Écart moyen entre chaque tour et le <b>meilleur tour</b> du pilote sur chaque course (1<sup>er</sup> tour et tours &gt; +21 s exclus), comparé au plateau de chaque course.<br>Moyenne sur les courses retenues parmi les 40 dernières participations, sans pondération temporelle.`,
-  propreteGlobal:`<b>Propreté GLOBAL</b><br>Examen Commission en priorité : avertissement 5, légère 10, importante 20, grave 35, DQ de conduite 50 ; attente / place rendue validée : retrait ÷ 2, sauf faute grave, DQ de conduite ou acte volontaire.<br><b>Sinon, détection automatique GDSP</b> : chaque cut +2 (pénalité serveur à partir de 3 cuts en double course / 5 en format 1 h) ; choc arrière à fort delta de vitesse avec ≥ 1,5 s perdue pour la victime → retrait = secondes perdues ÷ 2 ; côte à côte → non comptabilisé ; touchette &lt; 1,5 s → 0.<br><b>Sauf si la voiture heurtée (A) revenait en piste dangereusement</b> — auquel cas la faute est à A : non détectable automatiquement, seule la Commission tranche à l’examen.<br>Les 40 courses restent prises en compte, même les jokers. Une décision non qualifiée : donnée indisponible, jamais convertie. Axe entièrement absent = 50 (neutre). Real Penalty non importé.`,
-  proprete:`<b>Propreté</b><br>Détection automatique des incidents en course (Option 3) :<br>• <b>Choc arrière</b> : la voiture qui tape de l’arrière avec un fort delta de vitesse est fautive. Si la victime perd ≥ 1,5 s sur son rythme : retrait = (secondes perdues) ÷ 2 au pilote responsable.<br>• <b>Sauf si la voiture heurtée (A) revient en piste dangereusement</b> après une sortie : la faute est alors attribuée à la voiture A (rentrée dangereuse). Non détectable automatiquement — laissé à l’appréciation de la Commission, qui peut corriger l’examen.<br>• <b>Touchette</b> &lt; 1,5 s de perte pour l’adversaire → 0.<br>• <b>Côte à côte</b> / choc latéral (|Z| ≥ 1,0 m) → non comptabilisé pour les deux pilotes.<br>• <b>Choc arrière franc</b> : |X| ≥ 0,4 m et |Z| &lt; 1,0 m.<br>• <b>Cuts de piste</b> : +1 point par cut. Le serveur pénalise à partir de <b>3 cuts en double course</b> (2 × 25 min) et <b>5 cuts en format 1 h</b> ; les cuts comptent avant toute pénalité serveur.<br>100 = aucun incident responsable détecté. La propreté GLOBAL repose sur les décisions Commission (examen incident par incident), la détection sert d’indication.`,
+  propreteGlobal:`<b>Propreté GLOBAL</b><br>Examen Commission en priorité : avertissement 5, légère 10, importante 20, grave 35, DQ de conduite 50 ; attente / place rendue validée : retrait ÷ 2, sauf faute grave, DQ de conduite ou acte volontaire.<br><b>Sinon, détection automatique GDSP</b> : choc arrière (l’avant d’une voiture dans l’arrière d’une autre) : retrait de 10 si la victime perd de 1,5 à 5 s, 20 de 5 à 15 s, 35 au-delà, par rapport aux autres pilotes au même tour ; côte à côte, touchette de moins de 1,5 s et cuts : non comptés. Une course sans position des contacts reste à 100.<br><b>Sauf si la voiture heurtée (A) revenait en piste dangereusement</b> — auquel cas la faute est à A : non détectable automatiquement, seule la Commission tranche à l’examen.<br>Les 40 courses restent prises en compte, même les jokers. Une décision non qualifiée : donnée indisponible, jamais convertie. Axe entièrement absent = 50 (neutre). Real Penalty non importé.`,
+  proprete:`<b>Propreté</b><br>Détection automatique des incidents en course (Option 3) :<br>• <b>Choc arrière</b> : l’avant d’une voiture tape dans l’arrière d’une autre ; la voiture de derrière est fautive. Si la victime perd ≥ 1,5 s de plus que les autres pilotes au même tour : retrait = (secondes perdues) ÷ 2 au pilote responsable.<br>• <b>Sauf si la voiture heurtée (A) revient en piste dangereusement</b> après une sortie : la faute est alors attribuée à la voiture A (rentrée dangereuse). Non détectable automatiquement — laissé à l’appréciation de la Commission, qui peut corriger l’examen.<br>• <b>Touchette</b> &lt; 1,5 s de perte pour l’adversaire → 0.<br>• <b>Côte à côte</b> / choc latéral → non comptabilisé pour les deux pilotes.<br>• <b>Cuts de piste</b> : +1 point par cut. Le serveur pénalise à partir de <b>3 cuts en double course</b> (2 × 25 min) et <b>5 cuts en format 1 h</b> ; les cuts comptent avant toute pénalité serveur.<br>100 = aucun incident responsable détecté. La propreté GLOBAL repose sur les décisions Commission (examen incident par incident), la détection sert d’indication.`,
   vitesse:`<b>Vitesse au tour</b><br>Basé sur le <b>meilleur tour du week-end</b> (meilleur temps entre <b>Q</b>ualification et toutes les courses <b>R</b> de la manche).<br>Le badge <b>Q</b> ou <b>R</b> dans l'encadré Analyse du rythme indique où ce meilleur temps a été réalisé.<br>100 = pilote le plus rapide du plateau sur le week-end.`,
   resultats:`<b>Résultats</b><br>Basé sur la position finale après pénalités Commission :<br>• 1 pilote → 50 · 2 pilotes : 55 / 45<br>• Entre 2 et 28 pilotes : l'écart entre le 1<sup>er</sup> et le dernier augmente linéairement de 10 à 100 pts (milieu = 50)<br>• 28+ pilotes : 100 au vainqueur, 0 au dernier (linéaire)<br>• DNF / DNS / DQ → <b>0</b>.<br>Arrondi à 1 décimale.`,
   progression:`<b>Progression</b><br>Pente de régression linéaire du classement par week-end en fonction du temps, toutes compétitions confondues.<br>100 = plus forte amélioration ; 0 = plus forte régression.<br>Moins de 3 week-ends → 50 (neutre).`,
@@ -1292,7 +1292,7 @@ function filterGlobalRanking(level){
 function globalRankingSync(){
   if(!backendMulti)return ranking();
   const ratings=globalPerformanceRatings();
-  const classementTip=`Niveau GDSP de 1 à 4, calculé sur les résultats de tous les événements.<br><b>40 dernières courses disputées · 37 retenues dès 40 participations.</b> Les trois moins bonnes courses sont des jokers pour le rythme, la vitesse et les résultats ; leur propreté reste comptée. Propreté : examen Commission prioritaire, sinon détection automatique (cuts +2, choc arrière = pertes ÷ 2, côte à côte non compté). Pondération selon le coefficient de chaque événement, sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses ; provisoire avant 40, ou si les données sont partielles. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop &amp; Go non évalués sans journaux.</b>`;
+  const classementTip=`Niveau GDSP de 1 à 4, calculé sur les résultats de tous les événements.<br><b>40 dernières courses disputées · 37 retenues dès 40 participations.</b> Les trois moins bonnes courses sont des jokers pour le rythme, la vitesse et les résultats ; leur propreté reste comptée. Propreté : examen Commission prioritaire, sinon détection automatique (choc arrière : 10, 20 ou 35 points selon le temps perdu par la victime ; côte à côte et cuts non comptés). Pondération selon le coefficient de chaque événement, sans pondération temporelle. Minimum ${GLOBAL_MIN_RACES} courses ; provisoire avant 40, ou si les données sont partielles. Sans sanction connue ne signifie pas course certifiée propre. <b>Real Penalty : DT / Stop &amp; Go non évalués sans journaux.</b>`;
   const classementTitle='Classement pilotes '+gdspTip(classementTip,'gdsp-tip-left');
   if(!ratings.length)return `${head('global',classementTitle)}<div class="panel"><p class="note">Pas encore assez de données pour évaluer les pilotes. Il faut au moins <b>${GLOBAL_MIN_RACES} courses RACE</b> par pilote, tous championnats/opens confondus.</p></div>`;
   const labels={regularite:'Rythme',proprete:'Propreté',vitesse:'Vitesse',resultats:'Résultats'};
@@ -1319,8 +1319,7 @@ function globalRankingSync(){
 }
 
 // ---------- Méthodes de calcul de performance (Régularité iRacing, Vitesse Q+R, Propreté Option 3, Résultats v45) ----------
-const FAULT_SIDE_Z=1.0;      // |Z| >= 1.0 m → choc latéral / côte à côte → 0-0
-const FAULT_REAR_X=0.4;      // |X| >= 0.4 m → choc avant/arrière franc
+const FAULT_END_Z=1.2;       // point de choc à plus de 1,2 m du centre : avant (Z > 0) ou arrière (Z < 0)
 const FAULT_LOSS_MIN=1.5;    // perte minimale de la victime (en s) pour compter la faute
 const FAULT_DIVISOR=2;       // points de faute = secondes perdues / 2
 const FAULT_CUT_WEIGHT=1;    // +1 point par cut de piste
@@ -1427,15 +1426,15 @@ function sortSessionForPerf(sess,rIdx,sIdx,evPenMap,minPct=0.75){
 // Option 3 : score de fautes sur une course (cuts + chocs arrière causant >= 1,5 s de perte à la victime).
 // Analyse des incidents en course (règle GDSP) : détail par pilote.
 // - Cuts de piste : comptage brut depuis les tours (Cuts Assetto Corsa).
-//   Événement : +1 point par cut ; Global : +2 via GDSPGlobalRating.autoConduct.
+//   Événement : +1 point par cut ; Global : non comptés (relevés dans trop peu de courses).
 //   Le serveur pénalise à partir de 3 cuts en double course et 5 en format 1 h.
-// - Choc arrière avec fort delta de vitesse (|X| >= 0,4 m, |Z| < 1,0 m) :
-//   faute de la voiture arrière si la victime perd >= 1,5 s sur son rythme ;
-//   sinon l'incident n'est pas attribué. Une rentrée dangereuse de la voiture
-//   heurtée après une sortie n'est PAS détectable automatiquement : la Commission
-//   tranche via l'examen — la détection reste indicative dans tous les cas.
-// - Côte à côte / choc latéral (|Z| >= 1,0 m) : non comptabilisé.
-// - Touchette < 1,5 s de perte pour la victime : non comptabilisée.
+// - Choc arrière : l'avant d'une voiture (Z >= 1,2 m) dans l'arrière d'une autre
+//   (Z <= -1,2 m). Dans RelPosition, X est la largeur et Z la longueur de la voiture,
+//   positif vers l'avant. Faute de la voiture de derrière si la victime perd >= 1,5 s
+//   de plus que les autres pilotes au même tour (départ arrêté, drapeau, pluie…).
+//   Une rentrée dangereuse de la voiture heurtée n'est PAS détectable ici : la
+//   Commission tranche via l'examen — la détection reste indicative.
+// - Autres contacts (flanc, angle, un seul point de choc connu) : non comptabilisés.
 function foulBreakdown(race){
   const lapsById={};
   const byCarId={},byName={};
@@ -1495,57 +1494,37 @@ function foulBreakdown(race){
 
   // 2) Collisions voiture-contre-voiture (Option 3)
   const evs=(race.events||[]).filter(e=>e&&(e.type==='COLLISION_WITH_CAR'||e.Type==='COLLISION_WITH_CAR'||(!e.type&&!e.Type&&(e.a||e.aid||e.CarId!=null))));
-  const seenPairs=new Set();
+  const used=new Set(),counted=new Set();
+  const relZ=e=>{const rp=e.RelPosition||e.relPos;return rp&&rp.Z!=null?Number(rp.Z):NaN;};
+  // Temps perdu sur le tour `index`, en secondes, par rapport au rythme du pilote.
+  const lapLoss=(id,index)=>{
+    const l=(lapsById[id]||[])[index],raw=l&&Number(Number.isFinite(l.LapTime)?l.LapTime:l.time),pace=driverPaceMs(id);
+    if(!Number.isFinite(raw)||raw<=0||!Number.isFinite(pace)||pace<=0)return null;
+    return (raw>1000?raw/1000:raw)-(pace>1000?pace/1000:pace);
+  };
   for(let i=0;i<evs.length;i++){
-    const a=evs[i];
-    const aid=resolveId(a,'a'),bid=resolveId(a,'b');
-    if(!aid||!bid||aid===bid)continue;
-    const tsA=evTsSec(a);
-    let b=null;
-    for(let j=i+1;j<evs.length;j++){
-      const o=evs[j];
-      const oid=resolveId(o,'a'),ooid=resolveId(o,'b');
-      if(!oid||!ooid)continue;
-      const tsO=evTsSec(o);
-      const closeEnough=(tsA==null||tsO==null)?true:Math.abs(tsO-tsA)<=2.5;
-      if(((oid===aid&&ooid===bid)||(oid===bid&&ooid===aid))&&closeEnough){b=o;break;}
-    }
-    const pairKey=[aid,bid].sort().join('-')+':'+(tsA!=null?Math.round(tsA):i);
-    if(seenPairs.has(pairKey))continue;
-    seenPairs.add(pairKey);
-
-    let rp=a.RelPosition||a.relPos||null;
-    let refAid=aid,refBid=bid;
-    if((!rp||rp.X==null||rp.Z==null)&&b&&(b.RelPosition||b.relPos)){
-      rp=b.RelPosition||b.relPos;
-      refAid=resolveId(b,'a');refBid=resolveId(b,'b');
-    }
-    if(!rp||rp.X==null||rp.Z==null)continue;
-    const rx=Number(rp.X),rz=Number(rp.Z);
-    if(!Number.isFinite(rx)||!Number.isFinite(rz))continue;
-    if(Math.abs(rz)>=FAULT_SIDE_Z)continue; // côte à côte → non comptabilisé
-
+    if(used.has(i))continue;
+    const a=evs[i],aid=resolveId(a,'a'),bid=resolveId(a,'b'),tsA=evTsSec(a),za=relZ(a);
+    if(!aid||!bid||aid===bid||tsA==null||!Number.isFinite(za))continue;
+    // Même choc vu par l'autre voiture : il faut les deux points de contact.
+    const j=evs.findIndex((o,k)=>k>i&&!used.has(k)&&Number.isFinite(relZ(o))&&resolveId(o,'a')===bid&&resolveId(o,'b')===aid&&evTsSec(o)!=null&&Math.abs(evTsSec(o)-tsA)<=2);
+    if(j<0)continue;
+    used.add(j);
+    const zb=relZ(evs[j]);
     let culpritId=null,victimId=null;
-    if(rx>=FAULT_REAR_X){culpritId=refAid;victimId=refBid;}
-    else if(rx<=-FAULT_REAR_X){culpritId=refBid;victimId=refAid;}
-    if(!culpritId||!victimId)continue;
+    if(za>=FAULT_END_Z&&zb<=-FAULT_END_Z){culpritId=aid;victimId=bid;}
+    else if(zb>=FAULT_END_Z&&za<=-FAULT_END_Z){culpritId=bid;victimId=aid;}
+    else continue;
 
-    const vLaps=lapsById[victimId]||[];
-    if(!vLaps.length)continue;
-    let victimLap=null;
-    if(tsA!=null){
-      for(const L of vLaps){
-        const lts=lapTsSec(L);
-        if(lts!=null&&lts>=tsA-5){victimLap=L;break;}
-      }
-    }
-    if(!victimLap)victimLap=vLaps[vLaps.length-1];
-    const vPaceMs=driverPaceMs(victimId);
-    const lapRaw=victimLap&&(Number.isFinite(victimLap.LapTime)?victimLap.LapTime:victimLap.time);
-    if(!Number.isFinite(lapRaw)||lapRaw<=0||!Number.isFinite(vPaceMs)||vPaceMs<=0)continue;
-    const lapSec=lapRaw>1000?lapRaw/1000:lapRaw;
-    const paceSec=vPaceMs>1000?vPaceMs/1000:vPaceMs;
-    const lossSec=lapSec-paceSec;
+    const index=(lapsById[victimId]||[]).findIndex(l=>{const ts=lapTsSec(l);return ts!=null&&ts>=tsA-5;});
+    const own=index<0?null:lapLoss(victimId,index);
+    if(own==null)continue;
+    // Plusieurs touches entre les deux mêmes voitures au même tour : une seule faute.
+    const key=culpritId+'>'+victimId+':'+index;
+    if(counted.has(key))continue;
+    counted.add(key);
+    const others=Object.keys(lapsById).filter(id=>id!==victimId).map(id=>lapLoss(id,index)).filter(Number.isFinite).sort((x,y)=>x-y);
+    const lossSec=own-(others.length?others[Math.floor(others.length/2)]:0);
     if(lossSec>=FAULT_LOSS_MIN){const d=touch(culpritId);d.lossSec+=lossSec;d.incidents.push({lossSec});}
   }
   return details;
@@ -1756,7 +1735,7 @@ function globalRatingStatus(r){
   return `${r.sportingProvisional?'Provisoire':'40 courses atteintes'} · ${r.retainedCount}/${r.windowCount} retenues · propreté Commission ${r.conductReviewed}/${r.windowCount} · détection auto ${r.conductAuto||0}/${r.windowCount}${r.conductPending?' · '+r.conductPending+' décision(s) à qualifier':''}`;
 }
 function globalRatingAudit(r){
-  return `<details class="panel drv-global-detail" style="margin:16px 0"><summary>Calcul du Global · 40 courses + 3 jokers</summary><p class="note">${esc(globalRatingStatus(r))}. ${r.jokers?.length?'Jokers sportifs : '+r.jokers.map(j=>esc(j.label)).join(', ')+'. Leur propreté reste comptée.':'Aucun joker avant 40 courses.'} Propreté : examen Commission en priorité ; sinon détection automatique GDSP — chaque cut +2 (pénalité serveur à partir de 3 cuts en double course / 5 en format 1 h), choc arrière à fort delta de vitesse avec ≥ 1,5 s perdue pour la victime : retrait = secondes perdues ÷ 2, côte à côte non comptabilisée. Une rentrée dangereuse de la voiture heurtée après une sortie n’est pas détectable automatiquement : la Commission tranche à l’examen. Une décision non qualifiée est indisponible, pas une faute nulle. Aucun incident détecté ni examen : 100, aucun retrait connu. Un axe sans données utilise 50 (neutre). Real Penalty : journaux non importés, DT / Stop & Go non évalués.</p><p class="note">${r.returned} restitution(s) / attente(s) validée(s) dans la fenêtre. Les qualificatifs de niveau restent indicatifs tant que les données sont partielles.</p>${table(['Course','Date','Retenue','Propreté / 100','Examen'],r.window.map(x=>`<tr><td>${esc(x.label)}</td><td>${date(x.date)}</td><td>${x.joker?'Joker sportif':'Oui'}</td><td>${Number.isFinite(x.axes.proprete)?x.axes.proprete.toFixed(1):'Indisponible'}</td><td>${x.conduct.pending?'Décision à qualifier':x.conduct.reviewed?'Examinée : '+esc(x.conduct.reason||''):x.conduct.auto?'Détection auto'+(x.conduct.cuts?' · '+x.conduct.cuts+' cut(s)':'')+(x.conduct.incidents?' · '+x.conduct.incidents+' choc(s)':'')+(!x.conduct.cuts&&!x.conduct.incidents?' · aucun incident':''):'Détection auto (100)'}</td></tr>`))}</details>`;
+  return `<details class="panel drv-global-detail" style="margin:16px 0"><summary>Calcul du Global · 40 courses + 3 jokers</summary><p class="note">${esc(globalRatingStatus(r))}. ${r.jokers?.length?'Jokers sportifs : '+r.jokers.map(j=>esc(j.label)).join(', ')+'. Leur propreté reste comptée.':'Aucun joker avant 40 courses.'} Propreté : examen Commission en priorité ; sinon détection automatique GDSP — choc arrière (l’avant d’une voiture dans l’arrière d’une autre) : retrait de 10 si la victime perd de 1,5 à 5 s, 20 de 5 à 15 s, 35 au-delà, par rapport aux autres pilotes au même tour ; côte à côte, touchette de moins de 1,5 s et cuts : non comptés. Une rentrée dangereuse de la voiture heurtée après une sortie n’est pas détectable automatiquement : la Commission tranche à l’examen. Une décision non qualifiée est indisponible, pas une faute nulle. Aucun incident détecté ni examen : 100, aucun retrait connu. Un axe sans données utilise 50 (neutre). Real Penalty : journaux non importés, DT / Stop & Go non évalués.</p><p class="note">${r.returned} restitution(s) / attente(s) validée(s) dans la fenêtre. Les qualificatifs de niveau restent indicatifs tant que les données sont partielles.</p>${table(['Course','Date','Retenue','Propreté / 100','Examen'],r.window.map(x=>`<tr><td>${esc(x.label)}</td><td>${date(x.date)}</td><td>${x.joker?'Joker sportif':'Oui'}</td><td>${Number.isFinite(x.axes.proprete)?x.axes.proprete.toFixed(1):'Indisponible'}</td><td>${x.conduct.pending?'Décision à qualifier':x.conduct.reviewed?'Examinée : '+esc(x.conduct.reason||''):x.conduct.auto?'Détection auto'+(x.conduct.cuts?' · '+x.conduct.cuts+' cut(s)':'')+(x.conduct.incidents?' · '+x.conduct.incidents+' choc(s)':'')+(!x.conduct.cuts&&!x.conduct.incidents?' · aucun incident':''):'Détection auto (100)'}</td></tr>`))}</details>`;
 }
 
 
@@ -5404,7 +5383,7 @@ if(typeof window.addEventListener==='function')window.addEventListener('resize',
 // Outils d'administration (assets/site-admin.js) :
 // chargés seulement quand la page Administration s'affiche, jamais pour un
 // simple visiteur. Le fichier définit admin() et les fonctions de ses onclick.
-const ADMIN_CODE_FILES=['/assets/site-admin.js?v=46'];
+const ADMIN_CODE_FILES=['/assets/site-admin.js?v=47'];
 let adminCodePromise=null,adminCodeError='';
 function loadAdminCode(){
   if(window.__gdspAdminCode)return Promise.resolve();
