@@ -286,6 +286,80 @@ test('Propreté 1.1 : gravité et vitesse du choc envoyées au site', () => {
   assert.equal(hit(12, '{ off = t > 5.5 and 4 or 0 }').severity, 'medium');
 });
 
+// Scène libre : même décor que contact(), mais `run` choisit la suite et la valeur renvoyée.
+function scene(drive, run) {
+  const prelude = `
+    CHATS, POSTS, CBS = {}, {}, {}
+    local function v(x, y, z) return { x = x, y = y, z = z } end
+    vec3 = v
+    SIM = { carsCount = 2, currentSessionIndex = 0, currentSessionTime = 0, isOnlineRace = false, raceSessionType = 3 }
+    CARS = {}
+    for i = 0, 1 do CARS[i] = { index = i, sessionID = i, isConnected = true, driverName = 'P' .. i, id = 'lola', lapCount = 4,
+      gas = 0.5, brake = 0, wheelsOutside = 0, collidedWith = -1, collisionDepth = 0.05 } end
+    function PUT(i, x, z, kmh, o)
+      o = o or {}
+      local c = CARS[i]
+      c.position, c.velocity, c.speedKmh = v(x, 0, z), v(o.vx or 0, 0, kmh / 3.6), kmh
+      c.look, c.side = v(0, 0, 1), v(1, 0, 0)
+      c.splinePosition = (0.98 + z / 5000) % 1 -- la ligne est franchie pendant la scène
+      c.wheelsOutside, c.brake, c.gas = o.off or 0, o.brake or 0, o.gas or 0.5
+    end
+    __GDSP_CLEANLINESS_NET__ = { url = 'https://exemple.test/push', token = '' }
+    web = { post = function(_, _, body) POSTS[#POSTS + 1] = body end }
+    ac = { getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
+      trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
+      onCarCollision = function(i, cb) CBS[i] = cb end, onSessionStart = function() end,
+      sendChatMessage = function(m) CHATS[#CHATS + 1] = m end }`;
+  const code = `
+    local C, T = __GDSP_CLEANLINESS__, 0
+    local function DRIVE(t) ${drive} end
+    local function RUN(sec) for _ = 1, math.floor(sec * 60 + 0.5) do T = T + 1 / 60 DRIVE(T) script.update(1 / 60) end end
+    ${run}
+    error('RESULT' .. #CHATS .. '|[' .. table.concat(POSTS, ',') .. ']END', 0)`;
+  try { runLuaWithPrelude('csp/cleanliness.lua', prelude, code); } catch (e) {
+    const m = /RESULT(\d+)\|(.*)END/s.exec(e.message);
+    if (!m) throw e;
+    return { chats: Number(m[1]), posts: JSON.parse(m[2]) };
+  }
+  throw new Error('aucun résultat');
+}
+
+test('Propreté 1.2 : détail du contact et place rendue, reprise ou gardée', () => {
+  // P1 tape P0 à t = 5, passe devant, puis roule à `after` km/h ; P0 repart à 90 km/h.
+  const race = (after, o = '{ gas = 0 }', p0 = 90) => scene(`
+    if t < 5 then PUT(0, 0, 104 + t * 25, 90) PUT(1, 0, 100 + t * 25, 120)
+    else local d = t - 5
+      PUT(0, 3, 229 + math.max(0, d - 3) * ${p0 / 3.6}, d < 3 and 20 or ${p0}, { off = d < 1 and 4 or 0 })
+      if d < 6 then PUT(1, 0, 230 + d * 25, 90) else PUT(1, 0, 380 + (d - 6) * ${after} / 3.6, ${after}, ${o}) end
+    end`, 'RUN(5) CBS[1](0) RUN(100)').posts;
+  const [hit, end] = race(20);
+  assert.deepEqual([hit.aggressor, hit.contact, hit.sessionType], ['P1', true, 'race']);
+  assert.deepEqual([hit.detail.shape, hit.detail.lap, hit.detail.speedA, hit.detail.speedB, hit.detail.offA, hit.detail.offB], ['rear', 4, 120, 90, false, true]);
+  assert.deepEqual([end.kind, end.outcome, end.aggressor, end.sessionTimeMs], ['followup', 'returned', 'P1', hit.sessionTimeMs]);
+  assert.ok(end.victimSlowSec > 1 && end.victimSlowSec < 3, String(end.victimSlowSec));
+  // Il ne ralentit pas : place gardée. Il ralentit parce qu'il est hors piste : place seulement reprise.
+  assert.equal(race(90)[1].outcome, 'kept');
+  assert.equal(race(20, '{ gas = 0, off = 4 }')[1].outcome, 'retaken');
+  assert.equal(race(80, '{ gas = 0.8 }', 140)[1].outcome, 'retaken');
+});
+
+test('Propreté 1.2 : retour en piste gênant sans contact, à vérifier et sans message chat', () => {
+  // P0 revient à 40 km/h ; P1 arrive à 150 km/h et freine (ou non) à 1,2 s de lui.
+  const rejoin = ({ off = 't < 4', brake = 1, x = 0, run = 'RUN(9)' } = {}) => scene(`
+    PUT(0, 0, 200 + t * 11.1, 40, { off = (t > 2 and ${off}) and 4 or 0 })
+    local z = 200 + 4.5 * 11.1 - 36 + (t - 4.5) * 41.7
+    if t < 4.5 then PUT(1, ${x}, z, 150) else PUT(1, ${x}, 200 + 4.5 * 11.1 - 36 + (t - 4.5) * 11.1, 150 - math.min(1, t - 4.5) * 110, { brake = ${brake}, gas = 0 }) end`, run);
+  const { posts, chats } = rejoin();
+  assert.equal(posts.length, 1);
+  assert.deepEqual([posts[0].reason, posts[0].aggressor, posts[0].victim, posts[0].review, posts[0].contact, chats], ['unsafe_rejoin_no_contact', 'P0', 'P1', true, false, 0]);
+  assert.equal(rejoin({ off: 'false' }).posts.length, 0, 'jamais sorti de la piste');
+  assert.equal(rejoin({ brake: 0 }).posts.length, 0, 'l’autre n’a pas été gêné');
+  assert.equal(rejoin({ x: 7 }).posts.length, 0, 'passé loin à côté');
+  // Contact juste après : un seul relevé, celui du contact.
+  const touched = rejoin({ run: 'RUN(5) CBS[1](0) RUN(4)' }).posts.filter(p => p.kind !== 'followup');
+  assert.deepEqual(touched.map(p => p.reason), ['unsafe_rejoin']);
+});
+
 test('Lua rollingstart.lua : rampe progressive en course, annonce chat et relâchement propre au reset', () => {
   const prelude = `
     CHATS = {}

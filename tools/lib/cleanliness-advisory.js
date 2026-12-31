@@ -7,7 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const MAX_ITEMS = 500;
+const MAX_ITEMS = 2000;
+const SHAPES = ['rear', 'side', 'nose_side', 'corner', 'head_on'];
+// Suite d'une faute : place rendue, reprise par la victime, gardée, ou fautif resté derrière.
+const OUTCOMES = ['returned', 'retaken', 'kept', 'behind'];
 const DEDUP_WINDOW_MS = 12000;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_PER_MIN = 240;
@@ -22,6 +25,23 @@ function cleanNumber(value, min = 0, max = 1e9) {
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
   return Math.max(min, Math.min(max, n));
+}
+
+// Détail du contact envoyé par le script depuis 1.2.0 ; null pour les relevés plus anciens.
+function normalizeDetail(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const num = (value, min, max) => value == null ? null : cleanNumber(value, min, max);
+  return {
+    shape: SHAPES.includes(raw.shape) ? raw.shape : '',
+    lap: num(raw.lap, 0, 10000),
+    spline: num(raw.spline, 0, 1),
+    speedA: num(raw.speedA, 0, 600),
+    speedB: num(raw.speedB, 0, 600),
+    brakeA: num(raw.brakeA, 0, 1),
+    brakeB: num(raw.brakeB, 0, 1),
+    offA: raw.offA === true,
+    offB: raw.offB === true
+  };
 }
 
 function normalizeVerdict(raw, nowIso = new Date().toISOString()) {
@@ -54,6 +74,8 @@ function normalizeVerdict(raw, nowIso = new Date().toISOString()) {
       track: cleanText(raw.track, 120),
       trackConfig: cleanText(raw.trackConfig, 80),
       sessionType: cleanText(raw.sessionType, 32),
+      contact: raw.contact !== false,
+      detail: normalizeDetail(raw.detail),
       advisoryOnly: true
     }
   };
@@ -68,6 +90,7 @@ function isDuplicate(existing, candidate) {
     const samePair =
       (prev.aggressor === candidate.aggressor && prev.victim === candidate.victim) ||
       (prev.aggressor === candidate.victim && prev.victim === candidate.aggressor);
+    if ((prev.contact !== false) !== candidate.contact) continue;
     if (!samePair || prev.track !== candidate.track || prev.serverName !== candidate.serverName) continue;
     if (prev.sessionTimeMs != null && candidate.sessionTimeMs != null) {
       if (Math.abs(prev.sessionTimeMs - candidate.sessionTimeMs) <= 4500) return true;
@@ -83,14 +106,18 @@ function summarizeByDriver(items) {
   function touch(name) {
     let row = map.get(name);
     if (!row) {
-      row = { driver: name, aggressorCount: 0, victimCount: 0, sharedCount: 0, reviewCount: 0, totalContacts: 0 };
+      row = { driver: name, returnedCount: 0, aggressorCount: 0, victimCount: 0, sharedCount: 0, reviewCount: 0, totalContacts: 0 };
       map.set(name, row);
     }
     return row;
   }
   for (const it of items) {
     if (!it) continue;
-    if (it.status === 'fault' && it.review) {
+    if (it.outcome === 'returned') touch(it.aggressor).returnedCount++;
+    if (it.contact === false) {
+      // Aucun contact : à vérifier pour celui qui est revenu en piste, rien à compter pour l'autre.
+      touch(it.aggressor).reviewCount++;
+    } else if (it.status === 'fault' && it.review) {
       for (const name of [it.aggressor, it.victim]) {
         const row = touch(name);
         row.reviewCount++;
@@ -158,7 +185,25 @@ function createCleanlinessAdvisoryStore({ filePath, maxItems = MAX_ITEMS, now = 
     return true;
   }
 
+  // Complète une faute déjà reçue ; sans elle, l'information n'a pas de sens et est ignorée.
+  function recordFollowUp(raw) {
+    const outcome = cleanText(raw.outcome, 16);
+    if (!OUTCOMES.includes(outcome)) return { ok: false, error: 'Suite d’incident invalide.' };
+    const aggressor = cleanText(raw.aggressor), victim = cleanText(raw.victim);
+    const serverName = cleanText(raw.serverName, 120), track = cleanText(raw.track, 120);
+    const at = cleanNumber(raw.sessionTimeMs, 0, 86400000);
+    const item = items.findLast(it => it.status === 'fault' && it.contact !== false && it.aggressor === aggressor && it.victim === victim
+      && it.serverName === serverName && it.track === track && it.sessionTimeMs != null && at != null && Math.abs(it.sessionTimeMs - at) <= 4500
+      && now() - (Date.parse(it.receivedAt) || 0) < 10 * 60 * 1000);
+    if (!item) return { ok: true, matched: false };
+    item.outcome = outcome;
+    item.victimSlowSec = raw.victimSlowSec == null ? null : cleanNumber(raw.victimSlowSec, 0, 600);
+    persist();
+    return { ok: true, matched: true };
+  }
+
   function record(raw) {
+    if (raw && typeof raw === 'object' && raw.kind === 'followup') return recordFollowUp(raw);
     const normalized = normalizeVerdict(raw, new Date(now()).toISOString());
     if (normalized.error) return { ok: false, error: normalized.error };
     if (isDuplicate(items, normalized.item)) return { ok: true, duplicate: true };

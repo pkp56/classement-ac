@@ -3489,7 +3489,7 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
       return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'600':null},async json(){return {error:'Trop de tentatives.'};}};
     }
     if(url.startsWith('/api/admin/cleanliness-advisory')){
-      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:01:00Z',status:'fault',review:true,severity:'heavy',aggressor:'PiloteC',victim:'PiloteA',reasonLabel:'dépasseur présumé fautif',relSpeedKmh:46},{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
+      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:01:00Z',status:'fault',review:true,severity:'heavy',aggressor:'PiloteC',victim:'PiloteA',reasonLabel:'dépasseur présumé fautif',relSpeedKmh:46,sessionType:'race',detail:{shape:'side',lap:2,spline:0.254,speedA:140.2,speedB:131,offA:false,offB:true},outcome:'returned',victimSlowSec:4.2},{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
     }
     return null;
   });
@@ -3511,6 +3511,7 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
 
   assert.match(adjustHtml,/À vérifier : PiloteC présumé fautif \/ PiloteA/);
   assert.match(adjustHtml,/<b>Lourd<\/b><br>46\.0 km\/h/);
+  assert.match(adjustHtml,/tour 3 · à 25 % du tour · flanc contre flanc · PiloteC 140 km\/h, PiloteA 131 km\/h · PiloteA sort de la piste · PiloteA ralenti 4 s · ✓ Place rendue/);
 
   vm.runInContext("adminTab='fullbackup';",sandbox);
   const backupHtml=vm.runInContext('admin()',sandbox);

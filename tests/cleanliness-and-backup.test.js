@@ -88,6 +88,28 @@ test('cleanliness-advisory : normalisation, dédoublonnage temporel et agrégati
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('cleanliness-advisory : détail du contact, suite de la faute et retour en piste sans contact', () => {
+  let clock = 1700000000000;
+  const store = createCleanlinessAdvisoryStore({ now: () => clock });
+  const hit = { status: 'fault', aggressor: 'A', victim: 'B', track: 'spa', serverName: 'S', sessionTimeMs: 60000 };
+  store.record({ ...hit, contact: true, detail: { shape: 'side', lap: 3, spline: 0.5, speedA: 9999, speedB: null, offB: true, autre: '<b>' } });
+  const [item] = store.list().items;
+  assert.deepEqual(item.detail, { shape: 'side', lap: 3, spline: 0.5, speedA: 600, speedB: null, brakeA: null, brakeB: null, offA: false, offB: true });
+  // La suite complète la bonne faute, sans créer de ligne.
+  clock += 40000;
+  assert.equal(store.record({ ...hit, kind: 'followup', outcome: 'returned', victimSlowSec: 5 }).matched, true);
+  assert.equal(store.record({ ...hit, kind: 'followup', outcome: 'returned', aggressor: 'B', victim: 'A' }).matched, false);
+  assert.equal(store.record({ ...hit, kind: 'followup', outcome: 'inconnue' }).ok, false);
+  assert.equal(store.list().total, 1);
+  assert.equal(store.list().items[0].outcome, 'returned');
+  // Sans contact : à vérifier pour le revenant, rien pour l'autre.
+  store.record({ ...hit, aggressor: 'C', victim: 'B', contact: false, review: true, sessionTimeMs: 90000 });
+  const { drivers } = store.list();
+  const row = name => drivers.find(d => d.driver === name);
+  assert.deepEqual([row('C').reviewCount, row('C').totalContacts, row('B').totalContacts, row('A').returnedCount], [1, 0, 1, 1]);
+  assert.equal(normalizeVerdict({ aggressor: 'X', victim: 'Y' }).item.contact, true);
+});
+
 test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /api/admin/security-status et /api/admin/full-backup', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-admin-sec-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

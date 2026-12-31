@@ -46,6 +46,10 @@
 --            - rabattement trop tôt de celui qui vient de doubler ;
 --            - contact peu clair : « dépasseur présumé fautif, à vérifier », sans point.
 --       7. Gravité (léger / moyen / lourd) selon la vitesse du choc et la sortie de piste.
+--   * Relevés pour la Commission, depuis 1.2.0 (jamais de point ni de message chat) :
+--       - détail du contact : forme du choc, tour, endroit, vitesses, freins, sortie de piste ;
+--       - retour en piste qui oblige une voiture à freiner fort ou à s'écarter, sans contact ;
+--       - après une faute : place rendue ou gardée, et temps où la victime est restée ralentie.
 --   * Barème :
 --       - Agresseur : +1 point d'agressivité au classement propreté ;
 --       - Agressé : +`victimBonus` (0 par défaut) ;
@@ -58,7 +62,7 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.1.0'
+local VERSION = 'GDSP-CLEANLINESS 1.2.0'
 
 local CFG_DEFAULTS = {
   enabled = 1,
@@ -78,6 +82,9 @@ local CFG_DEFAULTS = {
   weaveM = 1.5,                -- écart de ligne minimal compté pour un zigzag (m)
   mediumKmh = 20,              -- vitesse de choc d'un contact moyen (km/h)
   heavyKmh = 40,               -- vitesse de choc d'un contact lourd (km/h)
+  rejoinTtcSec = 1.5,          -- retour en piste : temps avant choc jugé dangereux (s)
+  rejoinClosingKmh = 30,       -- retour en piste : écart de vitesse minimal (km/h)
+  followSec = 90,              -- suivi d'une faute : place rendue ou gardée (s)
   victimBonus = 0,             -- 0 par défaut (optionnel, conformément au cahier des charges)
   announceChat = 1,            -- message chat sur verdict agresseur / agressé
   announceShared = 0,          -- annoncer aussi les faits de course partagés (0 = silencieux)
@@ -212,6 +219,8 @@ local state = {
   pending = {},            -- incidents en attente de fin de fenêtre (sortie forcée)
   carHist = {},            -- [carIndex] = { brakingSince, brakeStartLat, prevOffTrack, lastCollidedWith }
   scores = {},             -- [driverKey] = { name, car, points, victimCount, sharedCount, incidents }
+  follows = {},            -- fautes suivies : place rendue ou gardée
+  rejoins = {},            -- retours en piste gênants, en attente (annulés si contact)
   verdicts = {},           -- journal mémoire des verdicts de la session
 }
 
@@ -335,6 +344,7 @@ local function snapshotCar(car, idx)
     side = side,
     speedKmh = speedKmh,
     spline = safeNum(car, 'splinePosition', 0),
+    lap = safeNum(car, 'lapCount', nil),
     gas = clamp(safeNum(car, 'gas', 0), 0, 1),
     brake = clamp(safeNum(car, 'brake', 0), 0, 1),
     wheelsOutside = safeNum(car, 'wheelsOutside', 0),
@@ -433,18 +443,58 @@ local function safeSessionMeta()
   return serverName, trackId, trackConfig
 end
 
-local function postAdvisoryVerdict(verdict, scoreVal)
+local function sessionTypeName()
+  local t = safeNum(sim, 'raceSessionType', 0)
+  return t == 1 and 'practice' or t == 2 and 'qualify' or t == 3 and 'race' or ''
+end
+
+local function jsonNum(v, digits)
+  local n = tonumber(v)
+  if not n or n ~= n or n == math.huge or n == -math.huge then return 'null' end
+  return string.format('%.' .. tostring(digits or 0) .. 'f', n)
+end
+
+-- Détail du contact. Les suffixes A et B suivent `aggressor` et `victim` de l'envoi.
+local function detailJson(verdict)
+  local a = verdict.status == 'fault' and verdict.aggressor or verdict.carA
+  local b = verdict.status == 'fault' and verdict.victim or verdict.carB
+  local d = verdict.detail
+  if not d or not a or not b then return 'null' end
+  local function off(car) return d.forcedOff and d.forcedOff[car.index] and 'true' or 'false' end
+  return string.format(
+    '{"shape":"%s","lap":%s,"spline":%s,"speedA":%s,"speedB":%s,"brakeA":%s,"brakeB":%s,"offA":%s,"offB":%s}',
+    jsonEscape(d.shape or ''), jsonNum(b.lap), jsonNum(b.spline, 4),
+    jsonNum(d.speeds and d.speeds[a.index] or a.speedKmh), jsonNum(d.speeds and d.speeds[b.index] or b.speedKmh),
+    jsonNum(a.brake, 2), jsonNum(b.brake, 2), off(a), off(b))
+end
+
+local function sendToSite(body)
   local baseUrl = tostring(cfg.pushUrl or '')
   if baseUrl == '' then return end
   local okWeb, postFn = pcall(function() return type(web) == 'table' and web.post or nil end)
   if not okWeb or type(postFn) ~= 'function' then return end
+  local tok = tostring(cfg.pushToken or '')
+  local headers = { ['Content-Type'] = 'application/json' }
+  if tok ~= '' then headers['X-Cleanliness-Token'] = tok end
+  local okHdr = pcall(postFn, baseUrl, headers, body, function() end)
+  if not okHdr then
+    local url = baseUrl
+    if tok ~= '' then
+      local sep = url:find('?', 1, true) and '&' or '?'
+      url = url .. sep .. 'token=' .. tok
+    end
+    pcall(postFn, url, body, function() end)
+  end
+end
+
+local function postAdvisoryVerdict(verdict, scoreVal)
   local serverName, trackId, trackConfig = safeSessionMeta()
   local agName = verdict.status == 'fault' and verdict.aggressor.name or verdict.carA.name
   local viName = verdict.status == 'fault' and verdict.victim.name or verdict.carB.name
   local carA = verdict.status == 'fault' and verdict.aggressor.model or verdict.carA.model
   local carB = verdict.status == 'fault' and verdict.victim.model or verdict.carB.model
   local body = string.format(
-    '{"status":"%s","aggressor":"%s","victim":"%s","car":"%s","carB":"%s","reason":"%s","reasonLabel":"%s","relSpeedKmh":%.1f,"depth":%.4f,"score":%d,"severity":"%s","review":%s,"sessionTimeMs":%d,"serverName":"%s","track":"%s","trackConfig":"%s","advisoryOnly":true}',
+    '{"status":"%s","aggressor":"%s","victim":"%s","car":"%s","carB":"%s","reason":"%s","reasonLabel":"%s","relSpeedKmh":%.1f,"depth":%.4f,"score":%d,"severity":"%s","review":%s,"sessionTimeMs":%d,"serverName":"%s","track":"%s","trackConfig":"%s","sessionType":"%s","contact":%s,"detail":%s,"advisoryOnly":true}',
     jsonEscape(verdict.status),
     jsonEscape(agName),
     jsonEscape(viName),
@@ -460,20 +510,21 @@ local function postAdvisoryVerdict(verdict, scoreVal)
     math.floor(tonumber(verdict.sessionTimeMs) or 0),
     jsonEscape(serverName),
     jsonEscape(trackId),
-    jsonEscape(trackConfig)
+    jsonEscape(trackConfig),
+    sessionTypeName(),
+    verdict.contact == false and 'false' or 'true',
+    detailJson(verdict)
   )
-  local tok = tostring(cfg.pushToken or '')
-  local headers = { ['Content-Type'] = 'application/json' }
-  if tok ~= '' then headers['X-Cleanliness-Token'] = tok end
-  local okHdr = pcall(postFn, baseUrl, headers, body, function() end)
-  if not okHdr then
-    local url = baseUrl
-    if tok ~= '' then
-      local sep = url:find('?', 1, true) and '&' or '?'
-      url = url .. sep .. 'token=' .. tok
-    end
-    pcall(postFn, url, body, function() end)
-  end
+  sendToSite(body)
+end
+
+-- Suite d'une faute déjà envoyée, reconnue par le site grâce aux pilotes et à l'heure du contact.
+local function postFollowUp(f, outcome)
+  local serverName, trackId = safeSessionMeta()
+  sendToSite(string.format(
+    '{"kind":"followup","aggressor":"%s","victim":"%s","sessionTimeMs":%d,"outcome":"%s","victimSlowSec":%s,"serverName":"%s","track":"%s"}',
+    jsonEscape(f.aggressor.name), jsonEscape(f.victim.name), math.floor(tonumber(f.sessionTimeMs) or 0),
+    outcome, jsonNum(f.victimSlowSec, 1), jsonEscape(serverName), jsonEscape(trackId)))
 end
 
 local SEVERITY = { light = 'contact léger', medium = 'contact moyen', heavy = 'contact lourd' }
@@ -778,6 +829,19 @@ local function judgeCollision(snapA, snapB, depth, after)
   }
 end
 
+-- Forme du choc d'après la position des deux voitures : l'une derrière l'autre,
+-- en travers (l'avant dans le flanc) ou flanc contre flanc.
+local function contactShape(a, b)
+  local facing = vecDot(a.look, b.look)
+  if facing < -0.7 then return 'head_on' end
+  if facing < 0.8 then return 'nose_side' end
+  local gap = vecSub(b.pos, a.pos)
+  local long, lat = math.abs(vecDot(gap, a.look)), math.abs(vecDot(gap, a.side))
+  if long >= cfg.carHalfLengthM * 1.3 and lat < 1.6 then return 'rear' end
+  if long < cfg.carHalfLengthM * 1.3 and lat >= 1.05 then return 'side' end
+  return 'corner'
+end
+
 -- Verdict complet : la faute, plus la vitesse du choc et la gravité.
 local function classifyCollision(snapA, snapB, depth, after)
   local v = judgeCollision(snapA, snapB, depth, after)
@@ -787,6 +851,11 @@ local function classifyCollision(snapA, snapB, depth, after)
   local level = v.relSpeedKmh >= cfg.heavyKmh and 3 or v.relSpeedKmh >= cfg.mediumKmh and 2 or 1
   if after and (after.aForcedOff or after.bForcedOff) then level = math.min(3, level + 1) end
   v.severity = ({ 'light', 'medium', 'heavy' })[level]
+  v.detail = {
+    shape = contactShape(snapA, snapB),
+    speeds = after and after.speeds,
+    forcedOff = { [snapA.index] = after and after.aForcedOff, [snapB.index] = after and after.bForcedOff },
+  }
   return v
 end
 
@@ -818,6 +887,28 @@ local function findOvertaker(idxA, idxB)
   return leadA > 0 and idxB or idxA
 end
 
+-- Avance de A sur B le long du tour, entre -0,5 et 0,5 : juste même au passage de la ligne.
+local function splineLead(carA, carB)
+  local d = safeNum(carA, 'splinePosition', 0) - safeNum(carB, 'splinePosition', 0)
+  return d - math.floor(d + 0.5)
+end
+
+local function inPits(car)
+  return safeBool(car, 'isInPit') or safeBool(car, 'isInPitlane')
+end
+
+local function startFollow(v)
+  if v.status ~= 'fault' or cfg.followSec <= 0 or sessionTypeName() ~= 'race' then return end
+  if not shouldBroadcastForPair(v.aggressor, v.victim) then return end
+  local speeds = v.detail and v.detail.speeds or {}
+  state.follows[#state.follows + 1] = {
+    aggressor = v.aggressor, victim = v.victim, sessionTimeMs = v.sessionTimeMs,
+    from = state.now, victimSlowSec = 0, slowFor = 0,
+    aggressorKmh = speeds[v.aggressor.index] or v.aggressor.speedKmh,
+    victimKmh = speeds[v.victim.index] or v.victim.speedKmh,
+  }
+end
+
 local function recordCollision(idxA, idxB, depthHint)
   if cfg.enabled ~= 1 then return end
   if idxA == nil or idxB == nil or idxA < 0 or idxB < 0 or idxA == idxB then return end
@@ -847,6 +938,7 @@ local function recordCollision(idxA, idxB, depthHint)
   local context = {
     overtaker = findOvertaker(idxA, idxB),
     impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0,
+    speeds = { [idxA] = beforeA and beforeA.speedKmh, [idxB] = beforeB and beforeB.speedKmh },
   }
   for _, i in ipairs({ idxA, idxB }) do
     local h = state.carHist[i]
@@ -861,6 +953,7 @@ local function recordCollision(idxA, idxB, depthHint)
     local v = classifyCollision(snapA, snapB, depth, context)
     v.sessionTimeMs = sessionTimeMs
     emitVerdict(v)
+    startFollow(v)
     return
   end
 
@@ -971,7 +1064,7 @@ local function updateBehaviour(h, car)
     h.sampleAt = state.now
     h.samples = h.samples or {}
     h.samples[#h.samples + 1] = {
-      t = state.now, pos = pos, vel = vel, look = look, speedKmh = speed * 3.6, off = speed * 3.6 >= 80 and trackOffset(car, pos) or nil,
+      t = state.now, pos = pos, vel = vel, look = look, side = vecNorm({ x = look.z, y = 0, z = -look.x }), speedKmh = speed * 3.6, off = speed * 3.6 >= 80 and trackOffset(car, pos) or nil,
     }
     while state.now - h.samples[1].t > 5 do table.remove(h.samples, 1) end
     h.zigzags = countZigzags(h.samples)
@@ -1022,6 +1115,100 @@ local function updateCarHistories(dt)
   end
 end
 
+-- La place est « rendue » si le fautif, passé devant, ralentit nettement de lui-même
+-- (ni en travers, ni hors piste) et que sa victime repasse. Sans avoir ralenti : « reprise ».
+local function updateFollows(dt)
+  local keep = {}
+  for _, f in ipairs(state.follows) do
+    local a, b = getCar(f.aggressor.index), getCar(f.victim.index)
+    local outcome
+    if not a or not b or safeField(a, 'isConnected') == false or safeField(b, 'isConnected') == false
+      or inPits(a) or inPits(b) then
+      outcome = 'unknown'
+    else
+      local h = state.carHist[f.aggressor.index] or {}
+      local kmhA, kmhB = safeNum(a, 'speedKmh', 0), safeNum(b, 'speedKmh', 0)
+      -- Temps pendant lequel la victime n'a pas encore retrouvé son allure.
+      if not f.recovered then
+        if kmhB >= f.victimKmh * 0.7 then f.recovered = state.now - f.from > 1
+        else f.victimSlowSec = f.victimSlowSec + dt end
+      end
+      local lost = h.trouble == 'spin' or h.trouble == 'chain' or h.spinFrom ~= nil or safeNum(a, 'wheelsOutside', 0) >= 4
+      if not lost and kmhA < f.aggressorKmh * 0.5 and safeNum(a, 'gas', 0) < 0.3 then
+        f.slowFor = f.slowFor + dt
+        if f.slowFor >= 1.5 then f.slowAt = state.now end
+      elseif not f.slowAt or state.now - f.slowAt > 4 then
+        f.slowFor, f.slowAt = 0, nil
+      end
+      local pa, pb = safeVec(a, 'position'), safeVec(b, 'position')
+      local apart = pa and pb and vecLen(vecSub(pa, pb)) or 0
+      local lead = splineLead(a, b)
+      if lead > 0 and apart > 4 then f.wasAhead = true end
+      if f.wasAhead and lead < 0 and apart > 2 then
+        outcome = f.slowAt and 'returned' or 'retaken'
+      elseif math.abs(lead) > 0.4 or state.now - f.from >= cfg.followSec then
+        outcome = f.wasAhead and 'kept' or 'behind'
+      end
+    end
+    if outcome then
+      f.outcome = outcome
+      state.lastFollow = f
+      if outcome ~= 'unknown' then postFollowUp(f, outcome) end
+    else
+      keep[#keep + 1] = f
+    end
+  end
+  state.follows = keep
+end
+
+-- Retour en piste gênant sans contact : une voiture revient, lente, devant une autre qui
+-- arrive vite et doit freiner fort ou s'écarter. Toujours « à vérifier », jamais de point.
+local function watchRejoins(n)
+  for i = 0, n - 1 do
+    local h, car = state.carHist[i], getCar(i)
+    if car and h and h.trouble == 'rejoin' and h.rejoinSeen ~= h.offFrom and not inPits(car) then
+      local me = snapshotCar(car, i)
+      for j = 0, n - 1 do
+        local hj, other = state.carHist[j], getCar(j)
+        if j ~= i and other and hj and not hj.trouble and not inPits(other) then
+          local o = snapshotCar(other, j)
+          local gap = vecSub(me.pos, o.pos)
+          local dir, speed = vecNorm(o.vel)
+          local ahead, closing = vecDot(gap, dir), speed - vecDot(me.vel, dir)
+          local aside = vecLen(vecSub(gap, { x = dir.x * ahead, y = dir.y * ahead, z = dir.z * ahead }))
+          local before = sampleAgo(j, 0.5)
+          local swerve = before and math.abs(vecDot(o.vel, before.side) - vecDot(before.vel, before.side)) or 0
+          if ahead > 2 and aside < 4 and closing * 3.6 >= cfg.rejoinClosingKmh and ahead / closing <= cfg.rejoinTtcSec
+            and (o.brake >= cfg.hardBrake or swerve >= 3) then
+            h.rejoinSeen = h.offFrom
+            state.rejoins[#state.rejoins + 1] = {
+              dueAt = state.now + 3, a = i, b = j, from = state.now,
+              verdict = {
+                status = 'fault', review = true, contact = false, aggressor = me, victim = o,
+                reason = 'unsafe_rejoin_no_contact', reasonLabel = 'retour en piste gênant, sans contact',
+                relSpeedKmh = closing * 3.6, depth = 0, sessionTimeMs = safeNum(sim, 'currentSessionTime', state.now * 1000),
+                detail = { shape = 'none' },
+              },
+            }
+            break
+          end
+        end
+      end
+    end
+  end
+  local keep = {}
+  for _, r in ipairs(state.rejoins) do
+    local hitAt = state.pairCooldown[pairKey(r.a, r.b)]
+    if hitAt and hitAt >= r.from then -- le contact a son propre verdict
+    elseif state.now < r.dueAt then keep[#keep + 1] = r
+    else
+      state.verdicts[#state.verdicts + 1] = r.verdict
+      if shouldBroadcastForPair(r.verdict.aggressor, r.verdict.victim) then postAdvisoryVerdict(r.verdict, 0) end
+    end
+  end
+  state.rejoins = keep
+end
+
 local function flushPending()
   if #state.pending == 0 then return end
   local keep = {}
@@ -1037,9 +1224,11 @@ local function flushPending()
         bForcedOff = p.bForcedOff,
         overtaker = p.context.overtaker,
         impactKmh = p.context.impactKmh,
+        speeds = p.context.speeds,
       })
       v.sessionTimeMs = p.sessionTimeMs
       emitVerdict(v)
+      startFollow(v)
     else
       keep[#keep + 1] = p
     end
@@ -1050,6 +1239,8 @@ end
 local function resetSession()
   state.pairCooldown = {}
   state.pending = {}
+  state.follows = {}
+  state.rejoins = {}
   state.carHist = {}
   state.scores = {}
   state.verdicts = {}
@@ -1081,6 +1272,8 @@ function script.update(dt)
     ensureCollisionHooks()
     updateCarHistories(dt)
     flushPending()
+    updateFollows(dt)
+    watchRejoins(carsCount())
   end)
   if not ok and cfg.debug == 1 then
     safeLog('update error: ' .. tostring(err))
