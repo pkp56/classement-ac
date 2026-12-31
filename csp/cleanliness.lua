@@ -62,11 +62,12 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.2.1'
+local VERSION = 'GDSP-CLEANLINESS 1.2.2'
 
 local CFG_DEFAULTS = {
   enabled = 1,
   minDepth = 0.015,            -- profondeur minimale de pénétration (m)
+  detectOverlap = 1,           -- repère aussi les contacts d'après la position des voitures
   minRelSpeedKmh = 10,         -- vitesse relative minimale (km/h)
   pairCooldownSec = 4.0,       -- anti-rebond par paire de voitures (s)
   evalWindowSec = 1.2,         -- fenêtre post-impact pour observer une sortie forcée (s)
@@ -214,6 +215,7 @@ end
 local state = {
   now = 0,
   lastSessionIdx = -1,
+  ownVel = {},             -- vitesses récentes de notre voiture (secousse d'un choc)
   hookedCars = {},         -- [carIndex] = true une fois ac.onCarCollision attaché
   pairCooldown = {},       -- ["min:max"] = timestamp du dernier contact pris en compte
   pending = {},            -- incidents en attente de fin de fenêtre (sortie forcée)
@@ -669,7 +671,8 @@ local function judgeCollision(snapA, snapB, depth, after)
   if snapA.inPit or snapB.inPit then return { status = 'ignored', reason = 'pitlane' } end
 
   local relVel = vecSub(snapA.vel, snapB.vel)
-  local relSpeedKmh = vecLen(relVel) * 3.6
+  -- Au moment du signal, le choc a souvent déjà égalisé les vitesses : celle d'avant compte aussi.
+  local relSpeedKmh = math.max(vecLen(relVel) * 3.6, after and after.impactKmh or 0)
   local d = tonumber(depth) or 0
   if d < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then
     return { status = 'ignored', reason = 'light_contact', relSpeedKmh = relSpeedKmh, depth = d }
@@ -976,17 +979,17 @@ local function recordCollision(idxA, idxB, depthHint)
 
   -- Filtre immédiat sur micro-touchettes pour ne même pas armer le cooldown si ce
   -- n'était qu'un effleurement insignifiant.
-  local relSpeedKmh = vecLen(vecSub(snapA.vel, snapB.vel)) * 3.6
+  local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
+  local impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0
+  local relSpeedKmh = math.max(vecLen(vecSub(snapA.vel, snapB.vel)) * 3.6, impactKmh)
   if depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then return end
 
   state.pairCooldown[key] = state.now
   net.contacts = net.contacts + 1
   safeLog(string.format('contact %s / %s, %.0f km/h, %.3f m', snapA.name, snapB.name, relSpeedKmh, depth))
-  -- La vitesse lue au moment du choc est souvent déjà réduite : on garde aussi celle d'avant.
-  local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
   local context = {
     overtaker = findOvertaker(idxA, idxB),
-    impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0,
+    impactKmh = impactKmh,
     speeds = { [idxA] = beforeA and beforeA.speedKmh, [idxB] = beforeB and beforeB.speedKmh },
   }
   for _, i in ipairs({ idxA, idxB }) do
@@ -1031,11 +1034,61 @@ local function ensureCollisionHooks()
       -- dans `collidedWith` (-1 = aucun contact, 0 = décor, rail ou mur, sinon indice + 1).
       pcall(ac.onCarCollision, carIndex, function()
         local c = getCar(carIndex)
-        local other = safeNum(c, 'collidedWith', -1) - 1
+        local raw = safeNum(c, 'collidedWith', -1)
+        local other = raw - 1
+        if carIndex == 0 then safeLog(string.format('choc signalé par CSP : collidedWith %d, %.3f m', raw, safeNum(c, 'collisionDepth', 0))) end
         if other >= 0 and other < carsCount() and other ~= carIndex then
           recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
         end
       end)
+    end
+  end
+end
+
+-- Écart entre deux voitures vues de dessus (m), négatif si elles se chevauchent.
+local function bodyGap(a, b)
+  local pa, pb = safeVec(a, 'position'), safeVec(b, 'position')
+  if not pa or not pb or math.abs(pa.y - pb.y) > 1.5 then return nil end
+  local d = { x = pb.x - pa.x, y = 0, z = pb.z - pa.z }
+  if vecLen(d) > 8 then return nil end
+  local boxes = {}
+  for i, c in ipairs({ a, b }) do
+    local look, size = safeVec(c, 'look'), safeVec(c, 'aabbSize')
+    if not look then return nil end
+    local f = vecNorm({ x = look.x, y = 0, z = look.z })
+    boxes[i] = { f = f, s = { x = f.z, y = 0, z = -f.x },
+      l = clamp(size and size.z or 4.1, 2.5, 5.5) / 2, w = clamp(size and size.x or 1.6, 1.2, 2.1) / 2 }
+  end
+  local gap = -math.huge
+  for i = 1, 2 do
+    for _, axis in ipairs({ boxes[i].f, boxes[i].s }) do
+      local g = math.abs(vecDot(d, axis))
+      for _, box in ipairs(boxes) do
+        g = g - box.l * math.abs(vecDot(box.f, axis)) - box.w * math.abs(vecDot(box.s, axis))
+      end
+      gap = math.max(gap, g)
+    end
+  end
+  return gap
+end
+
+-- Contact de notre voiture d'après les positions, sans dépendre du signal de CSP : les
+-- carrosseries se chevauchent, ou se frôlent au moment d'une secousse que ni le freinage ni
+-- un virage ne donnent. Vérifié sur un replay du 31/12/2026.
+local function watchOverlap(n)
+  local me = getCar(0)
+  local vel = me and safeVec(me, 'velocity')
+  if cfg.detectOverlap ~= 1 or not vel then return end
+  local hist = state.ownVel
+  hist[#hist + 1] = { t = state.now, vel = vel }
+  while #hist > 2 and state.now - hist[2].t >= 0.1 do table.remove(hist, 1) end
+  if inPits(me) then return end
+  local jolt = state.now - hist[1].t < 0.2 and vecLen(vecSub(vel, hist[1].vel)) or 0
+  for i = 1, n - 1 do
+    local other = getCar(i)
+    if other and safeField(other, 'isConnected') ~= false and not inPits(other) then
+      local gap = bodyGap(me, other)
+      if gap and (gap <= 0 or gap <= 0.7 and jolt >= 2.5) then recordCollision(0, i, math.max(0, -gap)) end
     end
   end
 end
@@ -1313,12 +1366,14 @@ function script.update(dt)
     pumpNet()
     ensureCollisionHooks()
     updateCarHistories(dt)
+    watchOverlap(carsCount())
     flushPending()
     updateFollows(dt)
     watchRejoins(carsCount())
   end)
-  if not ok and cfg.debug == 1 then
-    safeLog('update error: ' .. tostring(err))
+  if not ok and state.lastError ~= tostring(err) then
+    state.lastError = tostring(err)
+    safeLog('update error: ' .. state.lastError)
   end
 end
 
