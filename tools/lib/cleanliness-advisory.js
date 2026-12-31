@@ -12,6 +12,9 @@ const SHAPES = ['rear', 'side', 'nose_side', 'corner', 'head_on'];
 // Suite d'une faute : place rendue, reprise par la victime, gardée, ou fautif resté derrière.
 const OUTCOMES = ['returned', 'retaken', 'kept', 'behind'];
 const DEDUP_WINDOW_MS = 12000;
+// Avec l'heure de séance : l'autre pilote du contact peut envoyer le sien bien après (nouveaux essais).
+const DEDUP_TIMED_WINDOW_MS = 3 * 60 * 1000;
+const MAX_SCRIPTS = 20;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_PER_MIN = 240;
 
@@ -86,7 +89,7 @@ function isDuplicate(existing, candidate) {
   for (let i = existing.length - 1; i >= 0; i--) {
     const prev = existing[i];
     const prevTs = Date.parse(prev.receivedAt) || 0;
-    if (candTs && prevTs && candTs - prevTs > DEDUP_WINDOW_MS) break;
+    if (candTs && prevTs && candTs - prevTs > DEDUP_TIMED_WINDOW_MS) break;
     const samePair =
       (prev.aggressor === candidate.aggressor && prev.victim === candidate.victim) ||
       (prev.aggressor === candidate.victim && prev.victim === candidate.aggressor);
@@ -94,7 +97,7 @@ function isDuplicate(existing, candidate) {
     if (!samePair || prev.track !== candidate.track || prev.serverName !== candidate.serverName) continue;
     if (prev.sessionTimeMs != null && candidate.sessionTimeMs != null) {
       if (Math.abs(prev.sessionTimeMs - candidate.sessionTimeMs) <= 4500) return true;
-    } else {
+    } else if (candTs - prevTs <= DEDUP_WINDOW_MS) {
       return true;
     }
   }
@@ -148,10 +151,12 @@ function summarizeByDriver(items) {
 
 function createCleanlinessAdvisoryStore({ filePath, maxItems = MAX_ITEMS, now = () => Date.now() } = {}) {
   let items = [];
+  let scripts = []; // derniers signes de vie du script, un par serveur
   if (filePath && fs.existsSync(filePath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       if (Array.isArray(parsed?.items)) items = parsed.items.slice(-maxItems);
+      if (Array.isArray(parsed?.scripts)) scripts = parsed.scripts.slice(0, MAX_SCRIPTS);
     } catch (_) {
       items = [];
     }
@@ -162,7 +167,7 @@ function createCleanlinessAdvisoryStore({ filePath, maxItems = MAX_ITEMS, now = 
     try {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       const tmp = `${filePath}.${crypto.randomUUID()}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ format: 'gdsp-cleanliness-advisory-v1', updatedAt: new Date(now()).toISOString(), items }, null, 2), 'utf8');
+      fs.writeFileSync(tmp, JSON.stringify({ format: 'gdsp-cleanliness-advisory-v1', updatedAt: new Date(now()).toISOString(), scripts, items }, null, 2), 'utf8');
       fs.renameSync(tmp, filePath);
     } catch (_) {
       // Ne jamais faire tomber la requête si le disque secondaire est indisponible.
@@ -202,7 +207,20 @@ function createCleanlinessAdvisoryStore({ filePath, maxItems = MAX_ITEMS, now = 
     return { ok: true, matched: true };
   }
 
+  // Signe de vie : distingue « personne ne s'est touché » de « le script n'est pas chargé ».
+  function ping(raw) {
+    const serverName = cleanText(raw.serverName, 120), track = cleanText(raw.track, 120), driver = cleanText(raw.driver);
+    const at = now(), known = scripts.find(s => s.serverName === serverName && s.track === track);
+    const drivers = (known?.drivers || []).filter(d => d.name !== driver && at - d.at < 30 * 60 * 1000);
+    if (driver) drivers.push({ name: driver, at });
+    scripts = [{ serverName, track, version: cleanText(raw.version, 40), lastAt: new Date(at).toISOString(), drivers: drivers.slice(-60) },
+      ...scripts.filter(s => s !== known)].slice(0, MAX_SCRIPTS);
+    persist();
+    return { ok: true };
+  }
+
   function record(raw) {
+    if (raw && typeof raw === 'object' && raw.kind === 'ping') return ping(raw);
     if (raw && typeof raw === 'object' && raw.kind === 'followup') return recordFollowUp(raw);
     const normalized = normalizeVerdict(raw, new Date(now()).toISOString());
     if (normalized.error) return { ok: false, error: normalized.error };
@@ -227,6 +245,7 @@ function createCleanlinessAdvisoryStore({ filePath, maxItems = MAX_ITEMS, now = 
       advisoryOnly: true,
       total: filtered.length,
       items: recent,
+      scripts: scripts.map(s => ({ ...s, drivers: s.drivers.map(d => d.name) })),
       drivers: summarizeByDriver(filtered)
     };
   }

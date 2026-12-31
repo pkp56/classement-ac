@@ -3100,7 +3100,7 @@ async function loadCleanlinessAdvisory(){
     const r=await authFetch('/api/commission/incidents',{cache:'no-store'});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
-    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,items:Array.isArray(j.items)?j.items:[]};
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,items:Array.isArray(j.items)?j.items:[],scripts:j.scripts};
   }catch(e){
     cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,error:e.message};
   }
@@ -3124,7 +3124,7 @@ function renderCleanlinessAdvisoryPanel(){
     +(st.loaded&&st.items.length?`<button type="button" class="btn secondary small" onclick="clearCleanlinessAdvisoryLog()">Vider ce journal</button>`:'')
     +`</div>`
     +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
-    +(st.loaded&&!st.error?window.gdspIncidents.render({items:st.items,selected:st.selected,
+    +(st.loaded&&!st.error?window.gdspIncidents.render({items:st.items,scripts:st.scripts,selected:st.selected,
       selectAttrs:'onchange="cleanlinessAdvisoryState.selected=this.value;render()"',
       copyClass:'btn secondary small',copyAttrs:'onclick="window.gdspIncidents.copyTv(this,cleanlinessAdvisoryState.items,cleanlinessAdvisoryState.selected)"',
       action:it=>`<a class="btn small" href="/commission?tab=steward&amp;incident=${encodeURIComponent(it.id)}">Ouvrir un dossier</a>`}):'')

@@ -212,6 +212,7 @@
     if (!inc.loaded) return '<p class="note">Chargement des incidents…</p>';
     return window.gdspIncidents.render({
       items: inc.items,
+      scripts: inc.scripts,
       selected: inc.selected,
       cases: state.overview && state.overview.cases,
       selectAttrs: 'id="incident-race-select"',
@@ -237,6 +238,7 @@
       var j = await r.json().catch(function () { return {}; });
       if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
       inc.items = Array.isArray(j.items) ? j.items : [];
+      inc.scripts = j.scripts;
       inc.error = '';
       inc.loaded = true;
     } catch (e) {

@@ -98,7 +98,7 @@ test('Lua cleanliness.lua : détection collision, règles FIA agresseur/agressé
         t.evalWindowSec = 0
         return t
       end,
-      onCarCollision = function(idx, cb) COLLISION_CBS[idx] = cb end,
+      onCarCollision = function(i, cb) COLLISION_CBS[i] = function(o) CARS[i].collidedWith = o + 1 cb(i) CARS[i].collidedWith = -1 end end,
       onSessionStart = function(_) end,
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end,
       StructItem = {
@@ -219,11 +219,16 @@ function contact(drive, { hit = 5, before = '' } = {}) {
       c.wheelsOutside, c.brake, c.gas = o.off or 0, o.brake or 0, o.gas or 0.5
     end
     __GDSP_CLEANLINESS_NET__ = { url = 'https://exemple.test/push', token = '' }
-    web = { post = function(_, _, body) POSTS[#POSTS + 1] = body end }
+    web = { post = function(_, a, b, c)
+      local body, cb = a, b
+      if type(a) == 'table' then body, cb = b, c end
+      if not body:find('"kind":"ping"') then POSTS[#POSTS + 1] = body end
+      cb(nil, { status = 200 })
+    end }
     ac = {
       getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
       trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
-      onCarCollision = function(i, cb) CBS[i] = cb end, onSessionStart = function() end,
+      onCarCollision = function(i, cb) CBS[i] = function(o) CARS[i].collidedWith = o + 1 cb(i) CARS[i].collidedWith = -1 end end, onSessionStart = function() end,
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end,
     }`;
   const run = `
@@ -305,10 +310,15 @@ function scene(drive, run) {
       c.wheelsOutside, c.brake, c.gas = o.off or 0, o.brake or 0, o.gas or 0.5
     end
     __GDSP_CLEANLINESS_NET__ = { url = 'https://exemple.test/push', token = '' }
-    web = { post = function(_, _, body) POSTS[#POSTS + 1] = body end }
+    web = { post = function(_, a, b, c)
+      local body, cb = a, b
+      if type(a) == 'table' then body, cb = b, c end
+      if not body:find('"kind":"ping"') then POSTS[#POSTS + 1] = body end
+      cb(nil, { status = 200 })
+    end }
     ac = { getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
       trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
-      onCarCollision = function(i, cb) CBS[i] = cb end, onSessionStart = function() end,
+      onCarCollision = function(i, cb) CBS[i] = function(o) CARS[i].collidedWith = o + 1 cb(i) CARS[i].collidedWith = -1 end end, onSessionStart = function() end,
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end }`;
   const code = `
     local C, T = __GDSP_CLEANLINESS__, 0
@@ -323,6 +333,27 @@ function scene(drive, run) {
   }
   throw new Error('aucun résultat');
 }
+
+test('Propreté 1.2.1 : relevé renvoyé quand la première forme d’envoi reste muette, et signe de vie sans contact', () => {
+  const drive = 'PUT(0, 0, 104 + t * 25, 90) PUT(1, 0, 100 + t * 25, 120)';
+  const mute = `
+    RAW = {}
+    web.post = function(url, a, b, c)
+      if type(a) ~= 'table' then RAW[#RAW + 1] = 'muet' return end
+      RAW[#RAW + 1] = b
+      c(nil, { status = 200 })
+    end`;
+  const { posts } = scene(drive, `${mute} RUN(5) CBS[0](1) RUN(30) POSTS = RAW
+    for i, b in ipairs(POSTS) do if b == 'muet' then POSTS[i] = '"muet"' end end`);
+  assert.deepEqual(posts.map(p => p === 'muet' ? p : p.kind || p.status), ['muet', 'ping', 'fault']);
+  assert.equal(posts[1].driver, 'P0');
+  assert.match(posts[1].version, /1\.2\.1/);
+  // En ligne, chaque pilote du contact envoie, même sans le plus petit numéro ; un simple témoin non.
+  const online = sid => `SIM.isOnlineRace = true CARS[0].sessionID = ${sid} RUN(5) CBS[0](1) RUN(3)`;
+  const seen = scene(drive, online(9));
+  assert.deepEqual([seen.posts.length, seen.chats], [1, 0]);
+  assert.equal(scene(drive, online(0)).chats, 1);
+});
 
 test('Propreté 1.2 : détail du contact et place rendue, reprise ou gardée', () => {
   // P1 tape P0 à t = 5, passe devant, puis roule à `after` km/h ; P0 repart à 90 km/h.

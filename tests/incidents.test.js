@@ -78,6 +78,12 @@ test('Incidents : la liste copiée pour GDSP TV contient la course choisie, avec
   assert.equal(list('').gdsp, 'incidents');
 });
 
+test('Incidents : une liste vide dit si le script tourne', () => {
+  assert.match(cards.render({ items: [] }), /Aucun signe du script/);
+  const html = cards.render({ items: [], scripts: [{ serverName: '<b>GDSP', track: 'monza', lastAt: '2026-12-31T22:49:00Z', drivers: ['Bob'] }] });
+  assert.match(html, /actif sur &lt;b&gt;GDSP \(monza\), vu le 31\/12\/2026 à 23:49, pilotes : Bob/);
+});
+
 test('Incidents : les graves puis les « à vérifier » en premier', () => {
   const order = cards.sortItems([
     { id: 'partagé', status: 'both' }, { id: 'léger', status: 'fault', severity: 'light' },
