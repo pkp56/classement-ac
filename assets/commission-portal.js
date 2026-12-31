@@ -215,6 +215,8 @@
       selected: inc.selected,
       cases: state.overview && state.overview.cases,
       selectAttrs: 'id="incident-race-select"',
+      copyClass: 'btn btn-ghost btn-sm',
+      copyAttrs: 'data-action="copy-incidents-tv"',
       action: function (it) {
         return '<button type="button" class="btn btn-red" data-action="open-incident" data-id="' + esc(it.id) + '">Ouvrir un dossier</button>';
       }
@@ -1059,6 +1061,8 @@
       if (!delRes.ok) return setFeedback('err', delJson.error || 'Suppression refusée.');
       setFeedback('ok', 'Dossier supprimé.');
       await refreshAll();
+    } else if (action === 'copy-incidents-tv') {
+      await window.gdspIncidents.copyTv(btn, state.incidents.items, state.incidents.selected);
     } else if (action === 'open-incident') {
       openIncident(btn.getAttribute('data-id'));
     } else if (action === 'prefill-inquiry') {

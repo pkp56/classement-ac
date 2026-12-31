@@ -3126,6 +3126,7 @@ function renderCleanlinessAdvisoryPanel(){
     +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
     +(st.loaded&&!st.error?window.gdspIncidents.render({items:st.items,selected:st.selected,
       selectAttrs:'onchange="cleanlinessAdvisoryState.selected=this.value;render()"',
+      copyClass:'btn secondary small',copyAttrs:'onclick="window.gdspIncidents.copyTv(this,cleanlinessAdvisoryState.items,cleanlinessAdvisoryState.selected)"',
       action:it=>`<a class="btn small" href="/commission?tab=steward&amp;incident=${encodeURIComponent(it.id)}">Ouvrir un dossier</a>`}):'')
     +`</div>`;
 }

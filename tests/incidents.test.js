@@ -69,6 +69,15 @@ test('Incidents : fiche et dossier prérempli donnent la course et le temps de c
   assert.doesNotMatch(cards.render({ ...options, items: [{ ...it, victim: '<img src=x>', reasonLabel: '<b>x' }] }), /<img|<b>x/);
 });
 
+test('Incidents : la liste copiée pour GDSP TV contient la course choisie, avec temps, tour et endroit', () => {
+  const [first, second] = describeIncidents([incident(), incident({ id: 'i2', receivedAt: '2026-12-03T20:30:00Z', review: true })], [event()]);
+  const list = key => JSON.parse(cards.tvList([first, second], key));
+  assert.deepEqual(list('').items, [{ a: 'ALOIS', b: 'Bob', t: 754, lap: 4, s: 0.42, label: 'choc arrière', check: false }]);
+  assert.equal(list(second.race.key).items[0].check, true);
+  assert.match(list(second.race.key).race, /Course 1/);
+  assert.equal(list('').gdsp, 'incidents');
+});
+
 test('Incidents : les graves puis les « à vérifier » en premier', () => {
   const order = cards.sortItems([
     { id: 'partagé', status: 'both' }, { id: 'léger', status: 'fault', severity: 'light' },

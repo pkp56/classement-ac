@@ -172,11 +172,39 @@
   }
 
   // selected : clé d'une course, '*' pour toutes ; sinon la course la plus récente.
+  function shownGroups(all, selected) {
+    var shown = selected === '*' ? all : all.filter(function (g) { return g.key === selected; });
+    return shown.length ? shown : all.slice(0, 1);
+  }
+
+  // Liste d'une course pour l'appli de replay GDSP TV (fenêtre « GDSP TV Incidents »).
+  function tvList(items, selected) {
+    var g = shownGroups(groups(items), selected)[0];
+    return JSON.stringify({
+      gdsp: 'incidents', race: g ? g.label : '',
+      items: (g ? g.items : []).map(function (it) {
+        var d = it.detail || {};
+        return {
+          a: it.aggressor, b: it.victim, t: num(it.sessionTimeMs) ? it.sessionTimeMs / 1000 : undefined,
+          lap: num(d.lap) ? d.lap : undefined, s: num(d.spline) ? d.spline : undefined,
+          label: it.reasonLabel || '', check: !!it.review
+        };
+      })
+    });
+  }
+  async function copyTv(button, items, selected) {
+    try {
+      await root.navigator.clipboard.writeText(tvList(items, selected));
+      button.textContent = '✓ Copié : colle dans GDSP TV Incidents';
+    } catch (_) {
+      button.textContent = 'Copie refusée par le navigateur';
+    }
+  }
+
   function render(options) {
     var all = groups(options.items);
     if (!all.length) return '<p class="note">Aucun incident relevé pour l’instant.</p>';
-    var shown = options.selected === '*' ? all : all.filter(function (g) { return g.key === options.selected; });
-    if (!shown.length) shown = [all[0]];
+    var shown = shownGroups(all, options.selected);
     var current = options.selected === '*' ? '*' : shown[0].key;
     var drivers = driverSummary([].concat.apply([], shown.map(function (g) { return g.items; })));
     return '<style>' + CSS + '</style>' +
@@ -184,6 +212,7 @@
       all.map(function (g) {
         return '<option value="' + esc(g.key) + '"' + (g.key === current ? ' selected' : '') + '>' + esc(g.option) + ' (' + g.items.length + ')</option>';
       }).join('') + '<option value="*"' + (current === '*' ? ' selected' : '') + '>Toutes les courses</option></select></label>' +
+      (current === '*' ? '' : '<p><button type="button" class="' + options.copyClass + '" ' + options.copyAttrs + '>📋 Copier pour GDSP TV</button></p>') +
       (drivers.length ? '<ul class="inc-drivers">' + drivers.map(function (d) {
         return '<li><b>' + esc(d.name) + '</b> : ' + [d.fault ? d.fault + ' faute' + (d.fault > 1 ? 's présumées' : ' présumée') : '', d.check ? d.check + ' à vérifier' : '',
           d.returned ? d.returned + ' place' + (d.returned > 1 ? 's rendues' : ' rendue') : ''].filter(Boolean).join(', ') + '</li>';
@@ -194,5 +223,5 @@
       }).join('');
   }
 
-  root.gdspIncidents = { render: render, caseDraft: caseDraft, timeText: timeText, raceText: raceText, sortItems: sortItems };
+  root.gdspIncidents = { render: render, tvList: tvList, copyTv: copyTv, caseDraft: caseDraft, timeText: timeText, raceText: raceText, sortItems: sortItems };
 })(typeof window !== 'undefined' ? window : globalThis);
