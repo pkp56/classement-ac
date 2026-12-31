@@ -28,6 +28,7 @@ const {
   computeWarningSummary,
   filterCasesForViewer
 } = require('./store');
+const { describeIncidents } = require('./incidents');
 
 const PILOT_COOKIE = '__Host-gdsp_pilot';
 const PILOT_DEV_COOKIE = 'gdsp_dev_pilot';
@@ -594,6 +595,19 @@ function mountCommissionRoutes(app, deps = {}) {
   });
 
   // --- Vue d'ensemble publique + filtrée selon le rôle connecté ---
+  // Incidents relevés en piste, avec leur course : commissaires et administrateurs seulement.
+  app.get('/api/commission/incidents', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!resolveStewardAuth(req).ok) return res.status(401).json({ error: 'Connexion Commissaire requise.' });
+    try {
+      const { total, items } = deps.listIncidents ? deps.listIncidents() : { total: 0, items: [] };
+      res.json({ advisoryOnly: true, total, items: items.length ? describeIncidents(items, await loadFullEvents()) : [] });
+    } catch (e) {
+      console.error('commission incidents:', e.message);
+      res.status(500).json({ error: 'Impossible de charger les incidents.' });
+    }
+  });
+
   app.get('/api/commission/overview', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {

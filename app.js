@@ -2066,6 +2066,7 @@ commissionApi.mountCommissionRoutes(app, {
   replayCorners: () => replayCorners,
   coachLaps: () => coachLaps,
   saveEventData: saveCommissionEventData,
+  listIncidents: () => cleanlinessAdvisory.list({limit:400}),
   checkAdminAuth,
   publicOrigin: req => resolvePublicScriptOrigin(req)
 });

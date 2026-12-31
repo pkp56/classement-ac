@@ -3493,8 +3493,8 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
     if(url.startsWith('/api/admin/login')){
       return {ok:false,status:429,headers:{get:h=>h.toLowerCase()==='retry-after'?'600':null},async json(){return {error:'Trop de tentatives.'};}};
     }
-    if(url.startsWith('/api/admin/cleanliness-advisory')){
-      return response({advisoryOnly:true,total:1,drivers:[{driver:'PiloteB',aggressorCount:1,victimCount:0,sharedCount:0,totalContacts:1}],items:[{receivedAt:'2026-11-20T20:01:00Z',status:'fault',review:true,severity:'heavy',aggressor:'PiloteC',victim:'PiloteA',reasonLabel:'dépasseur présumé fautif',relSpeedKmh:46,sessionType:'race',detail:{shape:'side',lap:2,spline:0.254,speedA:140.2,speedB:131,offA:false,offB:true},outcome:'returned',victimSlowSec:4.2},{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1'}]});
+    if(url.startsWith('/api/commission/incidents')){
+      return response({advisoryOnly:true,total:2,items:[{id:'i1',race:{key:'c|0:1',linked:true,canOpenCase:true,eventSlug:'c',eventName:'Coupe Test',label:'Manche 1 · Course 1 (spa)',date:'2026-11-20T20:20:00Z',roundIndex:0,sessionIndex:1},sessionTimeMs:754000,receivedAt:'2026-11-20T20:01:00Z',status:'fault',review:true,severity:'heavy',aggressor:'PiloteC',victim:'PiloteA',reasonLabel:'dépasseur présumé fautif',relSpeedKmh:46,sessionType:'race',detail:{shape:'side',lap:2,spline:0.254,speedA:140.2,speedB:131,offA:false,offB:true},outcome:'returned',victimSlowSec:4.2},{receivedAt:'2026-11-20T20:00:00Z',status:'fault',aggressor:'PiloteB',victim:'PiloteA',reasonLabel:'Choc arrière',relSpeedKmh:28.4,track:'spa',serverName:'GDSP #1',race:{key:'libre',linked:false,canOpenCase:false}}]});
     }
     return null;
   });
@@ -3510,13 +3510,18 @@ test('Administration : pont consultatif cleanliness.lua, sauvegarde complète 1 
   vm.runInContext("adminAuth=true;adminToken=true;adminUser='staff';adminTab='adjust';",sandbox);
   await vm.runInContext('loadCleanlinessAdvisory()',sandbox);
   const adjustHtml=vm.runInContext('admin()',sandbox);
-  assert.match(adjustHtml,/Pont consultatif <code>cleanliness\.lua<\/code> → Commission/);
+  assert.match(adjustHtml,/Incidents relevés en course/);
   assert.match(adjustHtml,/Strictement consultatif/);
-  assert.match(adjustHtml,/PiloteB/);
-
-  assert.match(adjustHtml,/À vérifier : PiloteC présumé fautif \/ PiloteA/);
-  assert.match(adjustHtml,/<b>Lourd<\/b><br>46\.0 km\/h/);
-  assert.match(adjustHtml,/tour 3 · à 25 % du tour · flanc contre flanc · PiloteC 140 km\/h, PiloteA 131 km\/h · PiloteA sort de la piste · PiloteA ralenti 4 s · ✓ Place rendue/);
+  assert.match(adjustHtml,/12:34 de course/);
+  assert.match(adjustHtml,/Coupe Test · Manche 1 · Course 1 \(spa\) · 20\/11\/2026<br>Tour 3, à 25 % du tour · vers 21:01/);
+  assert.match(adjustHtml,/À vérifier : PiloteC présumé fautif, PiloteA touché/);
+  assert.match(adjustHtml,/inc-tag heavy">Lourd/);
+  assert.match(adjustHtml,/Vitesse du choc : 46 km\/h/);
+  assert.match(adjustHtml,/href="\/commission\?tab=steward&amp;incident=i1"/);
+  assert.doesNotMatch(adjustHtml,/Choc arrière/,'seule la course la plus récente est affichée');
+  vm.runInContext("cleanlinessAdvisoryState.selected='*'",sandbox);
+  assert.match(vm.runInContext('admin()',sandbox),/Choc arrière[\s\S]*après l’import des résultats/);
+  assert.match(adjustHtml,/flanc contre flanc[\s\S]*PiloteC à 140 km\/h, PiloteA à 131 km\/h[\s\S]*PiloteA sort de la piste[\s\S]*ralenti pendant 4 s[\s\S]*Place rendue/);
 
   vm.runInContext("adminTab='fullbackup';",sandbox);
   const backupHtml=vm.runInContext('admin()',sandbox);
@@ -3737,7 +3742,7 @@ test('Accueil PC : pas de bandeau live au-dessus du héros, cartes En cours / À
   // Le bandeau bleu du bas (pied de page) reste identique à l'original.
   assert.match(indexSource, /<footer class="footer">GDSP — Gentlemen Drivers Project · Classements et résultats communautaires\. <a href="\/mobile\/">Version mobile installable<\/a>/);
   assert.doesNotMatch(indexSource, /footer-col|footer-discord|footer-inner/);
-  assert.match(indexSource, /site\.js\?v=286/);
+  assert.match(indexSource, /site\.js\?v=287/);
 });
 
 test('Page Global et profil pilote : le sur-titre ne reprend jamais le nom de l’événement courant', async () => {
@@ -3783,7 +3788,7 @@ test('Page Résultats d’un événement : pas de phrase d’introduction, menus
   assert.match(podium, /ev-podium-pts">\+\d+ pts?/);
   assert.match(indexSource, /\.ev-podium\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(indexSource, /\.ev-podium-card\.p1\{border-top-color:#d7a347/);
-  assert.match(indexSource, /site\.js\?v=286/);
+  assert.match(indexSource, /site\.js\?v=287/);
 });
 
 test('Analyse après-course : un pilote abandonné descend en dernière position (pointillé, marque ✕) et les libellés ne se chevauchent plus', async () => {
