@@ -201,13 +201,23 @@
     }
   }
 
+  // Dernier signe de vie du script : une liste vide n'a pas le même sens s'il ne tourne pas.
+  function scriptText(scripts) {
+    var s = (scripts || [])[0];
+    if (!s) return 'Aucun signe du script de propreté reçu : il n’est pas chargé sur le serveur, ou personne n’a roulé depuis sa mise à jour.';
+    return 'Script de propreté actif' + (s.serverName ? ' sur ' + s.serverName : '') + (s.track ? ' (' + s.track + ')' : '') +
+      ', vu le ' + dayLabel(s.lastAt) + ' à ' + hourLabel(s.lastAt) +
+      (s.drivers && s.drivers.length ? ', pilotes : ' + s.drivers.join(', ') : '') + '.';
+  }
+
   function render(options) {
     var all = groups(options.items);
-    if (!all.length) return '<p class="note">Aucun incident relevé pour l’instant.</p>';
+    var status = '<p class="note">' + esc(scriptText(options.scripts)) + '</p>';
+    if (!all.length) return '<p class="note">Aucun incident relevé pour l’instant.</p>' + status;
     var shown = shownGroups(all, options.selected);
     var current = options.selected === '*' ? '*' : shown[0].key;
     var drivers = driverSummary([].concat.apply([], shown.map(function (g) { return g.items; })));
-    return '<style>' + CSS + '</style>' +
+    return '<style>' + CSS + '</style>' + status +
       '<label class="inc-filter">Course<select ' + options.selectAttrs + '>' +
       all.map(function (g) {
         return '<option value="' + esc(g.key) + '"' + (g.key === current ? ' selected' : '') + '>' + esc(g.option) + ' (' + g.items.length + ')</option>';

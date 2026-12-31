@@ -600,8 +600,8 @@ function mountCommissionRoutes(app, deps = {}) {
     res.set('Cache-Control', 'no-store');
     if (!resolveStewardAuth(req).ok) return res.status(401).json({ error: 'Connexion Commissaire requise.' });
     try {
-      const { total, items } = deps.listIncidents ? deps.listIncidents() : { total: 0, items: [] };
-      res.json({ advisoryOnly: true, total, items: items.length ? describeIncidents(items, await loadFullEvents()) : [] });
+      const { total, items, scripts = [] } = deps.listIncidents ? deps.listIncidents() : { total: 0, items: [] };
+      res.json({ advisoryOnly: true, total, scripts, items: items.length ? describeIncidents(items, await loadFullEvents()) : [] });
     } catch (e) {
       console.error('commission incidents:', e.message);
       res.status(500).json({ error: 'Impossible de charger les incidents.' });

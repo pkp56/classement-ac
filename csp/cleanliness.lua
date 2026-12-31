@@ -62,7 +62,7 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.2.0'
+local VERSION = 'GDSP-CLEANLINESS 1.2.1'
 
 local CFG_DEFAULTS = {
   enabled = 1,
@@ -424,6 +424,13 @@ local function shouldBroadcastForPair(snapA, snapB)
   return mySid == math.min(sidA, sidB)
 end
 
+-- Chaque pilote du contact envoie le relevé : l'autre peut ne pas l'avoir vu (décalage réseau)
+-- ou ne pas avoir le script. Le site écarte le second.
+local function shouldSendForPair(snapA, snapB)
+  if not sim or not safeBool(sim, 'isOnlineRace') then return true end
+  return snapA.index == 0 or snapB.index == 0
+end
+
 local function safeSessionMeta()
   local serverName, trackId, trackConfig = '', '', ''
   if type(ac) == 'table' then
@@ -468,23 +475,63 @@ local function detailJson(verdict)
     jsonNum(a.brake, 2), jsonNum(b.brake, 2), off(a), off(b))
 end
 
-local function sendToSite(body)
-  local baseUrl = tostring(cfg.pushUrl or '')
-  if baseUrl == '' then return end
-  local okWeb, postFn = pcall(function() return type(web) == 'table' and web.post or nil end)
-  if not okWeb or type(postFn) ~= 'function' then return end
-  local tok = tostring(cfg.pushToken or '')
-  local headers = { ['Content-Type'] = 'application/json' }
-  if tok ~= '' then headers['X-Cleanliness-Token'] = tok end
-  local okHdr = pcall(postFn, baseUrl, headers, body, function() end)
-  if not okHdr then
-    local url = baseUrl
-    if tok ~= '' then
-      local sep = url:find('?', 1, true) and '&' or '?'
-      url = url .. sep .. 'token=' .. tok
-    end
-    pcall(postFn, url, body, function() end)
+-- Envois au site, un par un (CSP n'en accepte que deux à la fois). Selon la version de CSP,
+-- web.post répond avec ou sans en-têtes, ou reste muet : on alterne jusqu'à la première
+-- réponse et on renvoie ce qui n'est pas confirmé. Le site écarte les doublons.
+local NET_TIMEOUT, NET_RETRY, NET_TRIES, PING_EVERY = 10, 5, 8, 300
+local net = { queue = {}, bare = true, locked = false, sending = nil, retryAt = 0, contacts = 0 }
+
+local function netAnswer(item, status, err)
+  if net.sending ~= item then return end -- réponse tardive d'un essai déjà abandonné
+  net.sending = nil
+  if status > 0 then net.locked = true elseif not net.locked then net.bare = not net.bare end
+  safeLog(string.format('envoi %s : %s', item.kind, status > 0 and 'HTTP ' .. status or 'sans réponse ' .. tostring(err or '')))
+  item.tries = item.tries + 1
+  if (status >= 200 and status < 500 and status ~= 429) or item.tries >= NET_TRIES then
+    if net.queue[1] == item then table.remove(net.queue, 1) end
+  else
+    net.retryAt = state.now + NET_RETRY
   end
+end
+
+local function pumpNet()
+  local item = net.sending
+  if item and state.now - item.at > NET_TIMEOUT then netAnswer(item, 0, 'délai dépassé') end
+  item = net.queue[1]
+  if net.sending or not item or state.now < net.retryAt then return end
+  net.sending, item.at = item, state.now
+  local try = item.tries
+  local function finish(err, res)
+    if item.tries == try then netAnswer(item, safeNum(res, 'status', 0), err) end
+  end
+  local url, tok = tostring(cfg.pushUrl), tostring(cfg.pushToken or '')
+  local ok, err = pcall(function()
+    if net.bare then
+      if tok ~= '' then url = url .. (url:find('?', 1, true) and '&' or '?') .. 'token=' .. tok end
+      web.post(url, item.body, finish)
+    else
+      local headers = { ['Content-Type'] = 'application/json' }
+      if tok ~= '' then headers['X-Cleanliness-Token'] = tok end
+      web.post(url, headers, item.body, finish)
+    end
+  end)
+  if not ok then finish(err) end
+end
+
+local function sendToSite(body, kind)
+  if tostring(cfg.pushUrl or '') == '' then return end
+  if #net.queue >= 60 then table.remove(net.queue, net.sending and 2 or 1) end
+  net.queue[#net.queue + 1] = { body = body, kind = kind or 'relevé', tries = 0 }
+  pumpNet()
+end
+
+-- Signe de vie : le site sait que le script tourne, même quand personne ne se touche.
+local function sendPing()
+  if net.pingAt and state.now < net.pingAt then return end
+  net.pingAt = state.now + PING_EVERY
+  local serverName, trackId = safeSessionMeta()
+  sendToSite(string.format('{"kind":"ping","version":"%s","driver":"%s","serverName":"%s","track":"%s","contacts":%d}',
+    jsonEscape(VERSION), jsonEscape(driverName(getCar(0), 0)), jsonEscape(serverName), jsonEscape(trackId), net.contacts), 'signe de vie')
 end
 
 local function postAdvisoryVerdict(verdict, scoreVal)
@@ -542,8 +589,8 @@ local function emitVerdict(verdict)
       state.scores[side.name] = e
     end
     persistScores()
+    if shouldSendForPair(ag, vi) then postAdvisoryVerdict(verdict, state.scores[ag.name].points) end
     if shouldBroadcastForPair(ag, vi) then
-      postAdvisoryVerdict(verdict, state.scores[ag.name].points)
       if cfg.announceChat == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
         pcall(ac.sendChatMessage, string.format(
           '[Propreté] À vérifier : %s / %s (%s, %s)', ag.name, vi.name, verdict.reasonLabel, severity
@@ -568,8 +615,8 @@ local function emitVerdict(verdict)
 
     persistScores()
 
+    if shouldSendForPair(ag, vi) then postAdvisoryVerdict(verdict, eA.points) end
     if shouldBroadcastForPair(ag, vi) then
-      postAdvisoryVerdict(verdict, eA.points)
       if sendCleanEvt and accessCleanEvt then
         pcall(function()
           local p = accessCleanEvt()
@@ -597,8 +644,8 @@ local function emitVerdict(verdict)
       state.scores[side.name] = e
     end
     persistScores()
+    if shouldSendForPair(verdict.carA, verdict.carB) then postAdvisoryVerdict(verdict, 0) end
     if shouldBroadcastForPair(verdict.carA, verdict.carB) then
-      postAdvisoryVerdict(verdict, 0)
       if cfg.announceShared == 1 and type(ac) == 'table' and type(ac.sendChatMessage) == 'function' then
         pcall(ac.sendChatMessage, string.format(
           '[Propreté] Incident partagé : %s / %s (aucun point)',
@@ -899,7 +946,7 @@ end
 
 local function startFollow(v)
   if v.status ~= 'fault' or cfg.followSec <= 0 or sessionTypeName() ~= 'race' then return end
-  if not shouldBroadcastForPair(v.aggressor, v.victim) then return end
+  if not shouldSendForPair(v.aggressor, v.victim) then return end
   local speeds = v.detail and v.detail.speeds or {}
   state.follows[#state.follows + 1] = {
     aggressor = v.aggressor, victim = v.victim, sessionTimeMs = v.sessionTimeMs,
@@ -933,6 +980,8 @@ local function recordCollision(idxA, idxB, depthHint)
   if depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then return end
 
   state.pairCooldown[key] = state.now
+  net.contacts = net.contacts + 1
+  safeLog(string.format('contact %s / %s, %.0f km/h, %.3f m', snapA.name, snapB.name, relSpeedKmh, depth))
   -- La vitesse lue au moment du choc est souvent déjà réduite : on garde aussi celle d'avant.
   local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
   local context = {
@@ -978,21 +1027,12 @@ local function ensureCollisionHooks()
     if not state.hookedCars[i] then
       state.hookedCars[i] = true
       local carIndex = i
-      pcall(ac.onCarCollision, carIndex, function(otherIndex)
+      -- CSP donne au rappel l'indice de la voiture écoutée, pas celui de l'autre : l'autre se lit
+      -- dans `collidedWith` (-1 = aucun contact, 0 = décor, rail ou mur, sinon indice + 1).
+      pcall(ac.onCarCollision, carIndex, function()
         local c = getCar(carIndex)
-        local other = tonumber(otherIndex)
-        if other == nil or other < 0 then
-          -- En SDK CSP (`ac.StateCar`), `car.collidedWith` vaut :
-          --   -1 = aucun contact, 0 = décor / rail / mur, >= 1 = indice 1-based (otherIdx + 1).
-          local raw = safeNum(c, 'collidedWith', -1)
-          local candidate = raw - 1
-          if raw >= 1 and candidate >= 0 and candidate < carsCount() and candidate ~= carIndex then
-            other = candidate
-          else
-            other = -1
-          end
-        end
-        if other and other >= 0 and other ~= carIndex then
+        local other = safeNum(c, 'collidedWith', -1) - 1
+        if other >= 0 and other < carsCount() and other ~= carIndex then
           recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
         end
       end)
@@ -1203,7 +1243,7 @@ local function watchRejoins(n)
     elseif state.now < r.dueAt then keep[#keep + 1] = r
     else
       state.verdicts[#state.verdicts + 1] = r.verdict
-      if shouldBroadcastForPair(r.verdict.aggressor, r.verdict.victim) then postAdvisoryVerdict(r.verdict, 0) end
+      if shouldSendForPair(r.verdict.aggressor, r.verdict.victim) then postAdvisoryVerdict(r.verdict, 0) end
     end
   end
   state.rejoins = keep
@@ -1269,6 +1309,8 @@ function script.update(dt)
     state.lastSessionIdx = sessIdx
 
     if cfg.enabled ~= 1 then return end
+    sendPing()
+    pumpNet()
     ensureCollisionHooks()
     updateCarHistories(dt)
     flushPending()

@@ -110,6 +110,20 @@ test('cleanliness-advisory : détail du contact, suite de la faute et retour en 
   assert.equal(normalizeVerdict({ aggressor: 'X', victim: 'Y' }).item.contact, true);
 });
 
+test('cleanliness-advisory : signe de vie du script et second envoi tardif du même contact', () => {
+  let clock = 1700000000000;
+  const store = createCleanlinessAdvisoryStore({ now: () => clock });
+  for (const driver of ['A', 'B', 'A']) store.record({ kind: 'ping', version: 'V1', driver, serverName: 'S', track: 'spa' });
+  const { total, scripts } = store.list();
+  assert.equal(total, 0, 'un signe de vie n’est pas un incident');
+  assert.deepEqual([scripts.length, scripts[0].serverName, scripts[0].drivers], [1, 'S', ['B', 'A']]);
+  const hit = { status: 'fault', aggressor: 'A', victim: 'B', track: 'spa', serverName: 'S', sessionTimeMs: 60000 };
+  store.record(hit);
+  clock += 45000;
+  assert.equal(store.record({ ...hit, aggressor: 'B', victim: 'A', sessionTimeMs: 60400 }).duplicate, true);
+  assert.equal(store.record({ ...hit, sessionTimeMs: 100000 }).duplicate, false);
+});
+
 test('Serveur HTTP : /api/cleanliness/push, /api/admin/cleanliness-advisory, /api/admin/security-status et /api/admin/full-backup', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdsp-admin-sec-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
