@@ -3055,7 +3055,7 @@ function admin(){
   return `${workspace}<div class="panel" id="admin-tool">${adminTab==='practice'?renderPracticePanel():adminTab==='afterrace'?renderAfterRacePanel():adminTab==='import'?`<h2>Importer des résultats</h2><p class="note">Import automatique uniquement pour un événement lié à un championnat AssettoHosting. Sinon, importe ses fichiers JSON manuellement. <b>PRACTICE ignorés</b>, sessions dont le nom contient « test » ignorées, sessions déjà importées actualisées (collisions &amp; meilleurs temps).</p><div class="panel" style="margin:12px 0"><h3>Liaison AssettoHosting</h3><p class="note">${ahConfig?`Lien actuel : ${esc(ahConfig.server)} · ${esc(ahConfig.uuid)}.`:'Aucun lien enregistré pour cet événement.'} Choisis manuellement le championnat ou l’Open correspondant ; la liaison seule ne lance aucun import et ne supprime aucune donnée.</p><button class="btn secondary" onclick="ahLinkScan()">🔍 Choisir un événement AssettoHosting</button><div id="ah-link-result"></div></div><div style="margin:12px 0"><button class="btn" onclick="ahImport()">📥 Importer / actualiser automatiquement les résultats</button></div><div id="ah-result"></div><div class="grid" style="margin-top:16px"><div class="panel"><h3>Importer un fichier JSON</h3><p class="note">Import manuel si besoin (un ou plusieurs).</p><input type="file" accept=".json" onchange="handleImport(event)"><br><input type="file" accept=".json" multiple onchange="bulkImport(event)" style="margin-top:8px"></div><div class="panel"><h3>Règles de filtrage automatique</h3><ul class="note"><li>QUALIFY et RACE importés.</li><li>PRACTICE systématiquement ignorés.</li><li>Toute session dont le nom (serveur/piste) contient « test » est ignorée.</li><li>Les sessions déjà importées sont réimportées pour récupérer ou actualiser leurs données de collisions et de meilleurs temps (sans doublon et en conservant les pénalités Commission).</li></ul></div></div>${currentSlug?`<p class="note" style="margin-top:12px">Ces résultats iront dans <b>${esc(eventContext.name)}</b>.</p>`:''}`:adminTab==='rounds'?`<h2>Calendrier et manches</h2><p class="note">${rs.length} manches chargées.</p><div class="grid admin-grid">${roundCards}<div class="admin-round dashed"><button class="btn secondary" onclick="addRound()">+ Ajouter une manche au calendrier</button></div></div>${(()=>{const orphans=orphanCircuitFiches();return orphans.length?`<h3 style="margin-top:22px">Fiches Circuit sans manche</h3><p class="note">Ces fiches apparaissent dans l’onglet Circuit de l’événement mais ne correspondent à aucune manche du calendrier (souvent la fiche créée avec l’événement).</p><div class="grid admin-grid">${orphans.map(({row,index})=>`<div class="admin-round" style="border-style:dashed"><b>${esc(row.label||('M'+(row.round||'?')))} · ${esc(row.name||row.trackId||'Circuit')}</b><div class="muted">${row.date?date(String(row.date).slice(0,10)):'Sans date'}</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary small" onclick="removeCircuitFiche(${index})">Supprimer la fiche</button></div></div>`).join('')}</div>`:'';})()}`:adminTab==='adjust'?`<h2>Pénalités &amp; points</h2><p class="note">Ajustements de points au championnat (+ / −), pénalités temps en course (reclassement automatique), DNF/DNS/DQ ou avertissements. Les réclamations et les décisions des commissaires se traitent dans le <a href="/commission?event=${encodeURIComponent(currentSlug||'')}">portail Commission</a>, qui reporte ses verdicts ici automatiquement.</p><div class="panel" style="margin:12px 0;border-left:4px solid #9c3021;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>⚖️ Portail complet Commission de course (Pilotes &amp; Commissaires)</b><p class="note" style="margin:4px 0 0">Ouvre l’outil dédié pour instruire les réclamations privées déposées par les pilotes (Nom + SteamID), suivre les cumuls d’avertissements (Championnat &amp; Global) avec alertes de seuil, et synchroniser directement les décisions.</p></div><a class="btn" href="/commission${currentSlug?'?event='+encodeURIComponent(currentSlug)+'&tab=steward':'?tab=steward'}">Ouvrir le Portail Commission →</a></div>${renderCleanlinessAdvisoryPanel()}${renderRaceControlPenaltiesPanel()}${renderCommissionIncidents(rs)}${renderChampPointsPanel()}${selectedRaceAdj!==null&&rs[selectedRaceAdj]?renderAdjPanel(rs[selectedRaceAdj]):rs.length?`<div class="controls"><select onchange="selectedRaceAdj=this.value===''?null:+this.value;render()"><option value="">— Choisir une manche pour ajuster un résultat de course —</option>${rs.map((x,i)=>`<option value="${i}">Manche ${x.number} · ${esc(track(x.track))}</option>`).join('')}</select></div>`:`<p class="note">Aucune manche importée pour les pénalités de course.</p>`}${table(['Manche','Session','Pilote','Ajustement','Note',''],adjList)}`:adminTab==='drivers'?adminRoster():adminTab==='refresh'?`<h2>Circuits</h2>`+renderEventSheetTools(false)+`<div class="adm-subpanel-light" style="margin-top:14px"><h3>Mod absent du PC serveur ?</h3><p class="note">Secours manuel : lire le circuit depuis un dossier Google Drive partagé, ou corriger une fiche à la main.</p><button type="button" class="btn secondary small" onclick="adminTabs('circuits')">Ouvrir le secours Drive →</button></div>`:adminTab==='events'?`<h2>Gestion des championnats & opens</h2><p class="note">Liste de tous les événements configurés. Un événement <b>clôturé</b> bascule dans les <b>Archives</b> et n'apparaît plus sur la page d'accueil. Les classements et résultats restent accessibles depuis la section Archives et depuis le classement GLOBAL.</p>${renderEventsAdmin()}`:adminTab==='circuits'?renderCircuitsAdmin():adminTab==='globalexc'?renderGlobalExclusions():adminTab==='driverdir'?renderDriverDirectory():adminTab==='layout'?renderLayoutAdmin():adminTab==='fullbackup'?renderFullBackupAdmin():adminTab==='replays'?renderReplaysAdmin():adminTab==='telemetry'?renderTelemetryAdmin():adminTab==='race-control'?`<h2>GDSP Race Control</h2><p class="note">Prépare tes événements serveur (circuit, voitures, séances, météo, règles, script de départ lancé), lance et arrête CM1 et CM2, installe et partage les mods, et lis les journaux.</p><p><a class="btn" href="/race-control/app.html" target="_blank" rel="noopener">Ouvrir GDSP Race Control →</a></p>${renderRaceControlLinksCard()}`
 :`<h2>Données et sauvegarde</h2><p class="note">Les modifications sont sauvegardées dans la base PostgreSQL du PC serveur.</p><div id="save-status" class="note" style="margin:8px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="exportData()">Exporter les sessions</button><button class="btn secondary" onclick="exportEventBackup()">Sauvegarde complète de cet événement</button><button class="btn secondary" onclick="adminOpenTool('fullbackup')" title="Tous les événements : Administration générale → Sauvegarde complète">Tout le portail →</button><button class="btn" onclick="doSaveRemote()">Enregistrer sur le serveur</button><button class="btn secondary" onclick="if(confirm('Recharger la dernière sauvegarde serveur ?')){(backendMulti&&currentSlug?loadEvent(currentSlug):loadRemoteLegacy()).then(()=>render())}">Recharger depuis le serveur</button><button class="btn secondary" onclick="resetChampionship()">Vider cet événement</button></div><p class="note" style="margin-top:12px">${currentSlug?`Événement courant : <b>${esc(eventContext.name)}</b> · `:''}Sessions chargées : ${sessions.length}.</p>`}</div>`;
 }
-let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],drivers:[],total:0,trackFilter:''};
+let cleanlinessAdvisoryState={loaded:false,loading:false,error:'',items:[],selected:''};
 // Journal des pénalités Race Control (rolling_start.lua) : appliquées en jeu
 // quand le jeu le permet, et toujours signalées ici. Temps ajoutés et
 // disqualifications n'existent que dans le script : à reporter par la Commission.
@@ -3092,67 +3092,41 @@ function renderRaceControlPenaltiesPanel(){
     +(st.loaded?(rows.length?`<p class="note"><b>${st.items.length}</b> entrée(s), dont <b>${toReport}</b> à reporter.</p>${table(['Reçu (Paris)','Pilote','Pénalité','Tour','Cuts','Circuit / Serveur'],rows)}`:`<p class="note">Aucune pénalité reçue pour l’instant.</p>`):'')
     +`</div>`;
 }
+// Incidents relevés en piste : mêmes fiches que l'espace Commissaire (assets/incident-cards.js).
 async function loadCleanlinessAdvisory(){
   if(!adminAuth||cleanlinessAdvisoryState.loading)return;
   cleanlinessAdvisoryState.loading=true;cleanlinessAdvisoryState.error='';render();
   try{
-    const q=cleanlinessAdvisoryState.trackFilter?'?track='+encodeURIComponent(cleanlinessAdvisoryState.trackFilter):'';
-    const r=await authFetch('/api/admin/cleanliness-advisory'+q,{cache:'no-store'});
+    const r=await authFetch('/api/commission/incidents',{cache:'no-store'});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||'HTTP '+r.status);
-    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,items:Array.isArray(j.items)?j.items:[],drivers:Array.isArray(j.drivers)?j.drivers:[],total:Number(j.total)||0};
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,items:Array.isArray(j.items)?j.items:[]};
   }catch(e){
     cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,loading:false,error:e.message};
   }
   render();
 }
 async function clearCleanlinessAdvisoryLog(){
-  if(!adminAuth||!confirm('Vider le journal consultatif cleanliness.lua ? Aucune donnée d’événement ni du Global ne sera modifiée.'))return;
+  if(!adminAuth||!confirm('Vider le journal des incidents relevés ? Les commissaires ne les verront plus. Aucune donnée d’événement ni du Global ne sera modifiée.'))return;
   try{
     const r=await authFetch('/api/admin/cleanliness-advisory',{method:'DELETE'});
     if(!r.ok)throw new Error('HTTP '+r.status);
-    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,items:[],drivers:[],total:0,error:''};
+    cleanlinessAdvisoryState={...cleanlinessAdvisoryState,loaded:true,items:[],error:''};
     render();
   }catch(e){adminNotice('Nettoyage impossible : '+e.message);}
-}
-const CLEAN_SHAPES={rear:'choc arrière',side:'flanc contre flanc',nose_side:'avant dans le flanc',corner:'angle contre angle',head_on:'face à face'};
-const CLEAN_OUTCOMES={returned:'✓ Place rendue par le fautif (à confirmer)',retaken:'Place reprise par la victime',kept:'Place gagnée et gardée',behind:'Fautif resté derrière'};
-// Ligne de détail d'un relevé : endroit, forme du choc, vitesses, sorties de piste et suite.
-function cleanlinessDetailText(it){
-  const d=it.detail||{},num=v=>typeof v==='number'&&Number.isFinite(v),out=[];
-  if(it.sessionType&&it.sessionType!=='race')out.push(it.sessionType==='qualify'?'Qualification':'Essais');
-  if(num(d.lap))out.push('tour '+(d.lap+1));
-  if(num(d.spline))out.push('à '+Math.round(d.spline*100)+' % du tour');
-  if(CLEAN_SHAPES[d.shape])out.push(CLEAN_SHAPES[d.shape]);
-  if(num(d.speedA)&&num(d.speedB))out.push(`${it.aggressor} ${Math.round(d.speedA)} km/h, ${it.victim} ${Math.round(d.speedB)} km/h`);
-  if(d.offA)out.push(it.aggressor+' sort de la piste');
-  if(d.offB)out.push(it.victim+' sort de la piste');
-  if(it.victimSlowSec>=1)out.push(`${it.victim} ralenti ${Math.round(it.victimSlowSec)} s`);
-  if(CLEAN_OUTCOMES[it.outcome])out.push(CLEAN_OUTCOMES[it.outcome]);
-  return out.join(' · ');
 }
 function renderCleanlinessAdvisoryPanel(){
   if(!adminAuth)return '';
   const st=cleanlinessAdvisoryState;
-  const drvRows=(st.drivers||[]).slice(0,15).map(d=>`<tr><td><b>${esc(d.driver)}</b></td><td>${d.aggressorCount>0?`<span class="penalty">${d.aggressorCount}</span>`:'0'}</td><td>${d.victimCount}</td><td>${d.sharedCount}</td><td>${d.reviewCount||0}</td><td>${d.returnedCount||0}</td><td>${d.totalContacts}</td></tr>`);
-  const itemRows=(st.items||[]).slice(0,40).map((it,idx)=>{
-    const dt=it.receivedAt?new Date(it.receivedAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-    const verdictTxt=it.review?`À vérifier : ${it.aggressor} présumé fautif / ${it.victim}`:it.status==='both'?`Incident partagé : ${it.aggressor} / ${it.victim}`:`Agresseur présumé : ${it.aggressor} → Agressé : ${it.victim}`;
-    const ctx=[it.track,it.serverName].filter(Boolean).join(' · ')||'—';
-    const spd=it.relSpeedKmh>0?it.relSpeedKmh.toFixed(1)+' km/h':'—'; // 0 : anciens relevés sans vitesse
-    const detail=cleanlinessDetailText(it);
-    const sev={light:'Léger',medium:'Moyen',heavy:'Lourd'}[it.severity]||'';
-    return `<tr><td>#${idx+1}</td><td>${esc(dt)}</td><td><b>${esc(verdictTxt)}</b><br><small class="muted">${esc(it.reasonLabel||'')}${detail?'<br>'+esc(detail):''}</small></td><td>${sev?`<b>${sev}</b><br>`:''}${esc(spd)}</td><td>${esc(ctx)}</td></tr>`;
-  });
-  return `<div class="panel" style="border-left:4px solid #cd9a42"><h3>Pont consultatif <code>cleanliness.lua</code> → Commission</h3>`
-    +`<p class="note"><b>Strictement consultatif (lecture seule) :</b> les contacts détectés en piste par le script CSP <code>cleanliness.lua</code> sont résumés ici pour éclairer les commissaires. <b>Aucun point, aucune sanction et aucun score du classement Global officiel ne sont modifiés automatiquement</b> tant qu’un commissaire ne saisit pas lui-même une décision ci-dessous.</p>`
-    +`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn secondary small" onclick="loadCleanlinessAdvisory()" ${st.loading?'disabled':''}>${st.loading?'Chargement…':(st.loaded?'🔄 Actualiser les relevés':'📥 Charger les relevés cleanliness.lua')}</button>`
-    +`<input type="text" class="admin-input" style="max-width:210px" placeholder="Filtrer par circuit (optionnel)" value="${esc(st.trackFilter)}" onchange="cleanlinessAdvisoryState.trackFilter=this.value.trim()">`
-    +(st.loaded&&st.total>0?`<button type="button" class="btn secondary small" onclick="clearCleanlinessAdvisoryLog()">Vider ce journal consultatif</button>`:'')
+  return `<div class="panel" style="border-left:4px solid #cd9a42"><h3>Incidents relevés en course</h3>`
+    +`<p class="note">Relevés automatiques du script de propreté, pour aider à trouver les moments à revoir. <b>Strictement consultatif</b> : aucun point, aucune sanction et aucun classement ne changent tant qu’un commissaire n’a pas rendu sa décision.</p>`
+    +`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn secondary small" onclick="loadCleanlinessAdvisory()" ${st.loading?'disabled':''}>${st.loading?'Chargement…':(st.loaded?'🔄 Actualiser les incidents':'📥 Charger les incidents')}</button>`
+    +(st.loaded&&st.items.length?`<button type="button" class="btn secondary small" onclick="clearCleanlinessAdvisoryLog()">Vider ce journal</button>`:'')
     +`</div>`
     +(st.error?`<p class="note" style="color:#9c3021">Indisponible : ${esc(st.error)}</p>`:'')
-    +(st.loaded?(st.total===0?`<p class="note">Aucun contact consultatif reçu depuis <code>cleanliness.lua</code> pour ce filtre.</p>`
-      :`<p class="note"><b>${st.total}</b> contact(s) consultatif(s) reçu(s). Synthèse indicative par pilote :</p>${table(['Pilote','Agresseur présumé','Agressé','Partagé','À vérifier','Places rendues','Contacts'],drvRows)}<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Détail chronologique des ${itemRows.length} derniers contacts</summary>${table(['#','Reçu (Paris)','Analyse FIA / FFSA indicative','Gravité','Circuit / Serveur'],itemRows)}</details>`):'')
+    +(st.loaded&&!st.error?window.gdspIncidents.render({items:st.items,selected:st.selected,
+      selectAttrs:'onchange="cleanlinessAdvisoryState.selected=this.value;render()"',
+      action:it=>`<a class="btn small" href="/commission?tab=steward&amp;incident=${encodeURIComponent(it.id)}">Ouvrir un dossier</a>`}):'')
     +`</div>`;
 }
 let adminSecurityStatusState={loaded:false,loading:false,error:'',data:null};

@@ -18,7 +18,9 @@
     overview: null,
     openJudgeCaseId: '',
     protestEventSlug: '',
-    protestSessionKey: ''
+    protestSessionKey: '',
+    protestDraft: null,          // champs préremplis depuis un incident
+    incidents: { loaded: false, loading: false, error: '', items: [], selected: '' }
   };
 
   function esc(v) {
@@ -199,6 +201,73 @@
       state.loading = false;
       renderAll();
     }
+    if (!state.stewardSession.authenticated) state.incidents = { loaded: false, loading: false, error: '', items: [], selected: '' };
+    else if (!state.error) await loadIncidents();
+  }
+
+  // Incidents relevés en course. Seul leur panneau est redessiné : un jugement en cours de saisie reste intact.
+  function renderIncidentsBody() {
+    var inc = state.incidents;
+    if (inc.error) return '<p class="note" style="color:var(--red)">Incidents indisponibles : ' + esc(inc.error) + '</p>';
+    if (!inc.loaded) return '<p class="note">Chargement des incidents…</p>';
+    return window.gdspIncidents.render({
+      items: inc.items,
+      selected: inc.selected,
+      cases: state.overview && state.overview.cases,
+      selectAttrs: 'id="incident-race-select"',
+      action: function (it) {
+        return '<button type="button" class="btn btn-red" data-action="open-incident" data-id="' + esc(it.id) + '">Ouvrir un dossier</button>';
+      }
+    });
+  }
+
+  function drawIncidents() {
+    var el = document.getElementById('incidents-body');
+    if (el) el.innerHTML = renderIncidentsBody();
+  }
+
+  async function loadIncidents() {
+    var inc = state.incidents;
+    if (inc.loading) return;
+    inc.loading = true;
+    try {
+      var r = await apiRequest('/api/commission/incidents');
+      var j = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      inc.items = Array.isArray(j.items) ? j.items : [];
+      inc.error = '';
+      inc.loaded = true;
+    } catch (e) {
+      inc.error = e.message || 'erreur réseau';
+    }
+    inc.loading = false;
+    // Lien « Ouvrir un dossier » de l'Administration : /commission?tab=steward&incident=…
+    var params = new URLSearchParams(window.location.search);
+    var wanted = params.get('incident');
+    if (wanted && !inc.error) {
+      params.delete('incident');
+      var qs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : ''));
+      if (openIncident(wanted)) return;
+      setFeedback('err', 'Cet incident n’est plus disponible.');
+    }
+    drawIncidents();
+  }
+
+  function openIncident(id) {
+    var it = state.incidents.items.find(function (x) { return x.id === id; });
+    var draft = it && window.gdspIncidents.caseDraft(it);
+    if (!draft) return false;
+    state.archiveDecisionsOnly = false;
+    state.protestEventSlug = draft.eventSlug;
+    state.protestSessionKey = draft.sessionKey;
+    state.protestDraft = Object.assign({ fromIncident: true }, draft);
+    state.activeTab = 'protest';
+    renderTabs();
+    renderContent();
+    var form = document.getElementById('create-case-form');
+    if (form && form.scrollIntoView) form.scrollIntoView({ block: 'center' });
+    return true;
   }
 
   function renderWarningDots(count, threshold) {
@@ -781,6 +850,7 @@
         sessionOpts.push('<option value="none" ' + (state.protestSessionKey === 'none' ? 'selected' : '') + '>Hors session (points championnat)</option>');
       }
 
+      var draft = state.protestDraft && state.protestDraft.eventSlug === selectedEv.slug ? state.protestDraft : {};
       var candidateDrivers = selectedEv.drivers || [];
       if (state.protestSessionKey && state.protestSessionKey !== 'none') {
         var sp = state.protestSessionKey.split(':');
@@ -793,7 +863,7 @@
       var respondentOpts = ['<option value="">— Pilote concerné —</option>'];
       candidateDrivers.forEach(function (d) {
         if (!isSteward && isPilot && d.id === state.pilotSession.driverId) return;
-        respondentOpts.push('<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>');
+        respondentOpts.push('<option value="' + esc(d.id) + '"' + (draft.respondentId === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>');
       });
 
       var complainantField = '';
@@ -808,6 +878,7 @@
       formHtml = '<div class="card">' +
         '<h2>' + (isSteward ? '⚖️ Ouvrir un dossier' : '✍️ Nouvelle réclamation') + '</h2>' +
         '<p class="note">Confidentiel jusqu’au verdict des commissaires.</p>' +
+        (draft.fromIncident ? '<p class="note"><b>Prérempli depuis un incident relevé en course.</b> Vérifie au replay et corrige avant d’envoyer.</p>' : '') +
         deadlineNote +
         '<form id="create-case-form">' +
         '<div class="form-grid" style="margin-bottom:10px">' +
@@ -819,11 +890,11 @@
         '<label class="field">Session<select name="sessionKey" id="protest-session-select" required>' + sessionOpts.join('') + '</select></label>' +
         complainantField +
         '<label class="field">Pilote visé<select name="respondentId" id="protest-respondent-select" required>' + respondentOpts.join('') + '</select></label>' +
-        '<label class="field">Tour / Repère replay<input type="text" name="lapOrTime" placeholder="Ex : Tour 4, virage 2" maxlength="120" /></label>' +
+        '<label class="field">Tour / Repère replay<input type="text" name="lapOrTime" placeholder="Ex : Tour 4, virage 2" maxlength="120" value="' + esc(draft.lapOrTime) + '" /></label>' +
         '<label class="field">Lien vidéo (optionnel)<input type="url" name="evidenceUrl" placeholder="https://…" /></label>' +
         '</div>' +
         '<label class="field">Description factuelle' +
-        '<textarea name="description" required minlength="10" placeholder="Décris brièvement le fait de course…"></textarea></label>' +
+        '<textarea name="description" required minlength="10" rows="' + (draft.fromIncident ? 9 : 3) + '" placeholder="Décris brièvement le fait de course…">' + esc(draft.description) + '</textarea></label>' +
         '<div style="margin-top:10px"><button type="submit" class="btn btn-red">📨 Envoyer</button></div>' +
         '</form>' +
         '</div>';
@@ -893,7 +964,12 @@
         : '<p class="note">Aucune réclamation en attente.</p>') +
       '</div>';
 
-    return alertsPanel + queuePanel;
+    var incidentsPanel = '<div class="card steward-card">' +
+      '<h2><span>Incidents relevés en course</span></h2>' +
+      '<p class="note">Relevés automatiques, pour aider à trouver les moments à revoir. Aucune sanction n’est appliquée : la décision reste aux commissaires. Les plus graves et les cas à vérifier sont en premier.</p>' +
+      '<div id="incidents-body">' + renderIncidentsBody() + '</div></div>';
+
+    return queuePanel + incidentsPanel + alertsPanel;
   }
 
   function renderContent() {
@@ -983,7 +1059,10 @@
       if (!delRes.ok) return setFeedback('err', delJson.error || 'Suppression refusée.');
       setFeedback('ok', 'Dossier supprimé.');
       await refreshAll();
+    } else if (action === 'open-incident') {
+      openIncident(btn.getAttribute('data-id'));
     } else if (action === 'prefill-inquiry') {
+      state.protestDraft = null;
       state.protestEventSlug = btn.getAttribute('data-event') || state.selectedEventSlug;
       state.protestSessionKey = 'none';
       state.activeTab = 'protest';
@@ -1003,18 +1082,28 @@
     } else if (ev.target && ev.target.id === 'decisions-filter-select') {
       state.decisionsFilterSlug = ev.target.value;
       renderContent();
+    } else if (ev.target && ev.target.id === 'incident-race-select') {
+      state.incidents.selected = ev.target.value;
+      drawIncidents();
     } else if (ev.target && ev.target.id === 'protest-event-select') {
+      state.protestDraft = null;
       state.protestEventSlug = ev.target.value;
       state.protestSessionKey = '';
       renderContent();
     } else if (ev.target && ev.target.hasAttribute && ev.target.hasAttribute('data-sanction-preset')) {
       applySanctionPreset(ev.target.form, ev.target.value);
     } else if (ev.target && ev.target.id === 'protest-session-select') {
-      var prevResp = (document.getElementById('protest-respondent-select') || {}).value || '';
+      // Changer de session redessine le formulaire : ce qui est déjà saisi est gardé.
+      var typed = ev.target.form.elements;
+      state.protestDraft = {
+        fromIncident: !!(state.protestDraft && state.protestDraft.fromIncident),
+        eventSlug: state.protestEventSlug,
+        respondentId: typed.respondentId.value,
+        lapOrTime: typed.lapOrTime.value,
+        description: typed.description.value
+      };
       state.protestSessionKey = ev.target.value;
       renderContent();
-      var nextResp = document.getElementById('protest-respondent-select');
-      if (nextResp && prevResp) nextResp.value = prevResp;
     }
   });
 
@@ -1074,6 +1163,7 @@
       var cj = await cr.json().catch(function () { return {}; });
       if (!cr.ok) return setFeedback('err', cj.error || 'Enregistrement impossible.');
       form.reset();
+      state.protestDraft = null;
       if (state.stewardSession.authenticated) {
         state.openJudgeCaseId = cj.case.id;
         state.activeTab = 'steward';
