@@ -21,8 +21,7 @@ function eventGlobalWeight(ev){
   return eventKindMeta(ev&&ev.kind).coef;
 }
 
-const FAULT_SIDE_Z=1.0;      // |Z| >= 1.0 m → choc latéral / côte à côte → 0-0
-const FAULT_REAR_X=0.4;      // |X| >= 0.4 m → choc avant/arrière franc
+const FAULT_END_Z=1.2;       // point de choc à plus de 1,2 m du centre : avant (Z > 0) ou arrière (Z < 0)
 const FAULT_LOSS_MIN=1.5;    // perte minimale de la victime (en s) pour compter la faute
 const FAULT_DIVISOR=2;       // points de faute = secondes perdues / 2
 const FAULT_CUT_WEIGHT=1;    // +1 point par cut de piste
@@ -129,15 +128,15 @@ function sortSessionForPerf(sess,rIdx,sIdx,evPenMap,minPct=0.75){
 // Option 3 : score de fautes sur une course (cuts + chocs arrière causant >= 1,5 s de perte à la victime).
 // Analyse des incidents en course (règle GDSP) : détail par pilote.
 // - Cuts de piste : comptage brut depuis les tours (Cuts Assetto Corsa).
-//   Événement : +1 point par cut ; Global : +2 via GDSPGlobalRating.autoConduct.
+//   Événement : +1 point par cut ; Global : non comptés (relevés dans trop peu de courses).
 //   Le serveur pénalise à partir de 3 cuts en double course et 5 en format 1 h.
-// - Choc arrière avec fort delta de vitesse (|X| >= 0,4 m, |Z| < 1,0 m) :
-//   faute de la voiture arrière si la victime perd >= 1,5 s sur son rythme ;
-//   sinon l'incident n'est pas attribué. Une rentrée dangereuse de la voiture
-//   heurtée après une sortie n'est PAS détectable automatiquement : la Commission
-//   tranche via l'examen — la détection reste indicative dans tous les cas.
-// - Côte à côte / choc latéral (|Z| >= 1,0 m) : non comptabilisé.
-// - Touchette < 1,5 s de perte pour la victime : non comptabilisée.
+// - Choc arrière : l'avant d'une voiture (Z >= 1,2 m) dans l'arrière d'une autre
+//   (Z <= -1,2 m). Dans RelPosition, X est la largeur et Z la longueur de la voiture,
+//   positif vers l'avant. Faute de la voiture de derrière si la victime perd >= 1,5 s
+//   de plus que les autres pilotes au même tour (départ arrêté, drapeau, pluie…).
+//   Une rentrée dangereuse de la voiture heurtée n'est PAS détectable ici : la
+//   Commission tranche via l'examen — la détection reste indicative.
+// - Autres contacts (flanc, angle, un seul point de choc connu) : non comptabilisés.
 function foulBreakdown(race){
   const lapsById={};
   const byCarId={},byName={};
@@ -197,57 +196,37 @@ function foulBreakdown(race){
 
   // 2) Collisions voiture-contre-voiture (Option 3)
   const evs=(race.events||[]).filter(e=>e&&(e.type==='COLLISION_WITH_CAR'||e.Type==='COLLISION_WITH_CAR'||(!e.type&&!e.Type&&(e.a||e.aid||e.CarId!=null))));
-  const seenPairs=new Set();
+  const used=new Set(),counted=new Set();
+  const relZ=e=>{const rp=e.RelPosition||e.relPos;return rp&&rp.Z!=null?Number(rp.Z):NaN;};
+  // Temps perdu sur le tour `index`, en secondes, par rapport au rythme du pilote.
+  const lapLoss=(id,index)=>{
+    const l=(lapsById[id]||[])[index],raw=l&&Number(Number.isFinite(l.LapTime)?l.LapTime:l.time),pace=driverPaceMs(id);
+    if(!Number.isFinite(raw)||raw<=0||!Number.isFinite(pace)||pace<=0)return null;
+    return (raw>1000?raw/1000:raw)-(pace>1000?pace/1000:pace);
+  };
   for(let i=0;i<evs.length;i++){
-    const a=evs[i];
-    const aid=resolveId(a,'a'),bid=resolveId(a,'b');
-    if(!aid||!bid||aid===bid)continue;
-    const tsA=evTsSec(a);
-    let b=null;
-    for(let j=i+1;j<evs.length;j++){
-      const o=evs[j];
-      const oid=resolveId(o,'a'),ooid=resolveId(o,'b');
-      if(!oid||!ooid)continue;
-      const tsO=evTsSec(o);
-      const closeEnough=(tsA==null||tsO==null)?true:Math.abs(tsO-tsA)<=2.5;
-      if(((oid===aid&&ooid===bid)||(oid===bid&&ooid===aid))&&closeEnough){b=o;break;}
-    }
-    const pairKey=[aid,bid].sort().join('-')+':'+(tsA!=null?Math.round(tsA):i);
-    if(seenPairs.has(pairKey))continue;
-    seenPairs.add(pairKey);
-
-    let rp=a.RelPosition||a.relPos||null;
-    let refAid=aid,refBid=bid;
-    if((!rp||rp.X==null||rp.Z==null)&&b&&(b.RelPosition||b.relPos)){
-      rp=b.RelPosition||b.relPos;
-      refAid=resolveId(b,'a');refBid=resolveId(b,'b');
-    }
-    if(!rp||rp.X==null||rp.Z==null)continue;
-    const rx=Number(rp.X),rz=Number(rp.Z);
-    if(!Number.isFinite(rx)||!Number.isFinite(rz))continue;
-    if(Math.abs(rz)>=FAULT_SIDE_Z)continue; // côte à côte → non comptabilisé
-
+    if(used.has(i))continue;
+    const a=evs[i],aid=resolveId(a,'a'),bid=resolveId(a,'b'),tsA=evTsSec(a),za=relZ(a);
+    if(!aid||!bid||aid===bid||tsA==null||!Number.isFinite(za))continue;
+    // Même choc vu par l'autre voiture : il faut les deux points de contact.
+    const j=evs.findIndex((o,k)=>k>i&&!used.has(k)&&Number.isFinite(relZ(o))&&resolveId(o,'a')===bid&&resolveId(o,'b')===aid&&evTsSec(o)!=null&&Math.abs(evTsSec(o)-tsA)<=2);
+    if(j<0)continue;
+    used.add(j);
+    const zb=relZ(evs[j]);
     let culpritId=null,victimId=null;
-    if(rx>=FAULT_REAR_X){culpritId=refAid;victimId=refBid;}
-    else if(rx<=-FAULT_REAR_X){culpritId=refBid;victimId=refAid;}
-    if(!culpritId||!victimId)continue;
+    if(za>=FAULT_END_Z&&zb<=-FAULT_END_Z){culpritId=aid;victimId=bid;}
+    else if(zb>=FAULT_END_Z&&za<=-FAULT_END_Z){culpritId=bid;victimId=aid;}
+    else continue;
 
-    const vLaps=lapsById[victimId]||[];
-    if(!vLaps.length)continue;
-    let victimLap=null;
-    if(tsA!=null){
-      for(const L of vLaps){
-        const lts=lapTsSec(L);
-        if(lts!=null&&lts>=tsA-5){victimLap=L;break;}
-      }
-    }
-    if(!victimLap)victimLap=vLaps[vLaps.length-1];
-    const vPaceMs=driverPaceMs(victimId);
-    const lapRaw=victimLap&&(Number.isFinite(victimLap.LapTime)?victimLap.LapTime:victimLap.time);
-    if(!Number.isFinite(lapRaw)||lapRaw<=0||!Number.isFinite(vPaceMs)||vPaceMs<=0)continue;
-    const lapSec=lapRaw>1000?lapRaw/1000:lapRaw;
-    const paceSec=vPaceMs>1000?vPaceMs/1000:vPaceMs;
-    const lossSec=lapSec-paceSec;
+    const index=(lapsById[victimId]||[]).findIndex(l=>{const ts=lapTsSec(l);return ts!=null&&ts>=tsA-5;});
+    const own=index<0?null:lapLoss(victimId,index);
+    if(own==null)continue;
+    // Plusieurs touches entre les deux mêmes voitures au même tour : une seule faute.
+    const key=culpritId+'>'+victimId+':'+index;
+    if(counted.has(key))continue;
+    counted.add(key);
+    const others=Object.keys(lapsById).filter(id=>id!==victimId).map(id=>lapLoss(id,index)).filter(Number.isFinite).sort((x,y)=>x-y);
+    const lossSec=own-(others.length?others[Math.floor(others.length/2)]:0);
     if(lossSec>=FAULT_LOSS_MIN){const d=touch(culpritId);d.lossSec+=lossSec;d.incidents.push({lossSec});}
   }
   return details;

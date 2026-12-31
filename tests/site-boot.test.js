@@ -129,7 +129,7 @@ test('moteur mobile : sanctions, changements de pilote et barème personnalisé 
 
 test('profils mobiles : copies des fonctions PC contrôlées et classements identiques', async () => {
   const mobileSource=fs.readFileSync(path.join(root,'mobile/profile-engine.js'),'utf8');
-  for(const [start,end] of [['const FAULT_SIDE_Z=','// Encadré « Analyse du rythme'],['function globalLevelForScore(','function globalRatingStatus('],['function performanceRatings(){','function ratingCard('],['function eventGlobalWeight(','// ---------- Points config']]){
+  for(const [start,end] of [['const FAULT_END_Z=','// Encadré « Analyse du rythme'],['function globalLevelForScore(','function globalRatingStatus('],['function performanceRatings(){','function ratingCard('],['function eventGlobalWeight(','// ---------- Points config']]){
     const part=siteSource.slice(siteSource.indexOf(start),siteSource.indexOf(end));
     assert.ok(part.length>100&&mobileSource.includes(part),'La copie mobile doit suivre les règles PC : '+start);
   }
@@ -509,7 +509,7 @@ test('event driver profile and global driver profile render ? tooltip icons, Δ 
     'Collisions brutes',
     'Δ rythme',
     'Méthode iRacing',
-    'fort delta de vitesse'
+    'dans l’arrière d’une autre'
   ]) {
     assert.ok(
       eventProfileHtml.includes(label) && eventProfileHtml.includes('class="gdsp-i">?</i>'),
@@ -649,22 +649,27 @@ test('restored formulas compute iRacing consistency, weekend Q/R best lap, Optio
   });
 
   // 4) raceFoulScores (Option 3):
-  // - Driver A rear-ends Driver B (X=0.8, Z=0.2) at ts=200; B loses 4.0s on lap (94.0s vs 90.0s pace) => A gets +2.0 fault pts, B gets 0
-  // - Driver B & C touch side-by-side (|Z|=1.3 >= 1.0) => 0-0 even if C loses 5s
+  // - Driver A rear-ends Driver B (nose Z=2 into tail Z=-2) at ts=200, twice; B loses 4.5s, others lose 0.5s on that lap => A gets +2.0 fault pts, B gets 0
+  // - Driver B & C touch side-by-side (X=0.8, Z near 0) => 0-0 even if C loses time
+  // - First-lap rear hit by C on A: everyone is slow at the start => 0
   // - Driver C has 2 cuts => +2.0 fault pts
   const foulEntries = Array.from(vm.runInContext(`
     Array.from(raceFoulScores({
       results: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }],
       laps: [
         { id: 'a', time: 95000, cuts: 0, timestamp: 100 }, { id: 'a', time: 90000, cuts: 0, timestamp: 190 }, { id: 'a', time: 90500, cuts: 0, timestamp: 280 },
-        { id: 'b', time: 95000, cuts: 0, timestamp: 100 }, { id: 'b', time: 90000, cuts: 0, timestamp: 190 }, { id: 'b', time: 94000, cuts: 0, timestamp: 284 },
-        { id: 'c', time: 95000, cuts: 1, timestamp: 100 }, { id: 'c', time: 90000, cuts: 1, timestamp: 190 }, { id: 'c', time: 95000, cuts: 0, timestamp: 285 }
+        { id: 'b', time: 95000, cuts: 0, timestamp: 100 }, { id: 'b', time: 90000, cuts: 0, timestamp: 190 }, { id: 'b', time: 94500, cuts: 0, timestamp: 284 },
+        { id: 'c', time: 95000, cuts: 1, timestamp: 100 }, { id: 'c', time: 90000, cuts: 1, timestamp: 190 }, { id: 'c', time: 90500, cuts: 0, timestamp: 285 }
       ],
       events: [
-        { type: 'COLLISION_WITH_CAR', aid: 'a', bid: 'b', timestamp: 200, RelPosition: { X: 0.8, Y: 0, Z: 0.2 } },
-        { type: 'COLLISION_WITH_CAR', aid: 'b', bid: 'a', timestamp: 200, RelPosition: { X: -0.8, Y: 0, Z: -0.2 } },
-        { type: 'COLLISION_WITH_CAR', aid: 'b', bid: 'c', timestamp: 210, RelPosition: { X: 0.6, Y: 0, Z: 1.3 } },
-        { type: 'COLLISION_WITH_CAR', aid: 'c', bid: 'b', timestamp: 210, RelPosition: { X: -0.6, Y: 0, Z: -1.3 } }
+        { type: 'COLLISION_WITH_CAR', aid: 'c', bid: 'a', timestamp: 20, RelPosition: { X: 0.1, Y: 0, Z: 2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'a', bid: 'c', timestamp: 20, RelPosition: { X: 0.1, Y: 0, Z: -2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'b', bid: 'a', timestamp: 200, RelPosition: { X: -0.3, Y: 0, Z: -2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'a', bid: 'b', timestamp: 200, RelPosition: { X: 0.3, Y: 0, Z: 2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'a', bid: 'b', timestamp: 206, RelPosition: { X: 0.3, Y: 0, Z: 2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'b', bid: 'a', timestamp: 206, RelPosition: { X: -0.3, Y: 0, Z: -2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'b', bid: 'c', timestamp: 210, RelPosition: { X: 0.8, Y: 0, Z: 0.2 } },
+        { type: 'COLLISION_WITH_CAR', aid: 'c', bid: 'b', timestamp: 210, RelPosition: { X: -0.8, Y: 0, Z: -0.2 } }
       ]
     }).entries())
   `, sandbox));

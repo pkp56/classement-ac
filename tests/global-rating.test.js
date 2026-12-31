@@ -69,10 +69,10 @@ test('données manquantes neutres et statuts visibles, pas de faux examen',()=>{
 });
 test('détection auto en secours de la Commission, jamais si décision à qualifier',()=>{
   const {conduct:conductWithAuto,autoConduct}=require('../assets/global-rating');
-  // cut = 2 pts, choc arrière = secondes perdues ÷ 2 ; côte à côte et <1,5 s exclus en amont
-  assert.equal(autoConduct({cuts:3,lossSec:0,incidents:[]}).score,94);
-  assert.equal(autoConduct({cuts:0,lossSec:3.0,incidents:[{lossSec:3.0}]}).score,98.5);
-  assert.equal(autoConduct({cuts:2,lossSec:4.0,incidents:[{lossSec:4.0}]}).score,94);
+  // Chocs arrière : 10, 20 ou 35 selon la perte de la victime ; les cuts ne retirent rien
+  const score=(...losses)=>autoConduct({cuts:3,incidents:losses.map(lossSec=>({lossSec}))}).score;
+  assert.deepEqual([score(),score(1.4),score(1.5),score(4.9),score(5),score(14.9),score(15),score(400)],[100,100,90,90,80,80,65,65]);
+  assert.equal(score(3,8),70);assert.equal(score(20,20,20),0);
   assert.equal(autoConduct(undefined).score,100);
   // Commission (examen validé) prime sur l'auto
   const commission=conductWithAuto({conduct:{version:1,reviewed:true,incidents:[{severity:'major'}],reason:'Validé'}},{score:10,cuts:5,lossSec:10,incidents:[{lossSec:10}]});

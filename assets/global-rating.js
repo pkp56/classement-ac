@@ -7,16 +7,21 @@
   'use strict';
   const AXES=['regularite','proprete','vitesse','resultats'];
   const SEVERITIES=Object.freeze({warning:5,minor:10,major:20,severe:35,dq:50});
-  // Détection automatique GDSP (Global, en secours de la Commission) :
-  // chaque cut +2 ; choc arrière à fort delta de vitesse : secondes perdues par la
-  // victime ÷ 2 ; côte à côte et touchettes < 1,5 s : 0. La rentrée dangereuse de
-  // la voiture heurtée n'est pas détectable ici : seule la Commission tranche.
+  // Détection automatique GDSP (Global, en secours de la Commission) : chaque choc
+  // arrière retire autant qu'une faute légère, importante ou grave de la Commission,
+  // selon le temps perdu par la victime. Côte à côte et touchettes < 1,5 s : 0.
+  // Les cuts restent affichés mais ne retirent rien : ils ne sont relevés que dans
+  // quelques courses. La rentrée dangereuse de la voiture heurtée n'est pas
+  // détectable ici : seule la Commission tranche.
+  function collisionPenalty(lossSec){
+    return !(lossSec>=1.5)?0:lossSec<5?SEVERITIES.minor:lossSec<15?SEVERITIES.major:SEVERITIES.severe;
+  }
   function autoConduct(detail){
     const cuts=Math.max(0,Number(detail&&detail.cuts)||0);
     const lossSec=Math.max(0,Number(detail&&detail.lossSec)||0);
-    const incidents=Array.isArray(detail&&detail.incidents)?detail.incidents.length:0;
-    const cutPoints=cuts*2,collisionPoints=lossSec/2;
-    return {score:Math.max(0,100-cutPoints-collisionPoints),auto:true,cuts,lossSec,cutPoints,collisionPoints,incidents,deduction:cutPoints+collisionPoints};
+    const incidents=Array.isArray(detail&&detail.incidents)?detail.incidents:[];
+    const deduction=incidents.reduce((sum,x)=>sum+collisionPenalty(Number(x&&x.lossSec)),0);
+    return {score:Math.max(0,100-deduction),auto:true,cuts,lossSec,incidents:incidents.length,deduction};
   }
   function conduct(adjustment,auto){
     const a=adjustment||{},review=a.conduct;
