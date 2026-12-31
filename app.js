@@ -2120,7 +2120,7 @@ app.get('/api/admin/full-backup', async(req,res)=>{
       globalExclusions:{ids:exclusions},
       globalDrivers:(()=>{try{return readGlobalDrivers().drivers}catch(_){return null}})(),
       layoutSettings:(()=>{try{return readLayoutSettings().settings}catch(_){return null}})(),
-      cleanlinessAdvisory:cleanlinessAdvisory.list({limit:500}),
+      cleanlinessAdvisory:cleanlinessAdvisory.list({limit:2000}),
       commission:commissionBackup
     };
     res.set('Content-Disposition',`attachment; filename="gdsp-sauvegarde-complete-${stamp}.json"`);
