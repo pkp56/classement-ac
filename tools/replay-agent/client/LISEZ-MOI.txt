@@ -1,0 +1,15 @@
+AGENT REPLAYS GDSP 1.0  -  à installer sur le PC de jeu
+
+1. Extrais ce dossier où tu veux (par exemple Documents\Agent replays GDSP).
+2. Sur le site, ouvre la page Replays en étant connecté admin.
+   Vérifie que « Envoi de nouveaux replays » est activé,
+   puis Agent replays > Créer une clé, et copie la clé.
+3. Double-clique sur « Agent replays GDSP.pyw » et colle la clé.
+
+Quand une course est publiée sur le site, son replay passe « À envoyer ».
+Rien ne part sans ton clic, sauf si tu coches l'envoi automatique.
+
+L'agent ne supprime que ses propres copies, après confirmation du site.
+Il ne touche jamais aux replays du jeu ni à ceux que tu as sauvegardés.
+
+Réglages et copies : %LOCALAPPDATA%\GDSP Agent replays

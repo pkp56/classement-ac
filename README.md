@@ -78,6 +78,12 @@ valeurs, pour les serveurs déjà configurés :
 - Routes : `GET /api/replays`, `GET /api/replays/:name`, `GET/PUT /api/admin/replays/settings`, `POST /api/admin/replays/upload` (multipart `replay` + `eventSlug`, `round`, `course`).
 - À ne pas confondre avec les **vidéos MP4** de l'onglet Replay : celles-ci s'envoient depuis **Administration → Événements → Création & modification d'événement → Vidéos des courses (MP4)** et se lisent dans le navigateur.
 
+### Agent replays (PC de jeu)
+
+- Programme Windows `tools/replay-agent/client/` : il surveille `Documents\Assetto Corsa\replay\temp`, reconnaît la course publiée (circuit + horaires) et envoie le replay.
+- **/replays → Agent replays → Créer une clé** : clé dédiée, affichée une fois, seul son condensé est gardé (`data/replay-agent-key.json`, hors Git). Elle ne donne accès qu'à `GET /api/agent/races` et `PUT /api/agent/replay`.
+- L'envoi est contrôlé (SHA-256), refuse une course non publiée et n'écrase un replay existant que sur demande explicite.
+
 ## Replay de la course sur la carte (onglet Circuit)
 
 - Quand un replay `.acreplay` est disponible pour une manche, l'onglet **Circuit** affiche **Replay de la course** : les voitures, dessinées comme des miniatures vues de dessus (carrosserie, roues, habitacle), se déplacent sur un tracé large, avec lecture/pause, curseur de position, vitesse (0,5× à 8×) et suivi d'un pilote (la voiture suivie est encadrée et nommée, les autres atténuées, son numéro de tour s'affiche).
