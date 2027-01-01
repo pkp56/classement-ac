@@ -382,7 +382,7 @@ class EventStore {
     );
     return rows;
   }
-  /** Courses des événements non archivés pour l'agent replays : sans tours ni incidents. */
+  /** Courses publiées, archives comprises, pour l'agent replays : sans tours ni incidents. */
   async replayAgentEvents() {
     const { rows } = await this.pool.query(
       `SELECT slug, name,
@@ -397,7 +397,7 @@ class EventStore {
                    CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
                  ) AS s) AS sessions
          FROM gdsp_events
-        WHERE kind <> 'archive' AND name <> '[DELETED]'
+        WHERE name <> '[DELETED]'
           AND COALESCE(points_config->>'_deleted', data->>'_deleted', 'false') = 'false'
         ORDER BY slug`
     );

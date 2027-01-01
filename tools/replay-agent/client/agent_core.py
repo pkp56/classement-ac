@@ -63,12 +63,17 @@ def saved_at(name):
     return time.mktime(time.strptime(m.group(1), '%d%m%y-%H%M%S')) if m else None
 
 
+def folder(track):
+    """Dossier du circuit : « csp/3044/../H/../citta_di_aorta » (serveurs CSP) désigne citta_di_aorta."""
+    return re.split(r'[\\/]', track.strip().rstrip('/\\'))[-1].lower()
+
+
 def match_race(replay, races):
     """Course publiée qui correspond : même circuit, puis plus grand recouvrement d'horaires."""
     end, begin = replay['saved'], replay['saved'] - replay['seconds']
     best = None
     for r in races:
-        if r['track'].lower() != replay['track'].lower():
+        if folder(r['track']) != folder(replay['track']):
             continue
         if r['layout'] and replay['layout'] and r['layout'].lower() != replay['layout'].lower():
             continue
@@ -180,7 +185,7 @@ class Agent:
         self.file = os.path.join(home, 'agent.json')
         self.config = {'url': 'https://gdsp.duckdns.org', 'key': '', 'temp': '', 'auto': False,
                        'video': True, 'auto_film': False, 'minutes': 5, 'screen': None, 'native': True, 'high': True, 'device': None}
-        self.items, self.sizes = {}, {}
+        self.items, self.sizes, self.seen = {}, {}, None
         try:
             with open(self.file, encoding='utf-8') as f:
                 saved = json.load(f)
@@ -207,9 +212,9 @@ class Agent:
     def copy_path(self, name):
         return os.path.join(self.work, name)
 
-    def _keep(self, name):
+    def _keep(self, name, src=None):
         """Garde le replay même si le jeu l'efface : lien sans place perdue, sinon copie."""
-        src, dst = os.path.join(self.config['temp'], name), self.copy_path(name)
+        src, dst = src or os.path.join(self.config['temp'], name), self.copy_path(name)
         if os.path.exists(dst):
             return
         try:
@@ -259,13 +264,29 @@ class Agent:
             self.log('Nouvelle course repérée : ' + info['track'])
         self.save()
 
+    def add(self, path, now=None):
+        """Ajout à la main : n'importe quel dossier, n'importe quelle date, même déjà ignoré."""
+        name = os.path.basename(path)
+        it = self.items.get(name)
+        if it and it['state'] != 'ignore':
+            return
+        try:
+            info, size = read_replay(path), os.path.getsize(path)
+            self._keep(name, path)
+        except (OSError, ValueError, struct.error) as e:
+            raise AgentError(f'Replay illisible : {name}') from e
+        self.items[name] = {'state': 'attente', 'note': '', 'saved': saved_at(name) or os.path.getmtime(path), 'added': now or time.time(), 'size': size, **info}
+        self.save()
+
     def refresh(self, site, now=None):
         """Compare les replays en attente aux courses publiées."""
         now = now or time.time()
         answer = None
         for name, it in list(self.items.items()):
+            since = max(it['saved'], it.get('added', 0))
             if it['state'] in ('attente', 'pret', 'erreur', 'existe'):
                 answer = answer or site.races()
+                self.seen = len(answer['races'])
                 race = match_race(it, answer['races'])
                 if race:
                     warn = []
@@ -276,23 +297,23 @@ class Agent:
                         warn.append('départ absent')
                     if it['size'] > answer.get('maxBytes', 2 ** 31):
                         warn.append('trop gros pour le site')
-                    if race['onSite'] and now - it['saved'] > 2 * KEEP_DAYS * 86400:
+                    if race['onSite'] and now - since > 2 * KEEP_DAYS * 86400:
                         it.update(race=race, state='ignore', note='Déjà sur le site')
                         self._drop(name)
                         continue
                     it.update(race=race, warn=warn, state='existe' if race['onSite'] else 'pret', note=' · '.join(warn))
                 else:
-                    it.update(race=None, warn=[], state='attente', note='Résultats pas encore publiés')
-                    if now - it['saved'] > KEEP_DAYS * 86400:
+                    it.update(race=None, warn=[], state='attente', note='Course introuvable sur le site')
+                    if now - since > KEEP_DAYS * 86400:
                         it.update(state='ignore', note='Aucune course GDSP trouvée')
                         self._drop(name)
             elif it['state'] in ('envoye', 'ignore') and os.path.exists(self.copy_path(name)):
-                if now - it['saved'] > 2 * KEEP_DAYS * 86400 and not it.get('video'):
+                if now - since > 2 * KEEP_DAYS * 86400 and not it.get('video'):
                     it['video'] = 'non'   # résumé jamais demandé : inutile de garder le replay
                 self._clean(name)
         # Mémoire courte : ce qui est réglé et sorti du dossier du jeu n'a plus d'intérêt.
         for name, it in list(self.items.items()):
-            if it['state'] in ('envoye', 'ignore') and now - it['saved'] > 60 * 86400:
+            if it['state'] in ('envoye', 'ignore') and now - max(it['saved'], it.get('added', 0)) > 60 * 86400 and it.get('video') != 'prete':
                 del self.items[name]
         self.save()
 
