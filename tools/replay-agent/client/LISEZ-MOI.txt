@@ -1,4 +1,4 @@
-AGENT REPLAYS GDSP 2.0  -  sur le PC de jeu
+AGENT REPLAYS GDSP 2.1  -  sur le PC de jeu
 
 MISE À JOUR DEPUIS LA 1.0
 Ferme l'agent, remplace tout le dossier par celui-ci, relance. La clé et les réglages sont gardés.
@@ -14,6 +14,10 @@ DÉROULEMENT
 Course publiée sur le site > Envoyer le replay > Faire le résumé > Voir > Publier la vidéo.
 Les deux cases en haut automatisent l'envoi du replay et le lancement du résumé.
 La vidéo n'est jamais publiée sans ton clic.
+
+ANCIENNES COURSES
+Ajouter un replay > choisis-le dans ton dossier replay, quelle que soit sa date.
+Ne copie rien dans le dossier temp : Assetto Corsa y efface les plus anciens.
 
 PENDANT LE RÉSUMÉ
 Ne couvre pas l'écran du jeu. Il faut être devant le PC : pas de bureau à distance, pas de verrouillage.

@@ -87,6 +87,7 @@ class App:
         self.publish_button = ttk.Button(low, text='Publier la vidéo', command=self.publish)
         for b in (self.send_button, self.film_button, self.see_button, self.publish_button, self.ignore_button):
             b.pack(side='left', padx=(0, 8))
+        ttk.Button(top, text='Ajouter un replay', command=self.add).pack(side='right', padx=8)
         ttk.Button(low, text='Vérifier maintenant', command=self.check_now).pack(side='right')
         foot = ttk.Frame(root, padding=(18, 0, 18, 14))
         foot.pack(fill='x')
@@ -136,6 +137,10 @@ class App:
                     self.make_film(*args)
                 elif kind == 'publish':
                     self.publish_video(*args)
+                elif kind == 'add':
+                    self.next_check = 0
+                    for path in args[0]:
+                        self.agent.add(path)
                 elif kind == 'novideo':
                     self.agent.no_video(args[0])
                 elif kind == 'check':
@@ -378,6 +383,13 @@ class App:
             t.geometry(f'220x220+{x + 60}+{y + 60}')
             tk.Label(t, text=str(n + 1), bg=ORANGE, fg=INK, font=('Segoe UI', 90, 'bold')).pack(expand=True)
             t.after(2500, t.destroy)
+
+    def add(self):
+        folder = os.path.dirname(self.agent.config['temp'])
+        paths = filedialog.askopenfilenames(parent=self.root, title='Ajouter des replays de course', initialdir=folder, filetypes=[('Replays', '*.acreplay')])
+        if paths:
+            self.status.configure(text='Ajout en cours…')
+            self.jobs.put(('add', [os.path.normpath(p) for p in paths]))
 
     def check_now(self):
         self.status.configure(text='Vérification…')
