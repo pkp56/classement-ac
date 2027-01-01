@@ -2272,13 +2272,14 @@ app.post('/api/admin/replays/upload',async(req,res,next)=>{
     finally{await fs.promises.unlink(req.file.path).catch(()=>{})}
   });
 });
-// Agent replays du PC de jeu : clé dédiée, dépôt de .acreplay uniquement.
+// Agent replays du PC de jeu : clé dédiée, dépôt du .acreplay et de la vidéo d'une course.
 const replayAgent=require('./tools/replay-agent');
 replayAgent.mountReplayAgent(app,{
   keys:replayAgent.createKeyStore(process.env.REPLAY_AGENT_KEY_FILE?path.resolve(process.env.REPLAY_AGENT_KEY_FILE):path.join(ROOT,'data','replay-agent-key.json')),
   getEvents:async()=>{const store=await getEventsStore();if(!store)throw new Error('base non configurée');return store.replayAgentEvents();},
   verifyAdmin,dir:REPLAY_DIR,maxBytes:Number(process.env.REPLAY_MAX_UPLOAD_BYTES||2147483648),
   uploadsEnabled:()=>replaySetting().enabled,
+  videoDir:VIDEO_DIR,videoMaxBytes:Number(process.env.VIDEO_MAX_UPLOAD_BYTES)>0?Number(process.env.VIDEO_MAX_UPLOAD_BYTES):4*1024*1024*1024,
   onStored:name=>{
     replayPositions.build(name).catch(e=>console.error('Replay positions build failed:',e.message));
     replayCorners.build(name).catch(()=>{/* déjà noté dans le journal */});

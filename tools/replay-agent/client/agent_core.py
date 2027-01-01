@@ -129,11 +129,11 @@ class Site:
         finally:
             conn.close()
 
-    def send(self, path, race, digest, replace=False, tick=lambda done: None):
+    def send(self, path, race, digest, replace=False, tick=lambda done: None, kind='replay'):
         q = urllib.parse.urlencode({'slug': race['slug'], 'round': race['round'], 'course': race['course'], 'replace': int(replace)})
         size, conn = os.path.getsize(path), self._open(300)
         try:
-            conn.putrequest('PUT', '/api/agent/replay?' + q)
+            conn.putrequest('PUT', f'/api/agent/{kind}?' + q)
             for k, v in (('X-GDSP-Agent-Key', self.key), ('Content-Type', 'application/octet-stream'), ('Content-Length', str(size)), ('X-Content-SHA256', digest)):
                 conn.putheader(k, v)
             conn.endheaders()
@@ -170,14 +170,16 @@ def game_running():
 
 
 class Agent:
-    """États : attente (course pas publiée), pret, envoi, envoye, existe, ignore, erreur."""
+    """États du replay : attente (course pas publiée), pret, envoi, envoye, existe, ignore, erreur.
+    États de la vidéo : vide, film, prete (à valider), envoi, publiee, erreur, non (pas voulue)."""
 
     def __init__(self, home, log=lambda text: None):
         self.home, self.log = home, log
         self.work = os.path.join(home, 'replays')
         os.makedirs(self.work, exist_ok=True)
         self.file = os.path.join(home, 'agent.json')
-        self.config = {'url': 'https://gdsp.duckdns.org', 'key': '', 'temp': '', 'auto': False}
+        self.config = {'url': 'https://gdsp.duckdns.org', 'key': '', 'temp': '', 'auto': False,
+                       'video': True, 'auto_film': False, 'minutes': 5, 'screen': None, 'native': True, 'high': True, 'device': None}
         self.items, self.sizes = {}, {}
         try:
             with open(self.file, encoding='utf-8') as f:
@@ -191,6 +193,10 @@ class Agent:
         for it in self.items.values():
             if it['state'] == 'envoi':   # programme fermé en plein envoi
                 it['state'] = 'attente'
+            if it.get('video') == 'envoi':
+                it['video'] = 'prete'
+            elif it.get('video') == 'film':
+                it.update(video='erreur', video_note='Interrompu')
 
     def save(self):
         tmp = self.file + '.tmp'
@@ -270,6 +276,10 @@ class Agent:
                         warn.append('départ absent')
                     if it['size'] > answer.get('maxBytes', 2 ** 31):
                         warn.append('trop gros pour le site')
+                    if race['onSite'] and now - it['saved'] > 2 * KEEP_DAYS * 86400:
+                        it.update(race=race, state='ignore', note='Déjà sur le site')
+                        self._drop(name)
+                        continue
                     it.update(race=race, warn=warn, state='existe' if race['onSite'] else 'pret', note=' · '.join(warn))
                 else:
                     it.update(race=None, warn=[], state='attente', note='Résultats pas encore publiés')
@@ -277,11 +287,95 @@ class Agent:
                         it.update(state='ignore', note='Aucune course GDSP trouvée')
                         self._drop(name)
             elif it['state'] in ('envoye', 'ignore') and os.path.exists(self.copy_path(name)):
-                self._drop(name)   # suppression refusée la dernière fois
+                if now - it['saved'] > 2 * KEEP_DAYS * 86400 and not it.get('video'):
+                    it['video'] = 'non'   # résumé jamais demandé : inutile de garder le replay
+                self._clean(name)
         # Mémoire courte : ce qui est réglé et sorti du dossier du jeu n'a plus d'intérêt.
         for name, it in list(self.items.items()):
             if it['state'] in ('envoye', 'ignore') and now - it['saved'] > 60 * 86400:
                 del self.items[name]
+        self.save()
+
+    def _clean(self, name):
+        """Supprime la copie du replay quand ni l'envoi ni le résumé n'en ont plus besoin."""
+        it = self.items[name]
+        if it['state'] == 'ignore' or not self.config['video'] or it.get('video') in ('publiee', 'non'):
+            self._drop(name)
+
+    def can_film(self, name):
+        it = self.items[name]
+        return bool(self.config['video'] and it.get('race') and it['state'] in ('pret', 'existe', 'envoye') and it.get('video', '') in ('', 'erreur', 'prete')
+                    and it['race']['cover'] >= 0.5 and os.path.exists(self.copy_path(name)))
+
+    def next_film(self):
+        """Résumé à lancer seul : replay complet déjà envoyé, course sans vidéo, jamais tenté."""
+        for n, i in sorted(self.items.items(), key=lambda x: x[1]['saved']):
+            if i['state'] == 'envoye' and not i.get('video') and not i.get('warn') and not (i.get('race') or {}).get('videoOnSite') and self.can_film(n):
+                return n
+        return None
+
+    def film(self, name, make):
+        """make(chemin du replay) -> {'path', 'warnings'} ; la vidéo attend ensuite une validation."""
+        it = self.items[name]
+        old = it.get('video_path')
+        it.update(video='film', video_note='')
+        self.save()
+        try:
+            r = make(self.copy_path(name))
+        except Exception as e:
+            keep = bool(old and os.path.exists(old))
+            it.update(video='prete' if keep else 'erreur', video_note=str(e))
+            self.save()
+            raise
+        if old and old != r['path']:
+            self._remove_video(old)
+        it.update(video='prete', video_path=r['path'], video_note=' · '.join(r['warnings']))
+        self.save()
+
+    def _remove_video(self, path):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            self.log(f'Vidéo locale pas supprimée : {e.strerror}')
+
+    def publish(self, name, site, replace=False, tick=lambda text, part: None):
+        it = self.items[name]
+        path = it.get('video_path') or ''
+        if not os.path.exists(path):
+            it.update(video='erreur', video_note='Vidéo introuvable')
+            self.save()
+            raise AgentError('La vidéo a été déplacée ou supprimée. Refais le résumé.')
+        # Le numéro de manche a pu changer depuis l'envoi du replay : on revérifie.
+        race = match_race(it, site.races()['races'])
+        if not race:
+            raise AgentError("Cette course n'est plus publiée sur le site.")
+        it.update(video='envoi', race=race)
+        self.save()
+        size = max(1, os.path.getsize(path))
+        try:
+            digest = sha256(path, lambda d: tick('Contrôle', d / size))
+            site.send(path, it['race'], digest, replace, lambda d: tick('Envoi de la vidéo', d / size), 'video')
+        except (AgentError, OSError) as e:
+            it.update(video='prete', video_note=str(e))
+            if getattr(e, 'code', '') == 'exists':
+                it['race']['videoOnSite'] = True
+            self.save()
+            raise AgentError(str(e), getattr(e, 'code', '')) from e
+        it.update(video='publiee', video_note='', video_path='')
+        self._remove_video(path)
+        if it['state'] in ('envoye', 'existe'):
+            self._clean(name)
+        self.save()
+
+    def no_video(self, name):
+        it = self.items[name]
+        if it.get('video_path'):
+            self._remove_video(it['video_path'])
+        it.update(video='non', video_note='', video_path='')
+        if it['state'] == 'envoye':
+            self._clean(name)
         self.save()
 
     def automatic(self):
@@ -315,7 +409,7 @@ class Agent:
             self.save()
             raise AgentError('Lecture du replay impossible.') from e
         it.update(state='envoye', note='')
-        self._drop(name)
+        self._clean(name)
         self.save()
 
     def ignore(self, name):
