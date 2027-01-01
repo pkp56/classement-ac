@@ -47,7 +47,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|results-agent|live-history|mobile-updates|cm-missing-content|round-polls|setups)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|results-agent|replay-agent-key|live-history|mobile-updates|cm-missing-content|round-polls|setups)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -2271,6 +2271,18 @@ app.post('/api/admin/replays/upload',async(req,res,next)=>{
     }catch(e){console.error('Replay upload failed:',e.message);if(!res.headersSent)res.status(500).json({error:'Impossible d’enregistrer le replay.'})}
     finally{await fs.promises.unlink(req.file.path).catch(()=>{})}
   });
+});
+// Agent replays du PC de jeu : clé dédiée, dépôt de .acreplay uniquement.
+const replayAgent=require('./tools/replay-agent');
+replayAgent.mountReplayAgent(app,{
+  keys:replayAgent.createKeyStore(process.env.REPLAY_AGENT_KEY_FILE?path.resolve(process.env.REPLAY_AGENT_KEY_FILE):path.join(ROOT,'data','replay-agent-key.json')),
+  getEvents:async()=>{const store=await getEventsStore();if(!store)throw new Error('base non configurée');return store.replayAgentEvents();},
+  verifyAdmin,dir:REPLAY_DIR,maxBytes:Number(process.env.REPLAY_MAX_UPLOAD_BYTES||2147483648),
+  uploadsEnabled:()=>replaySetting().enabled,
+  onStored:name=>{
+    replayPositions.build(name).catch(e=>console.error('Replay positions build failed:',e.message));
+    replayCorners.build(name).catch(()=>{/* déjà noté dans le journal */});
+  }
 });
 app.get('/replays',(_req,res)=>{res.set('X-Robots-Tag','noindex, follow').set('Cache-Control','no-store').sendFile(path.join(ROOT,'replays.html'));});
 // --- Vidéos de course (MP4) : onglet Replay des événements, une vidéo par course ---

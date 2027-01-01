@@ -382,6 +382,27 @@ class EventStore {
     );
     return rows;
   }
+  /** Courses des événements non archivés pour l'agent replays : sans tours ni incidents. */
+  async replayAgentEvents() {
+    const { rows } = await this.pool.query(
+      `SELECT slug, name,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                        'date', s->'date', 'type', s->'type', 'track', s->'track', 'trackConfig', s->'trackConfig', 'raceStart', s->'raceStart',
+                        'lastLap', (SELECT MAX((l->>'timestamp')::numeric) FROM jsonb_array_elements(
+                            CASE WHEN jsonb_typeof(s->'laps') = 'array' THEN s->'laps' ELSE '[]'::jsonb END) AS l
+                            WHERE jsonb_typeof(l->'timestamp') = 'number'),
+                        'pilots', (SELECT jsonb_agg(r->'name') FROM jsonb_array_elements(
+                            CASE WHEN jsonb_typeof(s->'results') = 'array' THEN s->'results' ELSE '[]'::jsonb END) AS r))), '[]'::jsonb)
+                 FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                 ) AS s) AS sessions
+         FROM gdsp_events
+        WHERE kind <> 'archive' AND name <> '[DELETED]'
+          AND COALESCE(points_config->>'_deleted', data->>'_deleted', 'false') = 'false'
+        ORDER BY slug`
+    );
+    return rows;
+  }
   async linkAssettoHosting(slug, server, uuid, user) {
     const { rows } = await this.pool.query(
       `UPDATE gdsp_events SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb,
