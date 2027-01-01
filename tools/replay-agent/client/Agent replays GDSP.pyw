@@ -150,7 +150,7 @@ class App:
                     self.next_check = time.time() + CHECK
                     self.agent.refresh(self.site())
                     waiting = sum(i['state'] == 'pret' for i in self.agent.items.values())
-                    self.events.put(('log', f'{waiting} replay(s) à envoyer.' if waiting else 'Tout est à jour.'))
+                    self.events.put(('log', f'{waiting} replay(s) à envoyer.' if waiting else 'Tout est à jour.' + ('' if self.agent.seen is None else f' {self.agent.seen} course(s) vue(s) sur le site.')))
                     if self.agent.config['auto'] and not core.game_running():
                         for name in self.agent.automatic():
                             self.events.put(('busy', True))

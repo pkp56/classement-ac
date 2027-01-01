@@ -63,12 +63,17 @@ def saved_at(name):
     return time.mktime(time.strptime(m.group(1), '%d%m%y-%H%M%S')) if m else None
 
 
+def folder(track):
+    """Dossier du circuit : « csp/3044/../H/../citta_di_aorta » (serveurs CSP) désigne citta_di_aorta."""
+    return re.split(r'[\\/]', track.strip().rstrip('/\\'))[-1].lower()
+
+
 def match_race(replay, races):
     """Course publiée qui correspond : même circuit, puis plus grand recouvrement d'horaires."""
     end, begin = replay['saved'], replay['saved'] - replay['seconds']
     best = None
     for r in races:
-        if r['track'].lower() != replay['track'].lower():
+        if folder(r['track']) != folder(replay['track']):
             continue
         if r['layout'] and replay['layout'] and r['layout'].lower() != replay['layout'].lower():
             continue
@@ -180,7 +185,7 @@ class Agent:
         self.file = os.path.join(home, 'agent.json')
         self.config = {'url': 'https://gdsp.duckdns.org', 'key': '', 'temp': '', 'auto': False,
                        'video': True, 'auto_film': False, 'minutes': 5, 'screen': None, 'native': True, 'high': True, 'device': None}
-        self.items, self.sizes = {}, {}
+        self.items, self.sizes, self.seen = {}, {}, None
         try:
             with open(self.file, encoding='utf-8') as f:
                 saved = json.load(f)
@@ -281,6 +286,7 @@ class Agent:
             since = max(it['saved'], it.get('added', 0))
             if it['state'] in ('attente', 'pret', 'erreur', 'existe'):
                 answer = answer or site.races()
+                self.seen = len(answer['races'])
                 race = match_race(it, answer['races'])
                 if race:
                     warn = []
@@ -297,7 +303,7 @@ class Agent:
                         continue
                     it.update(race=race, warn=warn, state='existe' if race['onSite'] else 'pret', note=' · '.join(warn))
                 else:
-                    it.update(race=None, warn=[], state='attente', note='Résultats pas encore publiés')
+                    it.update(race=None, warn=[], state='attente', note='Course introuvable sur le site')
                     if now - since > KEEP_DAYS * 86400:
                         it.update(state='ignore', note='Aucune course GDSP trouvée')
                         self._drop(name)

@@ -1,4 +1,4 @@
-AGENT REPLAYS GDSP 2.1  -  sur le PC de jeu
+AGENT REPLAYS GDSP 2.2  -  sur le PC de jeu
 
 MISE À JOUR DEPUIS LA 1.0
 Ferme l'agent, remplace tout le dossier par celui-ci, relance. La clé et les réglages sont gardés.
