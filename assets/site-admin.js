@@ -2876,7 +2876,7 @@ function renderChampPointsPanel(){
     </div>
   </div>`;
 }
-const adminEventTools=[['practice','Qualifs & tours valides','Tours valides avant une manche et qualifs sur plusieurs jours (AssettoHosting).'],['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
+const adminEventTools=[['resultsagent','Agent résultats','Nouvelles courses repérées : vérifier puis publier.'],['practice','Qualifs & tours valides','Tours valides avant une manche et qualifs sur plusieurs jours (AssettoHosting).'],['afterrace','Après la course','Résultats, vidéos, replays, Commission et Discord d’une manche.'],['import','Importer les résultats','Import automatique AssettoHosting ou JSON manuels.'],['refresh','Circuits','Actualiser une fiche depuis le mod, secours Drive.'],['rounds','Gérer les manches','Calendrier, résultats et manches à venir.']];
 const adminManagement=[['drivers','Pilotes & équipes','Équipes, miniatures, inscrits'],['adjust','Pénalités & points','Ajustements manuels, relevés Race Control'],['videos','Vidéos des courses','MP4 de l’onglet Replay'],['data','Sauvegardes','Données de cet événement']];
 const adminGeneralTools=[['events','Événements','Championnats, opens et fiches'],['replays','Replays .acreplay','Ouvre la page d’envoi /replays'],['globalexc','Exclusions globales','Règles communes'],['driverdir','Annuaire pilotes','Nationalités · tous événements'],['layout','Mise en page par défaut','Vignettes · tous événements'],['fullbackup','Sauvegarde complète','Archive JSON 1 clic & sécurité']];
 async function chooseAdminEvent(slug){
@@ -2900,6 +2900,7 @@ function adminWorkspace(){
     +`<div class="adm-shell"><div class="adm-banner"><div><div class="eyebrow">${raceControl?'Serveurs CM1 et CM2':telemetry?'Télémétrie / Station de mesure':adminTab==='replays'?'Replays .acreplay / Envoi':general?'Administration générale':'Événement sélectionné'}</div><h2>${raceControl?'Race Control':telemetry?'Mur des stands':adminTab==='replays'?'Replays .acreplay':general?'Gestion du paddock':esc(eventContext?.name||(hasEvent?'Championnat':'Choisir un événement'))}</h2></div>`
     +(!general&&!telemetry&&!raceControl&&backendMulti?`<div class="adm-banner-right"><label>Changer d’événement <select onchange="chooseAdminEvent(this.value)"><option value="">Choisir…</option>${events.map(e=>`<option value="${esc(e.slug)}" ${e.slug===currentSlug?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label></div>`:'')
     +`</div><nav class="adm-nav" aria-label="Espaces d’administration">${nav.map(([id,title])=>`<button class="${current===id?'active':''}" aria-pressed="${current===id}" onclick="adminTabs('${id}')">${title}</button>`).join('')}</nav></div>`
+    +(backendMulti?resultsAgentBanner():'')
     +(general?renderPcUpdateCard():'')
     +((telemetry||raceControl)?'':general?`<div class="adm-group-title"><h3>Outils du paddock</h3></div>${buttons(adminGeneralTools)}`:hasEvent?`<div class="adm-group-title"><h3>Actions rapides</h3></div>${buttons(adminEventTools)}<div class="adm-group-title"><h3>Gestion de l’événement</h3></div>${buttons(adminManagement,true)}`:'');
 }
@@ -3013,6 +3014,8 @@ function admin(){
   if(adminTab==='ah')adminTab='events';
   if(adminTab==='teams')adminTab='drivers';
   const workspace=adminWorkspace();
+  // Tous événements confondus : accessible même sans événement sélectionné.
+  if(adminTab==='resultsagent')return workspace+`<div class="panel" id="admin-tool">${renderResultsAgentPanel()}</div>`;
   if(backendMulti&&!eventContext&&!['telemetry','race-control','general','circuits',...adminGeneralTools.map(t=>t[0])].includes(adminTab))return workspace+'<p class="panel">Sélectionne un championnat ou un open pour gérer ses résultats.</p>';
   if(['desk','general'].includes(adminTab))return workspace;
   const rs=rounds();
