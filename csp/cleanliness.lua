@@ -62,7 +62,7 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.2.3'
+local VERSION = 'GDSP-CLEANLINESS 1.2.4'
 
 local CFG_DEFAULTS = {
   enabled = 1,
@@ -274,8 +274,9 @@ end
 -- Lecture d'une voiture et repère local (avant / droite).
 -------------------------------------------------------------------------------
 local function getCar(idx)
-  if type(ac) ~= 'table' or type(ac.getCar) ~= 'function' then return nil end
-  local ok, c = pcall(ac.getCar, idx)
+  -- Dans CSP, `ac.getCar` est une table appelable (ac.getCar.ordered…), pas une fonction :
+  -- un test de type rendait le script aveugle en jeu.
+  local ok, c = pcall(function() return ac.getCar(idx) end)
   if ok then return c end
   return nil
 end
@@ -1056,18 +1057,20 @@ local function bodyGap(a, b)
   return gap
 end
 
--- En ligne, CSP signale le choc de notre voiture mais laisse `collidedWith` à -1 (journal du
--- 01/01/2027) : l'autre voiture est la plus proche, carrosserie à moins d'1,5 m. Sinon, mur.
-local function signalCollision()
+-- Choc de notre voiture signalé par CSP. L'état lu (`raw` = collidedWith) peut dater de l'image
+-- d'avant : sauf décor (0), l'autre est la voiture désignée si elle est à moins d'1,5 m, sinon la
+-- plus proche.
+local function signalCollision(raw)
   local me, best, gap = getCar(0), nil, nil
   for i = 1, carsCount() - 1 do
     local other = getCar(i)
     local g = me and other and safeField(other, 'isConnected') ~= false and bodyGap(me, other)
     if g and (not gap or g < gap) then best, gap = i, g end
+    if g and i == raw - 1 and g <= 1.5 then best, gap = i, g break end
   end
-  safeLog(best and string.format('choc signalé par CSP, voiture la plus proche : %s à %.2f m', driverName(getCar(best), best), gap)
-    or 'choc signalé par CSP, aucune voiture proche')
-  if best and gap <= 1.5 then recordCollision(0, best, math.max(0, -gap), true) end
+  safeLog(string.format('choc signalé par CSP (collidedWith %d), ', raw)
+    .. (best and string.format('voiture la plus proche : %s à %.2f m', driverName(getCar(best), best), gap) or 'aucune voiture proche'))
+  if raw ~= 0 and best and gap <= 1.5 then recordCollision(0, best, math.max(0, -gap), true) end
 end
 
 local function ensureCollisionHooks()
@@ -1083,10 +1086,10 @@ local function ensureCollisionHooks()
         local c = getCar(carIndex)
         local raw = safeNum(c, 'collidedWith', -1)
         local other = raw - 1
-        if other >= 0 and other < carsCount() and other ~= carIndex then
+        if carIndex == 0 then
+          signalCollision(raw)
+        elseif other >= 0 and other < carsCount() and other ~= carIndex then
           recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
-        elseif carIndex == 0 and raw < 0 then
-          signalCollision()
         end
       end)
     end
