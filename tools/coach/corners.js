@@ -232,7 +232,13 @@ function analyzeCars(cars, intervalMs) {
       brake.push(c.clean.filter(l => l.brake[m]).length * 2 >= c.clean.length ? 1 : 0);
       lift.push(c.clean.filter(l => l.gas[m] < 0.5).length * 2 >= c.clean.length ? 1 : 0);
     }
-    out.push({ name: c.name, laps: c.laps.map(l => Math.round(l.time * 1000)), clean: c.clean.length, corners: per, speed, brake: brake.join(''), lift: lift.join('') });
+    // Le meilleur tour propre, seul, avec les mêmes mesures.
+    const top = c.clean.reduce((a, b) => b.lap.time < a.lap.time ? b : a), trace = pick => { const a = []; for (let m = 0; m <= length; m += TRACE_STEP) a.push(pick(m)); return a; };
+    const one = corners.map((corner, k) => {
+      const a = measure(top, corner, k === corners.length - 1), whole = v => v == null ? null : round(v, 0);
+      return { time: round(a.time, 3), entry: round(a.entry, 3), slow: round(a.slow, 1), exit: round(a.exit, 1), lift: whole(a.lift), full: whole(a.full), braking: a.braked ? 1 : 0, brake: whole(a.brake), braked: a.braked };
+    });
+    out.push({ name: c.name, top: { time: Math.round(top.lap.time * 1000), corners: one, speed: trace(m => round(top.speed[m], 1)), brake: trace(m => top.brake[m] ? 1 : 0).join(''), lift: trace(m => top.gas[m] < 0.5 ? 1 : 0).join('') }, laps: c.laps.map(l => Math.round(l.time * 1000)), clean: c.clean.length, corners: per, speed, brake: brake.join(''), lift: lift.join('') });
   }
   const every = Math.max(1, Math.ceil(length / 500));
   return { length, step: TRACE_STEP, pathStep: every, path: line.filter((_, m) => m % every === 0).map(p => [round(p[0], 1), round(p[1], 1)]), corners, cars: out };
@@ -286,15 +292,18 @@ function createCornerStore({ dir, compute = inWorker, log = console.error }) {
     }
     const key = stamp(st), kept = memory.get(name);
     if (kept?.stamp === key) return { status: 'ready', data: kept };
-    if (failed.get(name) === key) return { status: 'failed' };
+    const broken = failed.get(name) === key;
     try {
       const data = JSON.parse(await fs.promises.readFile(path.join(dir, name + '.corners.json'), 'utf8'));
       if (data.stamp === key) {
+        // Mesures d'avant le choix « meilleur tour » : elles servent pendant qu'on les refait.
+        if (data.cars?.length && !data.cars[0].top) { if (!broken) build(name).catch(() => {}); return { status: 'ready', data }; }
         memory.delete(name); memory.set(name, data);
         if (memory.size > 4) memory.delete(memory.keys().next().value);
         return { status: 'ready', data };
       }
     } catch (_) { /* pas encore calculé, ou illisible : on refait */ }
+    if (broken) return { status: 'failed' };
     build(name).catch(() => {});
     return { status: 'building' };
   }

@@ -9,7 +9,7 @@
  */
 (function(root){
   'use strict';
-  const KEY='gdsp_coach_tab',PART='gdsp_coach_part';
+  const KEY='gdsp_coach_tab',PART='gdsp_coach_part',BASE='gdsp_coach_base';
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num=(n,d=2)=>Number(n).toFixed(d).replace('.',',');
   const sec=(ms,d=2)=>num(ms/1000,d)+' s';
@@ -154,8 +154,8 @@
   }
   const CORNER_NOTES={failed:'le replay de cette course n’a pas pu être lu.',mismatch:'le replay ne correspond pas aux résultats de cette course.',short:'il faut au moins trois tours réguliers dans la course.',unsure:'ta connexion a trop sauté pendant cette course, tes mesures ne sont pas sûres.',alone:'il n’y a personne à qui te comparer sur cette course.',none:'il apparaîtra quand le replay de la course sera sur le site.'};
   function cornerTitle(r){
-    const n=r.cards.length,top=s2(r.cards.reduce((s,c)=>s+c.loss,0));
-    return !n?'Tu es au niveau des meilleurs dans tous les virages.':n===1?`Un virage te coûte ${top} par tour.`:`${n===2?'Deux':'Trois'} virages te coûtent ${top} par tour.`;
+    const n=r.cards.length,top=s2(r.cards.reduce((s,c)=>s+c.loss,0))+(r.isTop?' sur ton meilleur tour':' par tour');
+    return !n?'Tu es au niveau des meilleurs dans tous les virages.':n===1?`Un virage te coûte ${top}.`:`${n===2?'Deux':'Trois'} virages te coûtent ${top}.`;
   }
   function cornerTop(r){
     // Long circuit : seulement les virages les plus coûteux, dans l'ordre du tour.
@@ -166,35 +166,43 @@
   // Mêmes couleurs que les barres de cornerChart (pâle = la couleur à 35 % sur le fond beige).
   const bars=(me,other,text,edge='')=>`<span>${[me,other].filter(Boolean).map(c=>`<i style="background:${c};${edge}"></i>`).join('')}${text}</span>`;
   const cornerCards=r=>r.cards.length?`<div class="coach-key is-wide"><b>Barres sous les courbes :</b>${bars(ME,OTHER,'foncé = frein')}${bars('#d8a792','#a1bdc0','pâle = accélérateur lâché, sans freiner')}${bars('#e9dfc9','','beige = accélère','box-shadow:inset 0 0 0 1px #b9ab8c')}</div><div class="coach-corner-cards">${r.cards.map(cornerCard).join('')}</div>`:'';
+  // Comparer les tours habituels ou les meilleurs tours : le choix vaut pour tout le coach.
+  const wanted=()=>recall(BASE)==='top';
+  const based=r=>r&&r.top&&wanted()?{...r,...r.top,isTop:true}:r;
+  const basePick=r=>r.top?`<div class="coach-pick" role="group" aria-label="Tours comparés">${[['usual','Tour habituel'],['top','Meilleur tour']].map(([k,l])=>`<button type="button" data-coach-base="${k}" aria-pressed="${(k==='top')===!!r.isTop}">${l}</button>`).join('')}</div>`:'';
+  function bindBase(host,draw){
+    for(const b of host.querySelectorAll('[data-coach-base]'))b.addEventListener('click',()=>{const k=b.getAttribute('data-coach-base');remember(BASE,k==='top'?k:'');draw();host.querySelector(`[data-coach-base="${k}"]`)?.focus({preventScroll:true});});
+  }
   /** Essais et qualifs : mesuré par le script du serveur, même si les pilotes n'ont pas roulé ensemble. */
-  function practiceView(p){
-    if(!p||p.status==='none')return '';
-    const head=(title,text)=>`<div class="coach-intro"><div class="coach-eye">Essais et qualifs · ${esc(p.track)}</div><h2>${title}</h2><p>${text}</p></div>`;
+  function practiceView(raw){
+    const p=based(raw);if(!p||p.status==='none')return '';
+    const head=(title,text)=>`<div class="coach-intro"><div class="coach-eye">Essais et qualifs · ${esc(p.track)}</div><h2>${title}</h2><p>${text}</p>${basePick(p)}</div>`;
     const best=`Ton meilleur tour propre : ${lapTime(p.bestLap)}.`;
     if(p.status!=='ready'||!p.corners.length){const left=p.need-p.done;return `<section class="coach-corners">${head(p.status==='short'&&left>0?`Encore ${left} tour${left>1?'s':''} régulier${left>1?'s':''} pour tes premiers conseils`:'Pas encore assez de tours comparables',`${best} Ensuite, le tableau de tes virages s’affiche ici et se met à jour à chaque tour propre.`)}</section>`;}
     const alone=p.field===1,gain=p.bestLap-p.ideal;
     const title=alone?`Il y a ${s2(p.total)} à gagner en répétant tes meilleurs passages.`:cornerTitle(p);
-    const text=alone?`Personne d’autre n’a encore assez de tours propres ici avec ta voiture. En attendant, tes ${p.laps} tours réguliers sont comparés à ton meilleur passage dans chaque virage.`:`Tes ${p.laps} tours réguliers sont comparés au plus rapide des ${p.field} pilotes dans chaque virage, même si vous n’avez pas roulé ensemble. En tout, il y a ${s2(p.total)} à gagner par tour.`;
+    const text=p.isTop?(alone?`Personne d’autre n’a encore assez de tours propres ici avec ta voiture. En attendant, ton meilleur tour est comparé à ton meilleur passage dans chaque virage.`:`Ton meilleur tour propre (${lapTime(p.time)}) est comparé au meilleur tour des ${p.field-1===1?'autres, ici un seul pilote':`${p.field-1} autres pilotes`}, virage par virage. En tout, il y a ${s2(p.total)} à gagner sur ce tour.`):alone?`Personne d’autre n’a encore assez de tours propres ici avec ta voiture. En attendant, tes ${p.laps} tours réguliers sont comparés à ton meilleur passage dans chaque virage.`:`Tes ${p.laps} tours réguliers sont comparés au plus rapide des ${p.field} pilotes dans chaque virage, même si vous n’avez pas roulé ensemble. En tout, il y a ${s2(p.total)} à gagner par tour.`;
     return `<section class="coach-corners" data-coach-best>${head(title,text)}${cornerTop(p)}${cornerCards(p)}<section class="coach-ideal"><div><div class="coach-eye">Ton tour idéal par virage</div><strong>${lapTime(p.ideal)}</strong></div><p>C’est ton meilleur passage dans chaque virage, mis bout à bout. ${best}${gain>=50?` Tu as donc déjà ${sec(gain)} de mieux dans les mains.`:''}</p></section><p class="coach-note">Mesuré sur les tours propres roulés en essais ou en qualifs avec le bandeau « gdspcoach ok ». Les numéros suivent l’ordre du tour.</p></section>`;
   }
   const near=v=>Math.abs(v)<.005,signed=v=>near(v)?'0,00':(v>0?'+':'−')+num(Math.abs(v));
   /** Le pilote face à chacun des autres pilotes qui ont des tours sur ce circuit. */
   function rivalsView(p,index){
-    const all=p.rivals||[],mine=all.findIndex(x=>x.me),o=all[index];
+    const all=p.rivals||[],mine=all.findIndex(x=>x.me),o=based(all[index]);
     if(all.length<2||mine<0||!o||o.me)return '';
+    const gap=x=>(o.isTop?all[mine].best-x.best:all[mine].usual-x.usual)/1000;
     const max=Math.max(...o.delta.map(Math.abs),.05),lost=o.delta.filter(d=>d>=.005).reduce((a,b)=>a+b,0),won=-o.delta.filter(d=>d<=-.005).reduce((a,b)=>a+b,0),net=lost-won,name=esc(o.name);
-    const rows=all.map((x,i)=>`<li><button type="button" ${x.me?'disabled class="is-me"':`data-coach-rival="${i}" aria-pressed="${i===index}"`}><b>${i+1}</b><span class="is-who">${x.me?'Toi':esc(x.name)}<small>${x.laps} tours réguliers</small></span><span class="is-best"><small>Meilleur tour</small>${lapTime(x.best)}</span><span class="is-usual"><small>Tour habituel</small>${lapTime(x.usual)}</span><b class="is-gap">${x.me?'':signed((all[mine].usual-x.usual)/1000)+' s'}</b></button></li>`).join('');
+    const rows=all.map((x,i)=>`<li><button type="button" ${x.me?'disabled class="is-me"':`data-coach-rival="${i}" aria-pressed="${i===index}"`}><b>${i+1}</b><span class="is-who">${x.me?'Toi':esc(x.name)}<small>${x.laps} tours réguliers</small></span><span class="is-best"><small>Meilleur tour</small>${lapTime(x.best)}</span><span class="is-usual"><small>Tour habituel</small>${lapTime(x.usual)}</span><b class="is-gap">${x.me?'':signed(gap(x))+' s'}</b></button></li>`).join('');
     const bars=o.delta.map((d,i)=>`<li><b>${i+1}</b><i><span class="${d>0?'is-lost':'is-won'}" style="width:${(Math.abs(d)/max*50).toFixed(1)}%"></span></i><em class="${near(d)?'':d>0?'is-lost':'is-won'}">${near(d)?'égalité':signed(d)+' s'}</em></li>`).join('');
-    const verdict=net>=.005?`Tu perds ${s2(net)} par tour face à ${name}.`:net<=-.005?`Tu gagnes ${s2(-net)} par tour sur ${name}.`:`Tu es au même niveau que ${name}.`;
+    const verdict=net>=.005?`Tu perds ${s2(net)} ${o.isTop?'sur vos meilleurs tours':'par tour'} face à ${name}.`:net<=-.005?`Tu gagnes ${s2(-net)} ${o.isTop?'sur vos meilleurs tours':'par tour'} sur ${name}.`:`Tu es au même niveau que ${name}.`;
     return `<section class="coach-corners"><div class="coach-intro"><div class="coach-eye">Face aux autres pilotes</div><h2>${p.capped?`Toi et les ${all.length-1} pilotes les plus rapides.`:`Tu es ${ordinal(mine+1)} sur ${all.length} pilotes.`}</h2><p>Les pilotes qui ont au moins 3 tours réguliers ici avec la même voiture, classés par meilleur tour. Touche un pilote pour te comparer à lui.</p></div>
-      <div class="coach-duel"><section class="coach-panel"><h3>Les pilotes</h3><ol class="coach-rivals">${rows}</ol><small>À droite : ton tour habituel moins le sien. Avec un +, il est plus rapide que toi.</small></section>
+      <div class="coach-duel"><section class="coach-panel"><h3>Les pilotes</h3><ol class="coach-rivals">${rows}</ol><small>À droite : ton ${o.isTop?'meilleur tour':'tour habituel'} moins le sien. Avec un +, il est plus rapide que toi.</small></section>
       <section class="coach-panel" data-coach-duel><h3>Toi et ${name}</h3><p>${verdict}${won>=.005&&lost>=.005?` Tu reprends ${s2(won)} dans certains virages et tu en perds ${num(lost)} dans d’autres.`:''}</p><div class="coach-axis"><span>tu es devant</span><span>tu es derrière</span></div><ol class="coach-versus">${bars}</ol></section></div>
       ${o.cards.length?`<h3 class="coach-where">Où ${name} te bat le plus</h3>${cornerCards(o)}`:`<p class="coach-note">${name} ne te bat nettement dans aucun virage.</p>`}</section>`;
   }
   function bindRivals(host,p){
     const all=p.rivals||[],mine=all.findIndex(x=>x.me);
     const draw=(index,touched)=>{
-      host.innerHTML=rivalsView(p,index);bindCards(host,all[index]?.cards||[]);
+      host.innerHTML=rivalsView(p,index);bindCards(host,based(all[index])?.cards||[]);
       for(const b of host.querySelectorAll('[data-coach-rival]'))b.addEventListener('click',()=>draw(Number(b.getAttribute('data-coach-rival')),true));
       if(!touched)return;
       host.querySelector(`[data-coach-rival="${index}"]`).focus({preventScroll:true});
@@ -207,12 +215,12 @@
   function cornersView(races,course){
     const ready=(races||[]).filter(r=>r.status==='ready');
     if(!ready.length){const why=(races||[]).map(r=>r.status).find(s=>s!=='none')||'none';return `<p class="coach-note"><b>Virage par virage :</b> ${CORNER_NOTES[why]||CORNER_NOTES.failed}</p>`;}
-    const r=ready.find(x=>x.course===course)||ready[ready.length-1];
-    const pick=ready.length>1?`<div class="coach-pick" role="group" aria-label="Choisir la course">${ready.map(x=>`<button type="button" data-corner-race="${x.course}" aria-pressed="${x===r}">Course ${x.course}</button>`).join('')}</div>`:'';
+    const chosen=ready.find(x=>x.course===course)||ready[ready.length-1],r=based(chosen);
+    const pick=ready.length>1?`<div class="coach-pick" role="group" aria-label="Choisir la course">${ready.map(x=>`<button type="button" data-corner-race="${x.course}" aria-pressed="${x===chosen}">Course ${x.course}</button>`).join('')}</div>`:'';
     const gain=r.bestLap==null?0:r.bestLap-r.ideal;
     const ideal=r.bestLap==null?'':`<section class="coach-ideal"><div><div class="coach-eye">Ton tour idéal par virage</div><strong>${lapTime(r.ideal)}</strong></div><p>C’est ton meilleur passage dans chaque virage, mis bout à bout. C’est plus précis que par secteur. Ton meilleur tour de la course est ${lapTime(r.bestLap)}.${gain>=50?` Tu as donc déjà ${sec(gain)} de mieux dans les mains.`:''}</p></section>`;
     const out=r.unsure.length?` ${esc(r.unsure.join(', '))} : pas de comparaison, la connexion rend les mesures peu sûres.`:'';
-    return `<section class="coach-corners"><div class="coach-intro"><div class="coach-eye">Virage par virage · course ${r.course}</div><h2>${cornerTitle(r)}</h2><p>Sur tes ${r.laps} tours réguliers, tu es comparé au pilote le plus rapide de chaque virage. En tout, il y a ${s2(r.total)} à gagner par tour.</p>${pick}</div>
+    return `<section class="coach-corners"><div class="coach-intro"><div class="coach-eye">Virage par virage · course ${r.course}</div><h2>${cornerTitle(r)}</h2><p>${r.isTop?`Ton meilleur tour propre (${lapTime(r.time)}) est comparé au meilleur tour des autres, virage par virage. En tout, il y a ${s2(r.total)} à gagner sur ce tour. Un seul tour peut tromper : pour tes habitudes, regarde « Tour habituel ».`:`Sur tes ${r.laps} tours réguliers, tu es comparé au pilote le plus rapide de chaque virage. En tout, il y a ${s2(r.total)} à gagner par tour.`}</p>${pick}${basePick(r)}</div>
       ${cornerTop(r)}${cornerCards(r)}${ideal}
       <p class="coach-note">Mesuré dans le replay de la course. Les numéros suivent l’ordre du tour et peuvent différer des noms officiels. En ligne, le jeu dit si un pilote freine, pas avec quelle force.${out}</p></section>`;
   }
@@ -233,7 +241,7 @@
       host.innerHTML=cornersView(races,course);
       const ready=races.filter(r=>r.status==='ready'),r=ready.find(x=>x.course===course)||ready[ready.length-1];
       for(const b of host.querySelectorAll('[data-corner-race]'))b.addEventListener('click',()=>{const n=Number(b.getAttribute('data-corner-race'));draw(n);host.querySelector(`[data-corner-race="${n}"]`)?.focus();});
-      bindCards(host,r?.cards||[]);
+      bindCards(host,based(r)?.cards||[]);bindBase(host,()=>draw(course));
     };
     draw();
   }
@@ -276,7 +284,7 @@
           if(!j.authenticated)return load();
           if(!j.races.some(x=>x.status==='building')){
             // Sans replay, les essais de cette manche servent de virage par virage.
-            if(!j.races.some(x=>x.status==='ready')&&practice?.status==='ready'){host.innerHTML=practiceView(practice)+'<div data-coach-rivals></div>';bindPractice(host,practice);return;}
+            if(!j.races.some(x=>x.status==='ready')&&practice?.status==='ready'){const draw=()=>{host.innerHTML=practiceView(practice)+'<div data-coach-rivals></div>';bindPractice(host,practice,draw);};draw();return;}
             return bindCorners(host,j.races);
           }
           host.innerHTML='<p class="coach-note" role="status"><b>Virage par virage :</b> le coach lit le replay de ta course…</p>';
@@ -285,9 +293,10 @@
       }
       host.innerHTML='<p class="coach-note"><b>Virage par virage :</b> le calcul est long. Reviens dans quelques minutes.</p>';
     }
-    function bindPractice(host,p){
+    function bindPractice(host,p,draw){
       const best=host.querySelector('[data-coach-best]'),rivals=host.querySelector('[data-coach-rivals]');
-      if(best)bindCards(best,p.cards||[]);
+      if(best)bindCards(best,based(p).cards||[]);
+      bindBase(host,draw);
       if(rivals)bindRivals(rivals,p);
     }
     const PARTS=[['next','Manche à venir'],['last','Manche précédente'],['general','En général'],['history','Historique']];
@@ -304,7 +313,7 @@
           try{j=await get('practice');}catch(e){if(still())view.insertAdjacentHTML('beforeend',`<p class="coach-note">${esc(e.message)}</p>`);return;}
           if(!still())return;
           if(!j.authenticated)return load();
-          view.innerHTML=nextView(me.coach,j.practice);bindPractice(view,j.practice);
+          const draw=()=>{view.innerHTML=nextView(me.coach,j.practice);bindPractice(view,j.practice,draw);};draw();
         }else if(name==='last'||key){
           if(me.coach.empty){view.innerHTML=NO_RACE;return;}
           wait('Le coach ouvre ce bilan…');
