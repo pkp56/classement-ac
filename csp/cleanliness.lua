@@ -62,12 +62,13 @@
 --     protégée par `pcall` dans `cleanliness-scores.json` lorsque l'hôte Lua
 --     expose `io.open` (ignorée proprement dans le bac à sable client CSP).
 
-local VERSION = 'GDSP-CLEANLINESS 1.2.2'
+local VERSION = 'GDSP-CLEANLINESS 1.2.3'
 
 local CFG_DEFAULTS = {
   enabled = 1,
   minDepth = 0.015,            -- profondeur minimale de pénétration (m)
   detectOverlap = 1,           -- repère aussi les contacts d'après la position des voitures
+  minSignalKmh = 4,            -- même seuil quand CSP signale lui-même le choc (km/h)
   minRelSpeedKmh = 10,         -- vitesse relative minimale (km/h)
   pairCooldownSec = 4.0,       -- anti-rebond par paire de voitures (s)
   evalWindowSec = 1.2,         -- fenêtre post-impact pour observer une sortie forcée (s)
@@ -579,6 +580,7 @@ end
 local SEVERITY = { light = 'contact léger', medium = 'contact moyen', heavy = 'contact lourd' }
 
 local function emitVerdict(verdict)
+  if verdict.status == 'ignored' then safeLog('contact écarté : ' .. tostring(verdict.reason)) end
   state.verdicts[#state.verdicts + 1] = verdict
   local severity = SEVERITY[verdict.severity] or 'contact'
   if verdict.status == 'fault' and verdict.review then
@@ -674,10 +676,11 @@ local function judgeCollision(snapA, snapB, depth, after)
   -- Au moment du signal, le choc a souvent déjà égalisé les vitesses : celle d'avant compte aussi.
   local relSpeedKmh = math.max(vecLen(relVel) * 3.6, after and after.impactKmh or 0)
   local d = tonumber(depth) or 0
-  if d < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then
+  local confirmed = after and after.confirmed
+  if not confirmed and d < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then
     return { status = 'ignored', reason = 'light_contact', relSpeedKmh = relSpeedKmh, depth = d }
   end
-  if relSpeedKmh < cfg.minRelSpeedKmh * 0.6 then
+  if relSpeedKmh < (confirmed and cfg.minSignalKmh or cfg.minRelSpeedKmh * 0.6) then
     return { status = 'ignored', reason = 'very_low_rel_speed', relSpeedKmh = relSpeedKmh, depth = d }
   end
 
@@ -959,7 +962,7 @@ local function startFollow(v)
   }
 end
 
-local function recordCollision(idxA, idxB, depthHint)
+local function recordCollision(idxA, idxB, depthHint, confirmed)
   if cfg.enabled ~= 1 then return end
   if idxA == nil or idxB == nil or idxA < 0 or idxB < 0 or idxA == idxB then return end
   local key = pairKey(idxA, idxB)
@@ -982,7 +985,10 @@ local function recordCollision(idxA, idxB, depthHint)
   local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
   local impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0
   local relSpeedKmh = math.max(vecLen(vecSub(snapA.vel, snapB.vel)) * 3.6, impactKmh)
-  if depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then return end
+  if relSpeedKmh < cfg.minSignalKmh or not confirmed and depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then
+    if confirmed then safeLog(string.format('frôlement %s / %s ignoré, %.0f km/h', snapA.name, snapB.name, relSpeedKmh)) end
+    return
+  end
 
   state.pairCooldown[key] = state.now
   net.contacts = net.contacts + 1
@@ -990,6 +996,7 @@ local function recordCollision(idxA, idxB, depthHint)
   local context = {
     overtaker = findOvertaker(idxA, idxB),
     impactKmh = impactKmh,
+    confirmed = confirmed,
     speeds = { [idxA] = beforeA and beforeA.speedKmh, [idxB] = beforeB and beforeB.speedKmh },
   }
   for _, i in ipairs({ idxA, idxB }) do
@@ -1023,28 +1030,6 @@ local function recordCollision(idxA, idxB, depthHint)
   }
 end
 
-local function ensureCollisionHooks()
-  if type(ac) ~= 'table' or type(ac.onCarCollision) ~= 'function' then return end
-  local n = carsCount()
-  for i = 0, n - 1 do
-    if not state.hookedCars[i] then
-      state.hookedCars[i] = true
-      local carIndex = i
-      -- CSP donne au rappel l'indice de la voiture écoutée, pas celui de l'autre : l'autre se lit
-      -- dans `collidedWith` (-1 = aucun contact, 0 = décor, rail ou mur, sinon indice + 1).
-      pcall(ac.onCarCollision, carIndex, function()
-        local c = getCar(carIndex)
-        local raw = safeNum(c, 'collidedWith', -1)
-        local other = raw - 1
-        if carIndex == 0 then safeLog(string.format('choc signalé par CSP : collidedWith %d, %.3f m', raw, safeNum(c, 'collisionDepth', 0))) end
-        if other >= 0 and other < carsCount() and other ~= carIndex then
-          recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
-        end
-      end)
-    end
-  end
-end
-
 -- Écart entre deux voitures vues de dessus (m), négatif si elles se chevauchent.
 local function bodyGap(a, b)
   local pa, pb = safeVec(a, 'position'), safeVec(b, 'position')
@@ -1070,6 +1055,43 @@ local function bodyGap(a, b)
     end
   end
   return gap
+end
+
+-- En ligne, CSP signale le choc de notre voiture mais laisse `collidedWith` à -1 (journal du
+-- 01/01/2027) : l'autre voiture est la plus proche, carrosserie à moins d'un mètre. Sinon, mur.
+local function signalCollision()
+  local me, best, gap = getCar(0), nil, nil
+  for i = 1, carsCount() - 1 do
+    local other = getCar(i)
+    local g = me and other and safeField(other, 'isConnected') ~= false and bodyGap(me, other)
+    if g and (not gap or g < gap) then best, gap = i, g end
+  end
+  safeLog(best and string.format('choc signalé par CSP, voiture la plus proche : %s à %.2f m', driverName(getCar(best), best), gap)
+    or 'choc signalé par CSP, aucune voiture proche')
+  if best and gap <= 1 then recordCollision(0, best, math.max(0, -gap), true) end
+end
+
+local function ensureCollisionHooks()
+  if type(ac) ~= 'table' or type(ac.onCarCollision) ~= 'function' then return end
+  local n = carsCount()
+  for i = 0, n - 1 do
+    if not state.hookedCars[i] then
+      state.hookedCars[i] = true
+      local carIndex = i
+      -- CSP donne au rappel l'indice de la voiture écoutée, pas celui de l'autre : l'autre se lit
+      -- dans `collidedWith` (-1 = aucun contact, 0 = décor, rail ou mur, sinon indice + 1).
+      pcall(ac.onCarCollision, carIndex, function()
+        local c = getCar(carIndex)
+        local raw = safeNum(c, 'collidedWith', -1)
+        local other = raw - 1
+        if other >= 0 and other < carsCount() and other ~= carIndex then
+          recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
+        elseif carIndex == 0 and raw < 0 and cfg.detectOverlap == 1 then
+          signalCollision()
+        end
+      end)
+    end
+  end
 end
 
 -- Contact de notre voiture d'après les positions, sans dépendre du signal de CSP : les
@@ -1317,6 +1339,7 @@ local function flushPending()
         bForcedOff = p.bForcedOff,
         overtaker = p.context.overtaker,
         impactKmh = p.context.impactKmh,
+        confirmed = p.context.confirmed,
         speeds = p.context.speeds,
       })
       v.sessionTimeMs = p.sessionTimeMs

@@ -372,6 +372,17 @@ test('Propreté 1.2.2 : contact trouvé par la position quand CSP ne signale rie
   assert.equal(run(0, 'CARS[1].position.y = 6').length, 0, 'pont');
 });
 
+test('Propreté 1.2.3 : choc signalé par CSP sans dire avec qui, comme en ligne', () => {
+  // P0 est à `gap` m derrière P1 et `dv` km/h plus vite ; CSP appelle le rappel, collidedWith reste à -1.
+  const run = (gap, dv) => scene(`
+    PUT(1, 0, 100 + t * 25, 90) PUT(0, 0, 100 + t * 25 - 4.1 - ${gap}, 90 + ${dv})`,
+  'C.cfg.detectOverlap = 1 RUN(2) CBS[0](-2) RUN(2)').posts.filter(p => p.status);
+  const [hit] = run(0.3, 6);
+  assert.deepEqual([hit.aggressor, hit.victim, hit.severity], ['P0', 'P1', 'light']);
+  assert.equal(run(0.3, 2).length, 0, 'frôlement à la même vitesse');
+  assert.equal(run(2, 30).length, 0, 'mur : aucune voiture assez proche');
+});
+
 test('Propreté 1.2 : détail du contact et place rendue, reprise ou gardée', () => {
   // P1 tape P0 à t = 5, passe devant, puis roule à `after` km/h ; P0 repart à 90 km/h.
   const race = (after, o = '{ gas = 0 }', p0 = 90) => scene(`
