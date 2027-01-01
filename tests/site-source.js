@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 function readSiteSource() {
   return fs.readFileSync(path.join(root, 'site.js'), 'utf8') + '\n'
     + fs.readFileSync(path.join(root, 'assets', 'site-admin.js'), 'utf8') + '\n'
-    + fs.readFileSync(path.join(root, 'assets', 'incident-cards.js'), 'utf8');
+    + fs.readFileSync(path.join(root, 'assets', 'incident-cards.js'), 'utf8') + '\n'
+    + fs.readFileSync(path.join(root, 'assets', 'results-agent.js'), 'utf8');
 }
 module.exports = { readSiteSource };

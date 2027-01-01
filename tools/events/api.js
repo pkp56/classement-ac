@@ -365,6 +365,23 @@ class EventStore {
     );
     return rows[0] || null;
   }
+  /** Événements liés à AssettoHosting, sans leurs données lourdes (images, tours). */
+  async resultsAgentTargets() {
+    const { rows } = await this.pool.query(
+      `SELECT slug, name, data->>'ahServer' AS server, data->>'ahUuid' AS uuid,
+              data->'qualifyingWindow' AS "qualifyingWindow",
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object('date', s->'date', 'type', s->'type')), '[]'::jsonb)
+                 FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(data->'sessions') = 'array' THEN data->'sessions' ELSE '[]'::jsonb END
+                 ) AS s) AS sessions
+         FROM gdsp_events
+        WHERE kind <> 'archive' AND name <> '[DELETED]'
+          AND COALESCE(points_config->>'_deleted', data->>'_deleted', 'false') = 'false'
+          AND COALESCE(data->>'ahServer', '') <> '' AND COALESCE(data->>'ahUuid', '') <> ''
+        ORDER BY slug`
+    );
+    return rows;
+  }
   async linkAssettoHosting(slug, server, uuid, user) {
     const { rows } = await this.pool.query(
       `UPDATE gdsp_events SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb,

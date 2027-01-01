@@ -47,7 +47,7 @@ require('./tools/lib/admin-session').mountAdminSession(app,{source:()=>eventsSou
 app.use((req, res, next) => {
   let publicPath;
   try{publicPath=decodeURIComponent(req.path).replace(/\\/g,'/')}catch(e){return res.status(400).json({error:'URL invalide.'});}
-  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|live-history|mobile-updates|cm-missing-content|round-polls|setups)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
+  if (FORBIDDEN.test(publicPath)||/(^|\/)\.|^\/tools(?:\/|$)|^\/data\/(?:global-exclusions|global-drivers|layout-settings|telemetry-store|cleanliness-advisory|coach-laps|commission-store|ah-practice|results-agent|live-history|mobile-updates|cm-missing-content|round-polls|setups)(?:\.|\/|$)|\.(?:bak|log|sql|sqlite|db|pem|key|pfx)$/i.test(publicPath)) return res.sendStatus(404);
   next();
 });
 
@@ -1890,6 +1890,15 @@ app.get('/telemetry.html',(req,res)=>res.redirect(301,'/telemetry'+(req.original
 // de code.
 if(eventsSource()==='local'){
   eventsApi.mountEventRoutes(app,{getStore:getEventsStore,authorizeAhServer:server=>ahClient.authorize(server,true)});
+  // Agent résultats : repère les nouvelles sessions, ne publie jamais seul.
+  const resultsAgent=require('./tools/results-agent');
+  const agent=resultsAgent.createResultsAgent({
+    getTargets:async()=>{const store=await getEventsStore();if(!store)throw new Error('base non configurée');return store.resultsAgentTargets();},
+    fetchChampionship:(server,uuid)=>{ahClient.authorize(server,true);return ahFetchChampionship(server.replace(/\/+$/,''),uuid,{refresh:true});},
+    file:process.env.RESULTS_AGENT_FILE?path.resolve(process.env.RESULTS_AGENT_FILE):path.join(ROOT,'data','results-agent.json')
+  });
+  resultsAgent.mountResultsAgent(app,{agent,verifyAdminDetail});
+  agent.start(resultsAgent.intervalMinutes(process.env.RESULTS_AGENT_INTERVAL_MIN));
 }
 
 // Catalogue et import des mods du PC hébergeant Node : lecture seule, administrateurs.

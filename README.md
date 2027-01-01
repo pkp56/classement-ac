@@ -26,6 +26,13 @@ Voir [LOT1-FIABILITE-SECURITE.md](LOT1-FIABILITE-SECURITE.md) pour l'installatio
 - L'état est lu sur le site (`/api/admin/videos`, `/api/replays`, `/api/commission/overview`). Seule la publication Discord, que le site ne voit pas, se coche à la main ; la case est gardée dans le navigateur (`localStorage`).
 - Les dates du calendrier déjà passées sans résultats apparaissent aussi (« à importer »), pour commencer par l'import.
 
+## Administration : agent résultats
+
+- **Administration → Actions rapides → Agent résultats** : le serveur relit toutes les 15 min (`RESULTS_AGENT_INTERVAL_MIN`, 0 = manuel) les championnats AssettoHosting **liés** aux événements non archivés et liste les qualifications et courses terminées pas encore importées. PRACTICE et noms contenant « test » sont ignorés.
+- **Préparer le brouillon** : anomalies, classement avant / après et résumé à copier, avec les mêmes fonctions que l'import manuel et le classement public. **Rien n'est enregistré avant « Publier »**.
+- La publication est bloquée si elle décalait des pénalités déjà saisies. « Publications récentes → Annuler » retire les sessions ajoutées.
+- État : `data/results-agent.json` (privé, hors Git). Code : `tools/results-agent/`, `assets/results-agent.js`. Aucune IA ni clé API.
+
 ## Commission de course : délais et modèles de décision
 
 - **Délai de réclamation** (48 h par défaut) : un pilote peut déposer une réclamation jusqu'à 48 h après le départ de la dernière session de la manche. Passé ce délai, la session est grisée dans le formulaire et le serveur refuse le dépôt (400 avec la date limite). Les commissaires peuvent toujours ouvrir un dossier d'office.
