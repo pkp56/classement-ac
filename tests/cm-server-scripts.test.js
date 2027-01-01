@@ -233,7 +233,6 @@ function contact(drive, { hit = 5, before = '' } = {}) {
     }`;
   const run = `
     local C, T = __GDSP_CLEANLINESS__, 0
-    C.cfg.detectOverlap = 0 -- le choc est donné par le signal de CSP simulé
     local function DRIVE(t) PUT(2, 0, -500, 0) ${drive} end
     local function RUN(sec) for _ = 1, math.floor(sec * 60 + 0.5) do T = T + 1 / 60 DRIVE(T) script.update(1 / 60) end end
     ${before || `RUN(${hit})`}
@@ -323,7 +322,6 @@ function scene(drive, run) {
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end }`;
   const code = `
     local C, T = __GDSP_CLEANLINESS__, 0
-    C.cfg.detectOverlap = 0 -- le choc est donné par le signal de CSP simulé
     local function DRIVE(t) ${drive} end
     local function RUN(sec) for _ = 1, math.floor(sec * 60 + 0.5) do T = T + 1 / 60 DRIVE(T) script.update(1 / 60) end end
     ${run}
@@ -357,19 +355,17 @@ test('Propreté 1.2.1 : relevé renvoyé quand la première forme d’envoi rest
   assert.equal(scene(drive, online(0)).chats, 1);
 });
 
-test('Propreté 1.2.2 : contact trouvé par la position quand CSP ne signale rien', () => {
-  // P1 rattrape P0 de 30 km/h et reste collé après le choc ; dx = écart latéral.
-  const run = (dx, more = '') => scene(`
-    local gap = math.max(4.05, 20 - t * 8.33)
-    local v1 = gap > 4.05 and 120 or 90
-    PUT(1, 0, 100 + t * 25, 90) PUT(0, ${dx}, 100 + t * 25 - gap, v1)
-    ${more}`, 'C.cfg.detectOverlap = 1 RUN(5)').posts.filter(p => p.status);
-  const [hit, ...rest] = run(0);
-  assert.equal(rest.length, 0);
-  assert.deepEqual([hit.status, hit.aggressor, hit.reason, Math.round(hit.relSpeedKmh)], ['fault', 'P0', 'rear_end', 30]);
-  assert.equal(run(3).length, 0, 'une voiture à côté, sans se toucher');
-  assert.equal(run(0, 'CARS[1].isInPitlane = true').length, 0, 'stands ignorés');
-  assert.equal(run(0, 'CARS[1].position.y = 6').length, 0, 'pont');
+test('Propreté 1.2.3 : choc signalé par CSP sans dire avec qui, comme en ligne', () => {
+  // P0 est à `gap` m derrière P1 et `dv` km/h plus vite ; CSP appelle le rappel, collidedWith reste à -1.
+  const run = (gap, dv) => scene(`
+    PUT(1, 0, 100 + t * 25, 90) PUT(0, 0, 100 + t * 25 - 4.1 - ${gap}, 90 + ${dv})`,
+  'RUN(2) CBS[0](-2) RUN(2)').posts.filter(p => p.status);
+  const [hit] = run(0.3, 6);
+  assert.deepEqual([hit.aggressor, hit.victim, hit.severity], ['P0', 'P1', 'light']);
+  assert.equal(run(0.3, 2).length, 0, 'frôlement à la même vitesse');
+  assert.equal(run(2, 30).length, 0, 'mur : aucune voiture assez proche');
+  const near = more => scene(`PUT(1, 0, 104.4, 90) PUT(0, 0, 100, 110) ${more}`, 'RUN(2) CBS[0](-2) RUN(2)').posts.filter(p => p.status).length;
+  assert.deepEqual([near(''), near('CARS[1].position.y = 6'), near('CARS[1].isInPitlane = true')], [1, 0, 0], 'pont et stands ignorés');
 });
 
 test('Propreté 1.2 : détail du contact et place rendue, reprise ou gardée', () => {
