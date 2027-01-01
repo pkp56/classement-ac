@@ -1,7 +1,7 @@
 'use strict';
 // Agent replays : un petit programme sur le PC de jeu envoie ici les .acreplay.
-// Il s'authentifie avec une clé dédiée (pas le mot de passe admin) qui ne permet que
-// deux choses : lire la liste des courses publiées et déposer un replay.
+// Il s'authentifie avec une clé dédiée (pas le mot de passe admin) qui ne permet que de
+// lire la liste des courses publiées et de déposer le replay ou la vidéo d'une course.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -40,7 +40,7 @@ function createKeyStore(file) {
 }
 
 // Mêmes numéros que le site : manche = rang de la date, course = rang dans la manche.
-function publishedRaces(event, files = new Set()) {
+function publishedRaces(event, files = new Set(), videos = new Set()) {
   const days = new Map();
   for (const s of Array.isArray(event.sessions) ? event.sessions : []) {
     if (!s || !s.date) continue;
@@ -56,13 +56,14 @@ function publishedRaces(event, files = new Set()) {
       const end = seconds(s.lastLap) || Math.round(saved);
       const name = `${event.slug}-m${i + 1}-course-${n + 1}.acreplay`;
       out.push({ slug: event.slug, event: event.name, round: i + 1, course: n + 1, track: String(s.track || ''), layout: String(s.trackConfig || ''),
-        start: seconds(s.raceStart), end, pilots: (Array.isArray(s.pilots) ? s.pilots : []).map(String), name, onSite: files.has(name) });
+        start: seconds(s.raceStart), end, pilots: (Array.isArray(s.pilots) ? s.pilots : []).map(String), name, onSite: files.has(name),
+        videoOnSite: videos.has(name.replace(/\.acreplay$/, '.mp4')) });
     });
   });
   return out;
 }
 
-function mountReplayAgent(app, { keys, getEvents, verifyAdmin, dir, maxBytes, uploadsEnabled, onStored = () => {} }) {
+function mountReplayAgent(app, { keys, getEvents, verifyAdmin, dir, maxBytes, uploadsEnabled, onStored = () => {}, videoDir = null, videoMaxBytes = 0 }) {
   const fail = (res, status, error, code) => res.status(status).json(code ? { error, code } : { error });
   const admin = handler => async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -81,26 +82,28 @@ function mountReplayAgent(app, { keys, getEvents, verifyAdmin, dir, maxBytes, up
   app.get('/api/agent/races', agent, async (_req, res) => {
     try {
       const files = new Set(await fs.promises.readdir(dir).catch(() => []));
-      const races = (await getEvents()).flatMap(ev => publishedRaces(ev, files));
-      res.json({ uploadsEnabled: uploadsEnabled(), maxBytes, races });
+      const videos = new Set(videoDir ? await fs.promises.readdir(videoDir).catch(() => []) : []);
+      const races = (await getEvents()).flatMap(ev => publishedRaces(ev, files, videos));
+      res.json({ uploadsEnabled: uploadsEnabled(), maxBytes, videoMaxBytes, races });
     } catch (e) { console.error('agent replays :', e.message); fail(res, 503, 'Liste des courses indisponible.'); }
   });
 
-  app.put('/api/agent/replay', agent, async (req, res) => {
+  // Même dépôt pour les deux fichiers d'une course ; seuls le dossier, le plafond et l'extension changent.
+  const deposit = ({ dir, maxBytes, ext, label, allowed = () => true, onStored = () => {} }) => async (req, res) => {
     const slug = String(req.query.slug || ''), round = Number(req.query.round), course = Number(req.query.course);
     const expected = String(req.get('X-Content-SHA256') || ''), size = Number(req.get('Content-Length'));
     // Le refus part sans lire le corps : fermer la connexion évite de recevoir 800 Mo pour rien.
     const refuse = (...a) => { res.set('Connection', 'close'); return fail(res, ...a); };
     if (!SLUG.test(slug) || !Number.isInteger(round) || round < 1 || round > 99 || !Number.isInteger(course) || course < 1 || course > 10 || !/^[0-9a-f]{64}$/.test(expected) || !(size > 0)) return refuse(400, 'Envoi invalide.');
-    if (!uploadsEnabled()) return refuse(409, 'Les nouveaux envois de replays sont désactivés sur la page Replays du site.', 'uploads-disabled');
-    if (size > maxBytes) return refuse(413, 'Replay trop volumineux pour le site.');
-    const name = `${slug}-m${round}-course-${course}.acreplay`, target = path.join(dir, name);
+    if (!allowed()) return refuse(409, 'Les nouveaux envois de replays sont désactivés sur la page Replays du site.', 'uploads-disabled');
+    if (size > maxBytes) return refuse(413, `${label} : fichier trop volumineux pour le site.`);
+    const race = `${slug}-m${round}-course-${course}`, name = race + ext, target = path.join(dir, name);
     const temp = path.join(dir, `.agent-${crypto.randomUUID()}.tmp`);
     try {
-      const known = (await getEvents()).flatMap(ev => publishedRaces(ev)).some(r => r.name === name);
+      const known = (await getEvents()).flatMap(ev => publishedRaces(ev)).some(r => r.name === race + '.acreplay');
       if (!known) return refuse(404, 'Cette course n’est pas publiée sur le site.');
       const old = await fs.promises.lstat(target).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
-      if (old && (!old.isFile() || req.query.replace !== '1')) return refuse(409, 'Un replay existe déjà pour cette course.', 'exists');
+      if (old && (!old.isFile() || req.query.replace !== '1')) return refuse(409, `${label} : un fichier existe déjà pour cette course.`, 'exists');
       await fs.promises.mkdir(dir, { recursive: true });
       const hash = crypto.createHash('sha256');
       let received = 0;
@@ -113,15 +116,25 @@ function mountReplayAgent(app, { keys, getEvents, verifyAdmin, dir, maxBytes, up
         await fs.promises.rm(temp, { force: true });
         return fail(res, 422, 'Le fichier reçu est abîmé. Relance l’envoi.', 'bad-hash');
       }
+      if (ext === '.mp4') {
+        const fd = await fs.promises.open(temp), head = Buffer.alloc(8);
+        try { await fd.read(head, 0, 8, 0); } finally { await fd.close(); }
+        if (head.toString('latin1', 4, 8) !== 'ftyp') {
+          await fs.promises.rm(temp, { force: true });
+          return fail(res, 400, 'Ce fichier n’est pas une vidéo MP4.');
+        }
+      }
       await fs.promises.rename(temp, target);
       onStored(name);
       return res.status(201).json({ ok: true, name, size: received, sha256: expected });
     } catch (e) {
       console.error('agent replays : envoi échoué —', e.message);
-      if (!res.headersSent && !res.destroyed) refuse(500, 'Impossible d’enregistrer le replay.');
+      if (!res.headersSent && !res.destroyed) refuse(500, 'Impossible d’enregistrer le fichier.');
       return undefined;
     } finally { await fs.promises.rm(temp, { force: true }).catch(() => {}); }
-  });
+  };
+  app.put('/api/agent/replay', agent, deposit({ dir, maxBytes, ext: '.acreplay', label: 'Replay', allowed: uploadsEnabled, onStored }));
+  if (videoDir) app.put('/api/agent/video', agent, deposit({ dir: videoDir, maxBytes: videoMaxBytes, ext: '.mp4', label: 'Vidéo' }));
 }
 
 module.exports = { createKeyStore, publishedRaces, mountReplayAgent };

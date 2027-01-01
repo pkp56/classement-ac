@@ -1,15 +1,25 @@
-AGENT REPLAYS GDSP 1.0  -  à installer sur le PC de jeu
+AGENT REPLAYS GDSP 2.0  -  sur le PC de jeu
 
-1. Extrais ce dossier où tu veux (par exemple Documents\Agent replays GDSP).
-2. Sur le site, ouvre la page Replays en étant connecté admin.
-   Vérifie que « Envoi de nouveaux replays » est activé,
-   puis Agent replays > Créer une clé, et copie la clé.
-3. Double-clique sur « Agent replays GDSP.pyw » et colle la clé.
+MISE À JOUR DEPUIS LA 1.0
+Ferme l'agent, remplace tout le dossier par celui-ci, relance. La clé et les réglages sont gardés.
 
-Quand une course est publiée sur le site, son replay passe « À envoyer ».
-Rien ne part sans ton clic, sauf si tu coches l'envoi automatique.
+INSTALLATION
+1. Extrais ce dossier où tu veux, puis ouvre « Agent replays GDSP.pyw ».
+2. Sur le site : page Replays (admin) > Agent replays > Créer une clé. Colle-la dans Réglages.
+3. Pour les vidéos : GDSP TV 0.7.1 dans Content Manager, et dans OBS
+   Outils > Paramètres du serveur WebSocket > Activer.
+   Dans Réglages : écran, durée, et une sortie son que rien d'autre n'utilise.
 
-L'agent ne supprime que ses propres copies, après confirmation du site.
+DÉROULEMENT
+Course publiée sur le site > Envoyer le replay > Faire le résumé > Voir > Publier la vidéo.
+Les deux cases en haut automatisent l'envoi du replay et le lancement du résumé.
+La vidéo n'est jamais publiée sans ton clic.
+
+PENDANT LE RÉSUMÉ
+Ne couvre pas l'écran du jeu. Il faut être devant le PC : pas de bureau à distance, pas de verrouillage.
+Pour arrêter : ferme Assetto Corsa, l'agent remet les réglages.
+
+FICHIERS
+L'agent supprime ses copies et la vidéo locale seulement après confirmation du site.
 Il ne touche jamais aux replays du jeu ni à ceux que tu as sauvegardés.
-
-Réglages et copies : %LOCALAPPDATA%\GDSP Agent replays
+Journal : %LOCALAPPDATA%\GDSP Agent replays\agent.log

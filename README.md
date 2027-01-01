@@ -81,7 +81,8 @@ valeurs, pour les serveurs déjà configurés :
 ### Agent replays (PC de jeu)
 
 - Programme Windows `tools/replay-agent/client/` : il surveille `Documents\Assetto Corsa\replay\temp`, reconnaît la course publiée (circuit + horaires) et envoie le replay.
-- **/replays → Agent replays → Créer une clé** : clé dédiée, affichée une fois, seul son condensé est gardé (`data/replay-agent-key.json`, hors Git). Elle ne donne accès qu'à `GET /api/agent/races` et `PUT /api/agent/replay`.
+- **/replays → Agent replays → Créer une clé** : clé dédiée, affichée une fois, seul son condensé est gardé (`data/replay-agent-key.json`, hors Git). Elle ne donne accès qu'à `GET /api/agent/races`, `PUT /api/agent/replay` et `PUT /api/agent/video`.
+- Résumé vidéo : l'agent ouvre le replay dans le jeu, GDSP TV (0.7.1 ou plus) réalise le résumé, OBS l'enregistre, puis la vidéo va dans l'onglet Replay de l'événement.
 - L'envoi est contrôlé (SHA-256), refuse une course non publiée et n'écrase un replay existant que sur demande explicite.
 
 ## Replay de la course sur la carte (onglet Circuit)

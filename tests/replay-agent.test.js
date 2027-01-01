@@ -22,7 +22,7 @@ test('agent replays : clé dédiée, contrôle du fichier, pas d’écrasement',
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-agent-')), dir = path.join(tmp, 'replays'), keyFile = path.join(tmp, 'key.json');
   let enabled = true, adminOk = false; const stored = [];
   const app = express();
-  mountReplayAgent(app, { keys: createKeyStore(keyFile), getEvents: async () => [event], verifyAdmin: async () => adminOk, dir, maxBytes: 1000, uploadsEnabled: () => enabled, onStored: n => stored.push(n) });
+  mountReplayAgent(app, { keys: createKeyStore(keyFile), getEvents: async () => [event], verifyAdmin: async () => adminOk, dir, maxBytes: 1000, videoDir: path.join(tmp, 'videos'), videoMaxBytes: 2000, uploadsEnabled: () => enabled, onStored: n => stored.push(n) });
   const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -49,6 +49,14 @@ test('agent replays : clé dédiée, contrôle du fichier, pas d’écrasement',
   assert.equal((await put(good)).status, 201); assert.equal(fs.readFileSync(file, 'utf8'), 'replay'); assert.deepEqual(stored, ['cup-m2-course-1.acreplay']);
   assert.equal((await put(good, {}, Buffer.from('neuf'))).json.code, 'exists'); assert.equal(fs.readFileSync(file, 'utf8'), 'replay');
   assert.equal((await put(good + '&replace=1', {}, Buffer.from('neuf'))).status, 201); assert.equal(fs.readFileSync(file, 'utf8'), 'neuf');
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), Buffer.alloc(1200)]);
+  const putVideo = (q, body) => call('PUT', '/api/agent/video?' + q, { ...auth, 'X-Content-SHA256': sum(body) }, body);
+  enabled = false;   // l'interrupteur des replays ne concerne pas les vidéos
+  assert.equal((await putVideo(good, Buffer.from('pas une vidéo'))).status, 400); assert.deepEqual(fs.readdirSync(path.join(tmp, 'videos')), []);
+  assert.equal((await putVideo(good, mp4)).json.name, 'cup-m2-course-1.mp4'); enabled = true;
+  assert.equal((await putVideo(good, mp4)).json.code, 'exists');
+  assert.equal((await call('PUT', '/api/agent/video?' + good, { 'X-Content-SHA256': sum(mp4) }, mp4)).status, 401);
+  assert.deepEqual((await call('GET', '/api/agent/races', auth)).json.races.map(r => r.videoOnSite), [false, true, false]);
   adminOk = true; await call('DELETE', '/api/admin/replay-agent/key');
   assert.equal((await call('GET', '/api/agent/races', auth)).status, 401);
 });
