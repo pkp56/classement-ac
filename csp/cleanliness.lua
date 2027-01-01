@@ -67,7 +67,6 @@ local VERSION = 'GDSP-CLEANLINESS 1.2.3'
 local CFG_DEFAULTS = {
   enabled = 1,
   minDepth = 0.015,            -- profondeur minimale de pénétration (m)
-  detectOverlap = 1,           -- repère aussi les contacts d'après la position des voitures
   minSignalKmh = 4,            -- même seuil quand CSP signale lui-même le choc (km/h)
   minRelSpeedKmh = 10,         -- vitesse relative minimale (km/h)
   pairCooldownSec = 4.0,       -- anti-rebond par paire de voitures (s)
@@ -216,7 +215,6 @@ end
 local state = {
   now = 0,
   lastSessionIdx = -1,
-  ownVel = {},             -- vitesses récentes de notre voiture (secousse d'un choc)
   hookedCars = {},         -- [carIndex] = true une fois ac.onCarCollision attaché
   pairCooldown = {},       -- ["min:max"] = timestamp du dernier contact pris en compte
   pending = {},            -- incidents en attente de fin de fenêtre (sortie forcée)
@@ -985,7 +983,8 @@ local function recordCollision(idxA, idxB, depthHint, confirmed)
   local beforeA, beforeB = sampleAgo(idxA, 0.05), sampleAgo(idxB, 0.05)
   local impactKmh = beforeA and beforeB and vecLen(vecSub(beforeA.vel, beforeB.vel)) * 3.6 or 0
   local relSpeedKmh = math.max(vecLen(vecSub(snapA.vel, snapB.vel)) * 3.6, impactKmh)
-  if relSpeedKmh < cfg.minSignalKmh or not confirmed and depth < cfg.minDepth and relSpeedKmh < cfg.minRelSpeedKmh then
+  local floor = confirmed and cfg.minSignalKmh or depth >= cfg.minDepth and cfg.minRelSpeedKmh * 0.6 or cfg.minRelSpeedKmh
+  if relSpeedKmh < floor then
     if confirmed then safeLog(string.format('frôlement %s / %s ignoré, %.0f km/h', snapA.name, snapB.name, relSpeedKmh)) end
     return
   end
@@ -1058,7 +1057,7 @@ local function bodyGap(a, b)
 end
 
 -- En ligne, CSP signale le choc de notre voiture mais laisse `collidedWith` à -1 (journal du
--- 01/01/2027) : l'autre voiture est la plus proche, carrosserie à moins d'un mètre. Sinon, mur.
+-- 01/01/2027) : l'autre voiture est la plus proche, carrosserie à moins d'1,5 m. Sinon, mur.
 local function signalCollision()
   local me, best, gap = getCar(0), nil, nil
   for i = 1, carsCount() - 1 do
@@ -1068,7 +1067,7 @@ local function signalCollision()
   end
   safeLog(best and string.format('choc signalé par CSP, voiture la plus proche : %s à %.2f m', driverName(getCar(best), best), gap)
     or 'choc signalé par CSP, aucune voiture proche')
-  if best and gap <= 1 then recordCollision(0, best, math.max(0, -gap), true) end
+  if best and gap <= 1.5 then recordCollision(0, best, math.max(0, -gap), true) end
 end
 
 local function ensureCollisionHooks()
@@ -1086,31 +1085,10 @@ local function ensureCollisionHooks()
         local other = raw - 1
         if other >= 0 and other < carsCount() and other ~= carIndex then
           recordCollision(carIndex, other, safeNum(c, 'collisionDepth', 0))
-        elseif carIndex == 0 and raw < 0 and cfg.detectOverlap == 1 then
+        elseif carIndex == 0 and raw < 0 then
           signalCollision()
         end
       end)
-    end
-  end
-end
-
--- Contact de notre voiture d'après les positions, sans dépendre du signal de CSP : les
--- carrosseries se chevauchent, ou se frôlent au moment d'une secousse que ni le freinage ni
--- un virage ne donnent. Vérifié sur un replay du 31/12/2026.
-local function watchOverlap(n)
-  local me = getCar(0)
-  local vel = me and safeVec(me, 'velocity')
-  if cfg.detectOverlap ~= 1 or not vel then return end
-  local hist = state.ownVel
-  hist[#hist + 1] = { t = state.now, vel = vel }
-  while #hist > 2 and state.now - hist[2].t >= 0.1 do table.remove(hist, 1) end
-  if inPits(me) then return end
-  local jolt = state.now - hist[1].t < 0.2 and vecLen(vecSub(vel, hist[1].vel)) or 0
-  for i = 1, n - 1 do
-    local other = getCar(i)
-    if other and safeField(other, 'isConnected') ~= false and not inPits(other) then
-      local gap = bodyGap(me, other)
-      if gap and (gap <= 0 or gap <= 0.7 and jolt >= 2.5) then recordCollision(0, i, math.max(0, -gap)) end
     end
   end
 end
@@ -1389,7 +1367,6 @@ function script.update(dt)
     pumpNet()
     ensureCollisionHooks()
     updateCarHistories(dt)
-    watchOverlap(carsCount())
     flushPending()
     updateFollows(dt)
     watchRejoins(carsCount())
