@@ -137,6 +137,7 @@ test('coach, essais : du jeu au bilan, puis face à chaque pilote',async t=>{
   assert.match(r.cards[0].why,/Tu freines ici à chaque tour\. Rapide <b> n’y freine presque jamais et passe à 92 km\/h au plus lent, toi à 8[01]/);
   const sent=JSON.stringify(r);assert.doesNotMatch(sent,/7656119/);assert.ok(!sent.includes(pseudonymizeGuid(OTHER))&&!sent.includes(ME),'aucun identifiant');
   assert.deepEqual(r.rivals.map(x=>[x.name,x.me]),[['Rapide <b>',false],['',true]]);assert.equal(r.rivals[0].delta.length,2);assert.ok(r.rivals[0].delta[0]>.1&&r.rivals[0].cards.length===1);
+  assert.equal(r.top.time,r.bestLap);assert.ok(r.top.corners[0].loss>.1);assert.equal(r.rivals[0].top.delta.length,2);assert.equal(r.rivals[0].top.cards[0].rival,'Rapide <b>');
   const duel=widget.rivalsView(r,0);assert.match(duel,/Tu es 2e sur 2 pilotes/);assert.match(duel,/Tu perds 0,\d\d s par tour face à Rapide &lt;b&gt;/);assert.doesNotMatch(duel,/NaN|undefined|Rapide <b>/);assert.equal(widget.rivalsView(r,1),'');
   // Le circuit de la prochaine manche passe avant le dernier essayé ailleurs.
   for(const l of laps)await store.add({...l,track:'autre',trackName:'Autre',points:l.points});

@@ -198,6 +198,27 @@ test('coach, virages : trouvés tout seuls, tours exacts et conseil selon les p�
   assert.match(widget.cornersView([{course:1,...cornersFor(data,session,'v')}]),/au niveau des meilleurs/);
 });
 
+test('coach, virages : choix entre tour habituel et meilleur tour',async t=>{
+  // « Moi » roule d'habitude à 80 km/h dans le premier virage, une seule fois à 88.
+  const car=(name,slows,brakes)=>{const parts=slows.map(s=>drive({laps:1,slow:[s,60],brakes})),data=Float32Array.from(parts.flatMap(p=>[...p]));return {name,data};};
+  const data=analyzeCars([car('Moi',[80,80,80,88,80]),car('Vite',[90,90,90,90,90],[false,true])],20),session=officialOf(data,{Moi:'m',Vite:'v'});
+  const r=cornersFor(data,session,'m');assert.equal(r.status,'ready');
+  assert.equal(r.top.time,Math.min(...data.cars[0].laps));
+  assert.ok(r.top.corners[0].loss<r.corners[0].loss-.05,`${r.top.corners[0].loss} ${r.corners[0].loss}`);
+  assert.match(r.cards[0].why,/à chaque tour/);for(const c of r.top.cards)assert.doesNotMatch(c.why,/à chaque tour|presque jamais/);
+  const html=widget.cornersView([{course:1,...r}]);assert.match(html,/data-coach-base="usual" aria-pressed="true"/);assert.match(html,/par tour/);
+  const kept=globalThis.sessionStorage;t.after(()=>{globalThis.sessionStorage=kept;});
+  globalThis.sessionStorage={getItem:k=>k==='gdsp_coach_base'?'top':null,setItem(){},removeItem(){}};
+  const best=widget.cornersView([{course:1,...r}]);assert.match(best,/data-coach-base="top" aria-pressed="true"/);assert.match(best,/Ton meilleur tour propre/);assert.doesNotMatch(best,/NaN|undefined/);
+  // Mesures déjà rangées, sans meilleur tour : ancien affichage, sans bouton, et recalcul en arrière-plan.
+  const {top,...old}=r;assert.doesNotMatch(widget.cornersView([{course:1,...old}]),/data-coach-base|Ton meilleur tour propre/);
+  const fs=require('node:fs'),path=require('node:path'),dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'coach-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let runs=0;const name='a-m1-course-1.acreplay',compute=async()=>({corners:[],cars:[runs++?{name:'x',top:{}}:{name:'x'}]}),store=createCornerStore({dir,compute,log(){}});
+  fs.writeFileSync(path.join(dir,name),'x');await store.build(name);
+  const first=await store.get(name);assert.equal(first.status,'ready');assert.equal(first.data.cars[0].top,undefined);
+  await store.build(name);assert.ok((await store.get(name)).data.cars[0].top);assert.equal(runs,2);
+});
+
 test('coach, virages : une connexion qui saute n’est pas comparée',()=>{
   const data=driven([{name:'Moi'},{name:'<b>Saute</b>',slow:[95,75]},{name:'Vite',slow:[90,60]}]),session=officialOf(data,{Moi:'m','<b>Saute</b>':'s',Vite:'v'});
   let n=0;session.laps.forEach(l=>{if(l.id==='s')l.time+=[150,-150][n++%2];});

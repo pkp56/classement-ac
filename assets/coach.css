@@ -70,7 +70,7 @@
 .coach-corner-cards .coach-exercise{margin-top:auto}.coach-corner-cards .coach-exercise p{margin-top:5px;color:#f1d9a4}
 .coach-ideal{display:flex;flex-wrap:wrap;align-items:center;gap:12px 32px;padding:22px 24px;background:#102a32}.coach-ideal .coach-eye{color:#d7a347}
 .coach-ideal strong{display:block;margin-top:4px;color:#f8f2e4;font:800 46px/1 'GDSP Coach','Arial Narrow',sans-serif}.coach-ideal p{flex:1 1 280px;color:#dcd2bc}
-.coach-pick{display:flex;gap:8px;margin-top:14px}.coach-pick button{min-height:44px;padding:8px 18px;border:1px solid #102a32;background:transparent;color:#102a32;font:inherit;font-weight:700;cursor:pointer}.coach-pick button[aria-pressed=true]{background:#102a32;color:#f8f2e4}
+.coach-pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.coach-pick button{min-height:44px;padding:8px 18px;border:1px solid #102a32;background:transparent;color:#102a32;font:inherit;font-weight:700;cursor:pointer}.coach-pick button[aria-pressed=true]{background:#102a32;color:#f8f2e4}
 @media(max-width:760px){.coach-corner-top{grid-template-columns:minmax(0,1fr);gap:16px}.coach-corner-cards{gap:16px}.coach-map text{font-size:24px}.coach-map circle:not(.is-start){r:19px}}
 
 /* Les quatre parties, « En général » et l'historique */
