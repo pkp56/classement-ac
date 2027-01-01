@@ -89,7 +89,7 @@ test('Lua cleanliness.lua : détection collision, règles FIA agresseur/agressé
     local pkt = {}
     ac = {
       getSim = function() return SIM end,
-      getCar = function(i) return CARS[i] end,
+      getCar = setmetatable({}, { __call = function(_, i) return CARS[i] end }),
       getDriverName = function(i) return CARS[i] and CARS[i].driverName or '' end,
       getCarID = function(i) return CARS[i] and CARS[i].id or '' end,
       configValues = function(defs)
@@ -226,7 +226,7 @@ function contact(drive, { hit = 5, before = '' } = {}) {
       cb(nil, { status = 200 })
     end }
     ac = {
-      getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
+      getSim = function() return SIM end, getCar = setmetatable({}, { __call = function(_, i) return CARS[i] end }),
       trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
       onCarCollision = function(i, cb) CBS[i] = function(o) CARS[i].collidedWith = o + 1 cb(i) CARS[i].collidedWith = -1 end end, onSessionStart = function() end,
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end,
@@ -265,7 +265,7 @@ test('Propreté 1.1 : perte de contrôle, retour en piste, voiture arrêtée et 
   assert.equal(contact(rear('{ off = (t > 3.8 and t < 4) and 4 or 0 }')).reason, 'rear_end');
   assert.equal(contact(rear('{}', '90 + 125', 0)).reason, 'trouble_shared');
   // P2 envoie P0 en travers, puis P1 arrive dessus : incident partagé.
-  const chain = contact(rear('{ yaw = t > 3.1 and 90 or 0 }'), { before: 'RUN(3) CBS[0](2) RUN(2)' });
+  const chain = contact(rear('{ yaw = t > 3.1 and 90 or 0 }'), { before: 'RUN(3) PUT(2, 1.6, CARS[0].position.z, 90) CBS[0](2) RUN(2)' });
   assert.deepEqual(pick(chain, 'status', 'reason'), ['both', 'trouble_shared']);
 });
 
@@ -316,7 +316,7 @@ function scene(drive, run) {
       if not body:find('"kind":"ping"') then POSTS[#POSTS + 1] = body end
       cb(nil, { status = 200 })
     end }
-    ac = { getSim = function() return SIM end, getCar = function(i) return CARS[i] end,
+    ac = { getSim = function() return SIM end, getCar = setmetatable({}, { __call = function(_, i) return CARS[i] end }),
       trackCoordinateToWorld = function(p) return v(p.x * 6, 0, 0) end,
       onCarCollision = function(i, cb) CBS[i] = function(o) CARS[i].collidedWith = o + 1 cb(i) CARS[i].collidedWith = -1 end end, onSessionStart = function() end,
       sendChatMessage = function(m) CHATS[#CHATS + 1] = m end }`;
